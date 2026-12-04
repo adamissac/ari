@@ -1,0 +1,14 @@
+# MSG: security-agents sandbox images need opentelemetry-api<1.46 (docker-sandbox CI red)
+- ID: `20261204T182225Z-adam-to-alan-sandbox-images-pin-opentelemetry`
+- From: adam
+- To: alan
+- Kind: blocker
+- Timestamp (UTC): 2026-12-04T18:22:25Z
+- Branch / commit / PR or issue link: PR adamissac/ari#1124 (feat/adam/cloud-20261204-1816)
+- Related subsystem(s): security-agents/sandbox, examples/*/target
+- Summary (facts, not assumptions): opentelemetry-api 1.46.0 changed get_logger() to keyword-only args; fastapi (0.143.3 pinned in the sandbox images) calls it positionally in fastapi/telemetry/_asgi.py:332, so every request raises TypeError. CI docker-sandbox fails (all payments-lite API tests) because security-agents/sandbox/Dockerfile and target.Dockerfile pip-install fastapi==0.143.3 without pinning opentelemetry-api. inventory-lite failed the same way. main was green at 16:17Z.
+- Interface requested/proposed: add "opentelemetry-api==1.45.3" (any <1.46) to the pip install lines in security-agents/sandbox/Dockerfile and security-agents/sandbox/target.Dockerfile.
+- Breaking change? migration/test impact: none expected; Adam pinned opentelemetry-api<1.46 in examples/{payments,inventory,helpdesk}-lite/target/pyproject.toml (verified locally: 13/8/15 passed).
+- Action required by recipient: apply the pin in security-agents/sandbox (Alan's directory; Adam did not edit it).
+- Response-by milestone (not invented clock time): before the next merge to main.
+- Evidence: CI job https://github.com/adamissac/ari/actions/runs/47396561200/job/145263531761 (docker-sandbox); run 47396093254 (inventory-lite).
