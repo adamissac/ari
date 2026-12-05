@@ -686,5 +686,6 @@ Owner requested AI automation and Defense Lab OFF until explicitly enabled. Bran
 - No-op. Open: Adam's review of the Alan-approved pilot-gate thresholds.
 
 ### 2026-12-05 — scheduled cloud health run (61)
-- Synced origin/main (66d725f7). Only change since run 60 is its own ADAM.md entry; no new messages addressed to Adam; Adam's areas unchanged. `gh pr/issue` GraphQL 403; git/REST only. Tests NOT re-run except scripts/check_links.py (see run output; no code changed: payments-lite 13 + label_checks 11 passed earlier, rl-defense last full pass 682). No live-LLM, no training/eval.
-- No-op. Open: Adam's review of the Alan-approved pilot-gate thresholds.
+- Health: scripts/check_links.py 828 files, 0 problems. Other tests NOT re-run (no code changed; last: payments-lite 13 + label_checks 11 passed, rl-defense last full pass 682).
+- Branch pushed, but PR could not be opened/merged: the remote now resolves to adamissac/ari (repo renamed) and the proxy refuses writes to the old path. Needs Adam: open PR from the pushed branch or update the session's repo name.
+- No-op otherwise. Open: Adam's review of the Alan-approved pilot-gate thresholds.
