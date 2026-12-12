@@ -717,8 +717,12 @@ class HostSink(AssessmentSink):
         except ModuleNotFoundError:  # pragma: no cover
             return
         hypothesis = finding.hypothesis
+        # A static check's citation says so; only an agent's own citation names the agent.
         evidence = [
-            contract_export.evidence_ref(ref, producer="agent:scout") for ref in hypothesis.cited_spans
+            contract_export.evidence_ref(
+                ref, producer="static:supabase" if ref.provenance == "static_analysis" else "agent:scout"
+            )
+            for ref in hypothesis.cited_spans
         ]
         record = findings_module.Finding(
             id=finding.finding_id,
