@@ -751,12 +751,13 @@ class Orchestrator:
             if hypothesis_key(e.cwe, e.path, e.subject) in refuted:
                 continue
             cwe = cwe_entry(e.cwe)
+            drafted = self._drafted_rls_fix(e.subject) if e.kind == "rls_disabled" else ""
             hypotheses.append(
                 Hypothesis(
                     weakness_class=e.cwe,
                     title=e.title,
                     rationale=(
-                        f"{e.explanation}\n\nHow to fix: {e.fix}\n\n"
+                        f"{e.explanation}\n\nHow to fix: {e.fix}\n\n{drafted}"
                         f"Found by a static check ({e.kind}) that reads the repository; nothing was "
                         "run against a database, so this is flagged, not confirmed."
                     ),
@@ -778,6 +779,17 @@ class Orchestrator:
             )
         self._adopt(hypotheses, "supabase_static")
         return len(hypotheses)
+
+    def _drafted_rls_fix(self, table: str) -> str:
+        """The migration Ari would add for a table with row-level security off, drafted from
+        the repository's SQL text only. Nothing is applied or run here: the text is shown so a
+        person can review it, and it is labelled as not yet proven."""
+        from ..checks.supabase_fix import NoFix, draft_rls_fix
+
+        fix = draft_rls_fix(self.intel.snapshot.root, table)
+        if isinstance(fix, NoFix):
+            return f"No fix drafted: {fix.reason}.\n\n"
+        return f"Drafted fix (not yet applied or proven) as a new migration, {fix.path}:\n\n{fix.sql}\n"
 
     def _recipe(self) -> dict[str, Any]:
         path = self.intel.snapshot.root / "build_recipe.json"

@@ -220,7 +220,7 @@ function EvidenceChain({ detail, patches, repo, projectId }: { detail: FindingDe
           {hyps.length > 0 && hyps.map(h => (
             <div key={h.id} className="mb-2">
               <p className="text-xs"><Tag tone="info">{h.weakness_class}</Tag> confidence {(h.confidence * 100).toFixed(0)}% · check category <Mono>{h.suggested_check_category}</Mono></p>
-              <p className="mt-1 text-sm text-muted">{h.rationale}</p>
+              <p className="mt-1 whitespace-pre-line break-words text-sm text-muted">{h.rationale}</p>
               <div className="mt-1"><EvidenceList items={h.cited_spans} repoFullName={repo} /></div>
             </div>
           ))}

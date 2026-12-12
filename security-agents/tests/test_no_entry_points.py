@@ -147,10 +147,11 @@ def test_vercel_node_support_is_opt_in(monkeypatch):
     assert "vercel-sandbox" in node_drivers()
 
 
-def _supabase_app(root):
+def _supabase_app(root, sql=None):
     (root / "supabase" / "migrations").mkdir(parents=True)
     (root / "supabase" / "migrations" / "20250101000000_init.sql").write_text(
-        "create table public.notes (id uuid primary key, user_id uuid, body text);\n"
+        sql
+        or "create table public.notes (id uuid primary key, user_id uuid, body text);\n"
         "create table public.profiles (id uuid primary key);\n"
         "alter table public.profiles enable row level security;\n",
         encoding="utf-8",
@@ -162,10 +163,10 @@ def _supabase_app(root):
     )
 
 
-def _run_static_only(tmp_path, name, history=None):
+def _run_static_only(tmp_path, name, history=None, sql=None):
     staging = tmp_path / f"staging-{name}"
     staging.mkdir()
-    _supabase_app(staging)
+    _supabase_app(staging, sql)
     snapshot = SnapshotHandle.from_directory(
         staging, tmp_path / f"snapshot-{name}", snapshot_id=f"snp_{name}", repo_id="rep_supa"
     )
@@ -199,6 +200,10 @@ def test_a_supabase_app_without_routes_gets_flagged_static_findings(tmp_path):
         assert f.status == "hypothesis"  # flagged, never confirmed without an executed check
         assert f.hypothesis.cited_spans[0].provenance == "static_analysis"
         assert "flagged, not confirmed" in f.hypothesis.rationale
+    rls = next(f for f in result.findings if f.hypothesis.weakness_class == "CWE-862")
+    assert "Drafted fix (not yet applied or proven)" in rls.hypothesis.rationale
+    assert "alter table public.notes enable row level security;" in rls.hypothesis.rationale
+    assert "(select auth.uid()) = user_id" in rls.hypothesis.rationale
     assert "finding.hypothesis" in [e.action for e in result.audit]
     assert any("static Supabase checks flagged 2" in note for *_, note in result.state_log.entries)
 
@@ -211,3 +216,11 @@ def test_a_refuted_static_finding_is_not_raised_again(tmp_path):
         tmp_path, "refuted", history=FindingsHistory(records=[{"key": refuted, "outcome": "refuted"}])
     )
     assert [f.hypothesis.weakness_class for f in result.findings] == ["CWE-522"]
+
+
+def test_a_table_without_an_owner_column_gets_no_drafted_fix(tmp_path):
+    sql = "create table public.settings (id uuid primary key, value text);\n"
+    result = _run_static_only(tmp_path, "noowner", sql=sql)
+    rls = next(f for f in result.findings if f.hypothesis.weakness_class == "CWE-862")
+    assert "No fix drafted: public.settings has no uuid owner column" in rls.hypothesis.rationale
+    assert "Drafted fix" not in rls.hypothesis.rationale
