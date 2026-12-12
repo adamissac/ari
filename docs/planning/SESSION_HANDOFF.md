@@ -3,6 +3,14 @@
 Append-only. Newest entry at the top. Every development session (human or agent)
 adds an entry before ending.
 
+### 2026-12-13 — Claude (agent, Adam) — remove the features the safety-net phase does not need (`claude/tender-bohr-0rx9ho`)
+
+- Owner instruction (relayed by the monitoring session): remove the old features this phase does not need, keep the suite green, keep polishing Supabase + onboarding, do not stop to ask. Cut list and reasons: `docs/planning/PIVOT_AI_BUILT_APPS.md` § "What is being removed".
+- Did: deleted RL defense (`rl-defense/`, `shared/rl.py`, Defense Lab API + `/lab`), Live Defense (backend package, 4 routers, `shared/live_defense.py`, every `/live-defense` page, `/live-defense-pilot`), runtime telemetry (ingest, monitoring collector/controls/detect/proxy/runtime), incidents (`shared/incident.py`, `standards/incident.py`, page), the attack drill and the 11-step onboarding wizard. Contracts 0.31.0. Job queue lost the emergency lane + backpressure exemption (only Live Defense used them). Preflight/settings/Dockerfile/`start.sh` no longer need an RL checkpoint. CI: `rl.yml`, `live-defense-e2e.yml` and the backend `rl-integration` job removed. Old routes redirect. Docs keep the history; links into deleted code are unlinked.
+- Not touched: DB tables/migrations (dropping them is Adam's call), privacy purge/retention of those tables, `coordination/` and `team-prompts/` (except one dead link in MILESTONES.md), `CLAUDE.md`/`AGENTS.md` routing for RL work.
+- Tests run: backend + shared + standards + monitoring 1049 passed, 4 skipped, 1 failed (`test_generated_typescript_compiles`: the container's global `tsc` is 6.x and rejects `moduleResolution=node10`; fails identically on the unchanged tree; CI pins typescript 5.6.3). `make check`, `uv run mypy`, `scripts/check_links.py` clean. security-agents 976 passed, 33 skipped (root-only sandbox test deselected). Transport 33/33. Frontend lint (1 pre-existing warning), typecheck, vitest 104 files / 448 tests, `next build` OK. Real-stack e2e: first-customer + journey + pages + honesty + console-scroll-layout 19/20, the failure was a stale locked-menu count (fixed); full-suite rerun result is in the commit that records it.
+- Next: wire the RLS fix draft (`supabase_fix.py`) into a sandboxed proof + fix PR (Phase 2); then the bill watch (Phase 3).
+
 ### 2026-12-12 (night) — Claude (agent, Adam) — Next.js upgrade, Supabase checks and RLS fix proof (`claude/tender-bohr-0rx9ho`)
 
 - Owner instruction: keep going unattended on the pivot and onboarding; leave turning off the status job, production deploys, deletions, contacting people and spending money to Adam.

@@ -38,8 +38,7 @@ Tell the customer which of these their repository is; Setup question 1 shows the
 - [ ] Repository is ≤ 10,000 files, ≤ 32 MB, and one of the rows above.
 - [ ] Customer owns the repository and can install a GitHub App on it.
 - [ ] Customer accepts: Anthropic processes their code; fixes arrive as PRs
-      or in-app proposals only; no auto-commit; Defense Lab is
-      recommendation-only.
+      or in-app proposals only; no auto-commit.
 - [ ] Record consent in the customer record (METRICS.md).
 
 ## Step 1 — sign in (customer, 2 min)
@@ -135,4 +134,3 @@ Verified against code; tell the customer exactly this:
 | Cancel running work | Assessment → Cancel (`POST /assessments/{id}/cancel`) | Immediate; run ends cancelled, not green |
 | Revoke the approved scope | Scopes → Revoke | Immediate; agent execution gates on active scope |
 | Request deletion of their data | Email/support request (no self-serve exists) | Operator-run job over DB rows, artifact files and checkouts; target ≤ 30 days, see DATA_HANDLING.md §deletion |
-| Turn off telemetry ingest (Defense Lab) | Revoke the project's `hkt_ing_` ingest token | Immediate; unsigned/unsigned-token payloads are rejected |

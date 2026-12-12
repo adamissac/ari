@@ -37,18 +37,21 @@ Status labels (use exactly these in customer material):
 | Strict all-seven-roles live success | Partial | Last recorded strict attempt: 6/7 roles (Fortify `SCHEMA_INVALID`); eval IDOR cases traverse the full chain successfully |
 | Adversarial paths (timeout/cancel/invalid schema/provider outage) | Implemented | Failure codes + tests; genuine failures stay failed |
 
-## Pillar 3 — monitoring and Defense Lab
+## Pillar 3 — monitoring
+
+Runtime telemetry, defense recommendations, RL and the first responder were removed for
+the safety-net phase ([plan](../planning/PIVOT_AI_BUILT_APPS.md)); their rows are struck out.
 
 | Capability | Status | Evidence / limit |
 |---|---|---|
 | Signed GitHub webhooks + dedupe + durable queue | Live-verified | Push→assessment ~1–2 min on production |
 | Opt-in gates (repo switch + project monitoring + approved scope + author allowlist) | Live-verified | All four are code gates; verified end-to-end |
 | Monitoring budgets + global $50/day cap + deferral | Implemented | `auto_commits.py`; deferred runs queue, never drop |
-| Authenticated runtime telemetry ingest (per-project `hkt_ing_` tokens) | Implemented | `live_defense` ingest endpoints; secret-like payloads quarantined, not stored |
-| Rules-based defense recommendations (shadow, NOT EXECUTED) | Implemented | `LivePolicyDecision` rows, analyst review, pilot-report export |
-| RL policy recommendations | Simulation-only | Gymnasium + DDQN, v6 deployed checkpoint; latest retrain **rejected** by promotion gate (availability < floor, did not beat rules) |
-| First-responder assisted mode (Phase 7A) | Implemented (staging) | On main; owner-attested deploy mapping; no auto-execute by design |
-| Phase 7C authorized Scout/Diagnose execution | **Branch-only** (PR #458 open) | Not part of pilot claims |
+| ~~Authenticated runtime telemetry ingest (per-project `hkt_ing_` tokens)~~ | Removed | `live_defense` ingest endpoints; secret-like payloads quarantined, not stored |
+| ~~Rules-based defense recommendations (shadow, NOT EXECUTED)~~ | Removed | `LivePolicyDecision` rows, analyst review, pilot-report export |
+| ~~RL policy recommendations~~ | Removed | Gymnasium + DDQN, v6 deployed checkpoint; latest retrain **rejected** by promotion gate (availability < floor, did not beat rules) |
+| ~~First-responder assisted mode (Phase 7A)~~ | Removed | On main; owner-attested deploy mapping; no auto-execute by design |
+| ~~Phase 7C authorized Scout/Diagnose execution~~ | Removed | Not part of pilot claims |
 | Production enforcement / containment | **Unavailable — excluded** | Never offered in pilot |
 
 ## Platform and account capabilities
@@ -56,13 +59,13 @@ Status labels (use exactly these in customer material):
 | Capability | Status | Evidence / limit |
 |---|---|---|
 | GitHub OAuth login + App install + repo connect | Live-verified | `readyz`: `github_app_configured: true` |
-| Org/project/repo/findings/approvals/incidents APIs | Implemented | `require_project` membership on every scoped route; 404 for non-members |
+| Org/project/repo/findings/approvals APIs | Implemented | `require_project` membership on every scoped route; 404 for non-members |
 | Scope approve / revoke; assessment cancel | Implemented | `POST /scopes/{id}/approve|revoke`, `POST /assessments/{id}/cancel` |
 | Automatic-assessment + monitoring opt-out switches | Live-verified | UI switches backed by `automatic_assessments`, `monitoring_policy.enabled` |
 | Usage/cost accounting per run | Implemented | `usage.usd` persisted per assessment; caps enforced in worker |
 | Hash-chained audit log | Implemented | `audit_events` per org, owner-only reads, chain verified on read |
 | Secret redaction before persistence/model | Implemented | `backend/redaction.py` recursive patterns |
-| Incident records (NIST SP 800-61 aligned states) | Implemented | `incidents.py` + `docs/security/NIST_INCIDENT_HANDLING.md` |
+| ~~Incident records (NIST SP 800-61 aligned states)~~ | Removed | `incidents.py` + `docs/security/NIST_INCIDENT_HANDLING.md` |
 | Repo disconnect endpoint | **Unavailable** | No API; access revoked via GitHub-side uninstall; Ari row remains (ops cleanup) |
 | Self-serve data deletion | **Unavailable** | No DELETE endpoints; operator-run deletion only |
 | Retention/TTL jobs | **Unavailable** | Artifacts, clones, index payloads persist indefinitely until ops removal |
