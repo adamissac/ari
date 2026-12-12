@@ -869,11 +869,15 @@ def propose_build_recipe(ctx: JobContext) -> dict[str, Any]:
                     return finish(
                         "recipe.unsupported",
                         reason="no FastAPI app, and no Node app with testable routes or Firestore rules",
+                        code="no_runnable_app",
                         commit_sha=sha,
                     )
             if node_draft is None and _blob(repo_dir, sha, HARNESS_PATH) is not None:
                 return finish(
-                    "recipe.unsupported", reason=f"{HARNESS_PATH} already exists", commit_sha=sha
+                    "recipe.unsupported",
+                    reason=f"{HARNESS_PATH} already exists",
+                    code="harness_exists",
+                    commit_sha=sha,
                 )
         if node_draft is not None:
             from security_agents import node_recipe

@@ -35,6 +35,27 @@ function reasonText(event: RecipeEvent): string {
   return typeof event.details.reason === 'string' ? event.details.reason : 'No reason provided.';
 }
 
+/**
+ * What an unsupported result means for the owner, in plain words. Keyed by the backend's
+ * stable `code`; older events without one fall back to the recorded reason.
+ */
+export function unsupportedExplanation(event: RecipeEvent): { what: string; next: string } {
+  const code = typeof event.details.code === 'string' ? event.details.code : null;
+  if (code === 'harness_exists') {
+    return {
+      what: 'This repository already has deploy/sandbox_target.py, so Ari will not write a recipe over it.',
+      next: 'Add build_recipe.json yourself, or remove that file and check again.',
+    };
+  }
+  if (code === 'no_runnable_app') {
+    return {
+      what: 'Ari could not find a part of this app it can start in its sandbox yet. Today it can start a FastAPI app, or a Node app with API routes or Firestore security rules.',
+      next: 'Ari still reviews each commit and flags what it finds. Those findings stay unconfirmed until it can run the app, because Ari only calls a finding confirmed after a real test proves it.',
+    };
+  }
+  return { what: reasonText(event), next: 'You can still run reviews. Findings stay unconfirmed until Ari can run the app.' };
+}
+
 function httpsUrl(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   try {
@@ -50,7 +71,7 @@ function Result({ event, compact }: { event: RecipeEvent; compact: boolean }) {
     const status = event.action === 'recipe.pr_opened'
       ? { label: 'PR opened', tone: 'info' as const }
       : event.action === 'recipe.unsupported'
-        ? { label: 'Unsupported', tone: 'warn' as const }
+        ? { label: "Can't run yet", tone: 'warn' as const }
         : event.action === 'recipe.invalid' || event.action === 'recipe.failed'
           ? { label: event.action === 'recipe.invalid' ? 'INVALID' : 'FAILED', tone: 'bad' as const }
           : event.action === 'recipe.skipped'
@@ -69,7 +90,16 @@ function Result({ event, compact }: { event: RecipeEvent; compact: boolean }) {
     );
   }
   if (event.action === 'recipe.skipped') return <><Tag>Skipped</Tag><p className="mt-2 text-sm text-muted">{reasonText(event)}</p></>;
-  if (event.action === 'recipe.unsupported') return <><Tag tone="warn">Unsupported</Tag><p className="mt-2 text-sm text-muted">{reasonText(event)}</p></>;
+  if (event.action === 'recipe.unsupported') {
+    const { what, next } = unsupportedExplanation(event);
+    return (
+      <div className="space-y-2" data-testid="recipe-unsupported">
+        <Tag tone="warn">Can't run this app yet</Tag>
+        <p className="text-sm text-muted">{what}</p>
+        <p className="text-sm text-muted">{next}</p>
+      </div>
+    );
+  }
   if (event.action === 'recipe.invalid') {
     const reasons = Array.isArray(event.details.reasons) ? event.details.reasons.filter((item): item is string => typeof item === 'string') : [];
     return <><Tag tone="bad">Invalid</Tag>{reasons.length > 0 ? <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">{reasons.map((reason, i) => <li key={`${i}-${reason}`}>{reason}</li>)}</ul> : <p className="mt-2 text-sm text-muted">No validation reasons provided.</p>}</>;
@@ -110,7 +140,8 @@ export function BuildRecipeReadiness({ projectId, repo, compact = false }: { pro
       </div>
     );
   }
-  if (!compact && (latest.action === 'recipe.failed' || latest.action === 'recipe.invalid')) {
+  // Not a dead end: after fixing the cause (or adding a runnable app), the owner asks again.
+  if (!compact && (latest.action === 'recipe.failed' || latest.action === 'recipe.invalid' || latest.action === 'recipe.unsupported')) {
     return <div className="space-y-3"><Result event={latest} compact={false} /><RetryRecipe key={latest.at} repoId={repo.id} onRefresh={events.reload} /></div>;
   }
   return <Result event={latest} compact={compact} />;
@@ -132,7 +163,7 @@ function RetryRecipe({ repoId, onRefresh }: { repoId: string; onRefresh: () => v
     <div>
       {state === 'queued'
         ? <p role="status" className="flex flex-wrap items-center gap-3 text-sm text-muted">Retry queued. Ari re-reads the repository and records a new result here. <Button onClick={onRefresh}>Refresh</Button></p>
-        : <Button onClick={() => void retry()} disabled={state === 'busy'}>{state === 'busy' ? 'Queuing…' : 'Retry build recipe'}</Button>}
+        : <Button onClick={() => void retry()} disabled={state === 'busy'}>{state === 'busy' ? 'Queuing…' : 'Check again'}</Button>}
       {error !== null && <div className="mt-2"><ErrorState error={error} context="Could not queue a retry" /></div>}
     </div>
   );
