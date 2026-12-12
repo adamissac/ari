@@ -45,19 +45,11 @@
     "backend/backend/api/routes.py",
     "backend/backend/api/execution.py",
     "backend/backend/api/github_repos.py",
-    "backend/backend/api/onboarding.py",
-    "backend/backend/api/live_defense_investigations.py",
-    "backend/backend/live_defense/first_responder.py",
-    "backend/backend/live_defense/provider_ledger.py",
-    "backend/backend/live_defense/agent_execution.py",
     "backend/backend/migrations/versions/0018_execution_reliability.py",
     "backend/backend/migrations/versions/0019_repository_disconnect.py",
     "shared/shared/__init__.py"
   ],
   "regressions": [
-    "backend/tests/live_defense_e2e/test_independent_integration.py",
-    "backend/tests/live_defense_e2e/test_exec_reliability_compat.py",
-    "backend/tests/live_defense_e2e/test_rc2_independent.py",
     "backend/tests/test_independent_corrected_review.py",
     "backend/tests/test_rc2_populated_migration.py",
     "backend/tests/test_rc2_upstream_migrations.py",
@@ -67,7 +59,6 @@
     "backend/tests/test_customer_security_hardening.py",
     "backend/tests/test_tenant_isolation_adversarial.py",
     "backend/tests/test_worker_drain.py",
-    "backend/tests/test_live_defense_investigations.py",
     "backend/tests/test_redact_code.py",
     "backend/tests/test_redact_text_gaps.py",
     "backend/tests/test_parallel_migrations.py"

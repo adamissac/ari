@@ -92,9 +92,6 @@ class Settings(BaseSettings):
     job_max_running_per_project: int = 12
     job_max_running_global: int = 0
     job_max_pending_per_project: int = 1000
-    # Reserved running slots for emergency-class jobs (estop/rollback/expiry) so
-    # ordinary work cannot starve them (F2).
-    job_max_running_emergency: int = 2
     worker_reconcile_interval_s: float = 30.0
     worker_stale_s: int = 120
     job_stuck_pending_s: int = 900
@@ -123,13 +120,6 @@ class Settings(BaseSettings):
     )
     security_sandbox: Literal["docker", "vercel", "local-dev"] = "docker"
     security_workdir: Path | None = None
-
-    # RL
-    rl_checkpoint_path: Path | None = None
-    # Pinned SHA-256 of the checkpoint file. Verified BEFORE anything unpickles it; required
-    # outside development/test (a sidecar manifest next to the file is not an integrity root).
-    rl_checkpoint_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    rl_topology_path: Path | None = None
 
     # Rate limits (in-process, docs/13)
     rate_limit_per_minute: int = 60
@@ -197,9 +187,6 @@ class Settings(BaseSettings):
         "github_webhook_secret",
         "github_oauth_client_id",
         "github_oauth_client_secret",
-        "rl_checkpoint_path",
-        "rl_topology_path",
-        "rl_checkpoint_sha256",
         "repository_bindings_file",
         "security_workdir",
         "ops_token",

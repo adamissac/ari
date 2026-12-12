@@ -15,16 +15,8 @@ from backend.api import (
     auth,
     execution,
     github_repos,
-    incidents,
     intelligence,
-    lab,
-    live_defense,
-    live_defense_controls,
-    live_defense_first_responder,
-    live_defense_investigations,
-    onboarding,
     routes,
-    runtime,
     webhooks,
 )
 from backend.api import (
@@ -179,17 +171,9 @@ def create_app() -> FastAPI:
         github_repos.router,
         routes.router,
         webhooks.router,
-        runtime.router,
         intelligence.router,
-        incidents.router,
-        live_defense.router,
-        live_defense_controls.router,
-        live_defense_first_responder.router,
         execution.router,
-        live_defense_investigations.router,
         ops_api.router,
-        onboarding.router,
-        lab.router,
     ):
         app.include_router(r, prefix="/api/v1")
     return app

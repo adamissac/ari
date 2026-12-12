@@ -6,7 +6,7 @@
 heartbeat and crash-recovery behavior is exercised through the production code
 path — including kill -9 mid-job. It registers three probe kinds before handing
 control to `worker.main`, and `worker.run_one` still loads every real handler,
-so live jobs (e.g. `live_defense_emergency_stop`) are processed too.
+so every job kind is processed.
 """
 
 from __future__ import annotations

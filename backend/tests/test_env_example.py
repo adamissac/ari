@@ -30,4 +30,4 @@ def test_env_example_values_load_as_settings(monkeypatch) -> None:
         value = re.sub(r"\s+#.*$", "", m.group(2)).strip()  # Compose: comment after a value
         monkeypatch.setenv(m.group(1), value)
     s = Settings(_env_file=None)  # type: ignore[call-arg]
-    assert s.rl_checkpoint_sha256 is None and s.agent_model_overrides.strip() == ""
+    assert s.agent_model_overrides.strip() == ""

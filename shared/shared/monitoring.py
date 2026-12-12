@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from shared.base import CommitSha, ShortText, StrictModel, UtcDatetime
 from shared.ids import (
     ArtifactId,
     AssessmentId,
-    IngestTokenId,
     MonitoringEventId,
     ProjectId,
     ReassessmentRequestId,
@@ -123,106 +122,3 @@ real reporter.
 
 AUTHENTICATED_RUNTIME_SOURCES: frozenset[str] = frozenset({"owned_staging", "runtime_demo"})
 """Sources whose ingest events are labelled authenticated (``simulated=False``)."""
-
-
-PrincipalRef = Annotated[
-    str,
-    Field(
-        pattern=r"^prn_[A-Za-z0-9_-]{4,64}$",
-        description="Pseudonymous principal reference chosen by the reporter (e.g. an HMAC "
-        "of its user id under a key the platform never sees); never an email or raw id",
-    ),
-]
-
-
-class PrincipalCounts(StrictModel):
-    """One principal's requests on one route in one window, as classified by the
-    operator's own instrumentation: who the bearer token belongs to versus who owns the
-    requested object, with the business's delegation grants applied (contracts 0.14)."""
-
-    principal: PrincipalRef
-    cross_tenant: int = Field(
-        default=0, ge=0, description="reads of another tenant's object not covered by a grant"
-    )
-    delegated: int = Field(
-        default=0, ge=0, description="reads of another tenant's object covered by a grant"
-    )
-    own: int = Field(
-        default=0, ge=0, description="every other request (own tenant or no tenant object)"
-    )
-
-
-class RouteWindow(StrictModel):
-    """Aggregated counters for one route over one window (no raw logs, no payloads)."""
-
-    route: str = Field(pattern=r"^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /[^\s]{0,300}$")
-    requests: int = Field(ge=0, le=10_000_000)
-    status_4xx: int = Field(default=0, ge=0)
-    status_5xx: int = Field(default=0, ge=0)
-    auth_failures: int = Field(default=0, ge=0, description="401/403 responses")
-    principals: list[PrincipalCounts] = Field(
-        default_factory=list,
-        max_length=500,
-        description="optional per-principal counters from a reporter that detects principals",
-    )
-
-    @model_validator(mode="after")
-    def _bounded(self) -> RouteWindow:
-        if (
-            self.status_4xx + self.status_5xx > self.requests
-            or self.auth_failures > self.status_4xx
-        ):
-            raise ValueError("error counts exceed request counts")
-        if len({p.principal for p in self.principals}) != len(self.principals):
-            raise ValueError("duplicate principal in route window")
-        if sum(p.cross_tenant + p.delegated + p.own for p in self.principals) > self.requests:
-            raise ValueError("principal counts exceed request counts")
-        return self
-
-
-class RuntimeSignalBatch(StrictModel):
-    source: RuntimeSource
-    repo_id: RepositoryId | None = None
-    window_start: UtcDatetime
-    window_end: UtcDatetime
-    routes: list[RouteWindow] = Field(min_length=1, max_length=500)
-
-    @model_validator(mode="after")
-    def _window(self) -> RuntimeSignalBatch:
-        seconds = (self.window_end - self.window_start).total_seconds()
-        if not 1 <= seconds <= 3600:
-            raise ValueError("window must be between 1 second and 1 hour")
-        if len({r.route for r in self.routes}) != len(self.routes):
-            raise ValueError("duplicate route in batch")
-        return self
-
-
-class RouteScore(StrictModel):
-    """Explainable per-route score against that route's own recent history."""
-
-    route: str
-    source: RuntimeSource
-    window_end: UtcDatetime
-    request_rate_z: float
-    error_ratio: float = Field(ge=0, le=1)
-    error_ratio_delta: float
-    auth_failure_ratio: float = Field(ge=0, le=1)
-    auth_failure_ratio_delta: float
-    history_windows: int = Field(ge=0)
-    alert_rate: float = Field(ge=0, description="Number of triggered rules in this window")
-    anomaly_score: float = Field(ge=0, le=1)
-    reasons: list[ShortText] = Field(default_factory=list)
-
-
-class RuntimeIngestAck(StrictModel):
-    accepted_routes: int
-    anomalies: int
-    monitoring_event_ids: list[MonitoringEventId] = Field(default_factory=list)
-    scores: list[RouteScore]
-
-
-class IngestTokenCreated(StrictModel):
-    id: IngestTokenId
-    project_id: ProjectId
-    token: str = Field(description="Shown once; only its SHA-256 is stored")
-    created_at: UtcDatetime

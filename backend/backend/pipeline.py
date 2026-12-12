@@ -13,8 +13,6 @@ import sqlalchemy as sa
 from backend import audit, auto_commits, pr_replies
 from backend.artifacts import ArtifactStore
 from backend.db import (
-    defense_recommendations,
-    findings,
     monitoring_events,
     reassessment_requests,
     repositories,
@@ -41,7 +39,6 @@ from shared.assessment import TERMINAL_STATES, AssessmentState, AssessmentTrigge
 from shared.audit import ActorType
 from shared.base import utcnow
 from shared.errors import ErrorCode
-from shared.findings import FindingKind
 from shared.ids import IdPrefix, new_id
 from shared.monitoring import (
     CommitRange,
@@ -53,7 +50,6 @@ from shared.monitoring import (
     ReassessmentScope,
     ReassessmentStatus,
 )
-from shared.rl import DefenseRecommendation, PlatformFacts, RLExplanation
 
 log = logging.getLogger("backend.pipeline")
 
@@ -489,227 +485,12 @@ def run_assessment(ctx: JobContext) -> dict[str, Any]:
 _ROUTE = re.compile(r"^(GET|POST|PUT|PATCH|DELETE) /\S*$")
 
 
-def _paged(fetch: Any, ref: Any, limit: int = 200) -> list[Any]:
-    out: list[Any] = []
-    while True:
-        page = fetch(ref, offset=len(out), limit=limit)
-        out.extend(page)
-        if len(page) < limit:
-            return out
-
-
-def _expectation_inputs(conn: sa.engine.Connection, project_id: str) -> tuple[list[Any], str]:
-    """Expectations with data sensitivity → RL criticality (the P1→P3 link).
-
-    Uses the latest READY snapshot per repository of the project, resolves each
-    expectation's ``subject_ref`` (entry point or handler symbol) to "METHOD /path", and
-    skips rejected expectations. Never fails the RL job: if intelligence is unavailable,
-    criticality falls back to the topology floors and the reason is returned.
-    """
-    from backend.intelligence import build_service, snapshot_ref
-    from rl_defense import platform_mapping as pm
-
-    rows = conn.execute(
-        sa.select(snapshots.c.id, snapshots.c.repo_id)
-        .join(repositories, repositories.c.id == snapshots.c.repo_id)
-        .where(repositories.c.project_id == project_id, snapshots.c.status == "ready")
-        .order_by(snapshots.c.created_at.desc())
-    ).all()
-    latest: dict[str, str] = {}
-    for row in rows:
-        latest.setdefault(row.repo_id, row.id)
-    if not latest:
-        return [], "no ready snapshot"
-    try:
-        service = build_service()
-        inputs = []
-        for snapshot_id in latest.values():
-            ref = snapshot_ref(snapshot_id)
-            routes_by_subject: dict[str, list[str]] = {}
-            for ep in _paged(service.entry_points, ref):
-                if ep.method and ep.path_template:
-                    route = f"{ep.method} {ep.path_template}"
-                    routes_by_subject.setdefault(ep.id, []).append(route)
-                    routes_by_subject.setdefault(ep.handler_symbol_id, []).append(route)
-            for exp in _paged(service.expectations, ref):
-                if exp.data_sensitivity is None or exp.status.value == "rejected":
-                    continue
-                for route in dict.fromkeys(routes_by_subject.get(exp.subject_ref, [])):
-                    inputs.append(
-                        pm.ExpectationInput(
-                            id=exp.id,
-                            route=route,
-                            data_sensitivity=exp.data_sensitivity.value,
-                            status=exp.status.value,
-                        )
-                    )
-        return inputs, f"{len(inputs)} expectation-route inputs from {len(latest)} snapshot(s)"
-    except Exception as exc:  # intelligence is optional for RL; never block a recommendation
-        log.warning("rl: expectations unavailable for %s: %s", project_id, exc)
-        return [], f"intelligence unavailable: {type(exc).__name__}"
-
-
-def platform_facts(
-    conn: sa.engine.Connection, project_id: str
-) -> tuple[PlatformFacts, dict[str, Any]]:
-    """Build PlatformFacts with rl_defense.platform_mapping (Adam) from persisted findings.
-
-    Only route-shaped ``Finding.subject_refs`` ("METHOD /path") map onto simulator nodes;
-    the route->node topology is the per-project config at RL_TOPOLOGY_PATH. Runtime
-    signals are the latest scored windows from /ingest/runtime (labeled runtime_demo /
-    replay / simulated; there is no production telemetry in MVP).
-    """
-    from rl_defense import platform_mapping as pm
-    from shared.findings import Finding
-
-    topo_path = get_settings().rl_topology_path
-    if not topo_path or not topo_path.exists():
-        raise PermanentJobError(
-            ErrorCode.SUBSYSTEM_UNAVAILABLE, "RL_TOPOLOGY_PATH not set or missing"
-        )
-    topology = pm.load_topology(topo_path)
-    inputs = []
-    for doc in conn.execute(
-        sa.select(findings.c.doc).where(
-            findings.c.project_id == project_id, findings.c.kind == FindingKind.security.value
-        )
-    ).scalars():
-        f = Finding.model_validate(doc)
-        routes = tuple(r for r in f.subject_refs if _ROUTE.match(r))
-        if routes:
-            inputs.append(
-                pm.FindingInput(
-                    id=f.id,
-                    status=f.status.value,
-                    severity=f.severity.level.value if f.severity else None,
-                    routes=routes,
-                )
-            )
-    from backend.api.runtime import latest_route_detections, latest_route_signals
-
-    signals = [pm.RouteSignal(**sig) for sig in latest_route_signals(conn, project_id)]
-    detections = [pm.RouteDetection(**d) for d in latest_route_detections(conn, project_id)]
-    expectations, expectation_note = _expectation_inputs(conn, project_id)
-    facts, provenance = pm.facts_from_platform(
-        topology, inputs, expectations, signals, detections=detections, project_id=project_id
-    )
-    provenance = {**provenance, "expectations_source": expectation_note}
-    return PlatformFacts.model_validate(facts.model_dump(mode="json")), provenance
-
-
-def verify_rl_checkpoint(settings: Any) -> tuple[bytes, str]:
-    """Read the checkpoint once, hash it and compare it with the operator's pin.
-
-    The returned bytes are what inference loads: hashing and loading the same bytes closes
-    the replace-between-check-and-load window. A checkpoint is a pickle, so the pin is the
-    integrity root, not the manifest beside the file. Outside development/test a pin is
-    required.
-    """
-    import hashlib
-
-    data = settings.rl_checkpoint_path.read_bytes()
-    actual = hashlib.sha256(data).hexdigest()
-    pinned = settings.rl_checkpoint_sha256
-    if pinned is None and not settings.is_dev:
-        raise PermanentJobError(
-            ErrorCode.SUBSYSTEM_UNAVAILABLE,
-            "RL_CHECKPOINT_SHA256 must pin the checkpoint outside development/test",
-        )
-    if pinned is not None and actual != pinned:
-        raise PermanentJobError(
-            ErrorCode.VALIDATION_FAILED,
-            f"RL checkpoint hash mismatch: file {actual[:12]}… != pinned {pinned[:12]}…",
-        )
-    return data, actual
-
-
-@handler("rl_recommend")
-def rl_recommend(ctx: JobContext) -> dict[str, Any]:
-    settings = get_settings()
-    project_id = ctx.job.payload["project_id"]
-    if not settings.rl_checkpoint_path or not settings.rl_checkpoint_path.exists():
-        raise PermanentJobError(
-            ErrorCode.SUBSYSTEM_UNAVAILABLE, "RL_CHECKPOINT_PATH not set or missing"
-        )
-    checkpoint_bytes, checkpoint_sha256 = verify_rl_checkpoint(settings)
-    try:
-        from rl_defense import api as rl_api
-    except ModuleNotFoundError as exc:
-        raise PermanentJobError(
-            ErrorCode.SUBSYSTEM_UNAVAILABLE, "rl_defense not installed in this worker"
-        ) from exc
-    provenance: dict[str, Any] = {"source": "request"}
-    with transaction() as conn:
-        if ctx.job.payload.get("facts"):
-            facts = PlatformFacts.model_validate(ctx.job.payload["facts"])
-        else:
-            facts, provenance = platform_facts(conn, project_id)
-    provenance = {**provenance, "checkpoint_sha256": checkpoint_sha256}
-    local_facts = rl_api.PlatformFacts.model_validate(facts.model_dump(mode="json"))
-    runner = rl_api.load_policy(settings.rl_checkpoint_path, blob=checkpoint_bytes)
-    rec = DefenseRecommendation.model_validate(
-        runner.recommend(local_facts).model_dump(mode="json")
-    )
-    # A principal block names whom it would cover (pseudonymous refs from the reporter).
-    target_key = {
-        "block_principal": "principal_targets:all",
-        "block_principal_long": "principal_targets:all",
-        "block_top_principal_long": "principal_targets:top",
-    }.get(rec.action)
-    if target_key:
-        rec = DefenseRecommendation.model_validate(
-            {**rec.model_dump(mode="json"), "principal_targets": provenance.get(target_key, [])}
-        )
-    explanation = None
-    if hasattr(runner, "explain"):
-        try:
-            raw = runner.explain(local_facts).model_dump(mode="json")
-            explanation = RLExplanation.model_validate({**raw, "recommendation_id": rec.id})
-        except Exception:  # an explanation is optional; never block the recommendation
-            log.exception("rl explanation failed for %s", rec.id)
-    with transaction() as conn:
-        conn.execute(
-            sa.insert(defense_recommendations).values(
-                id=rec.id,
-                project_id=project_id,
-                doc=rec.model_dump(mode="json"),
-                explanation=explanation.model_dump(mode="json") if explanation else None,
-            )
-        )
-        audit.record(
-            conn,
-            org_id=project_org(conn, project_id),
-            project_id=project_id,
-            actor_type=ActorType.system,
-            actor_id="rl_defense",
-            action="rl.recommendation_created",
-            subject_type="defense_recommendation",
-            subject_id=rec.id,
-            details={
-                "policy_version": rec.policy_version,
-                "action": rec.action,
-                "node": rec.node,
-                "principal_targets": rec.principal_targets,
-                "facts_provenance": provenance,
-            },
-        )
-    return {
-        "recommendation_id": rec.id,
-        "facts_provenance": provenance,
-        "explained": explanation is not None,
-    }
-
-
-# ------------------------------------------------------------------- snapshots
-
-
 @handler("index_snapshot")
 def index_snapshot(ctx: JobContext) -> dict[str, Any]:
     """Delegate indexing to code_intelligence (Sarosh); persist its Snapshot verbatim.
 
     Expected interface: ``service.index_snapshot(snapshot: Snapshot, repo_full_name: str) -> Snapshot``.
     """
-    from backend.db import snapshots
     from shared.intelligence import Snapshot, SnapshotStatus
 
     snap_id = ctx.job.payload["snapshot_id"]

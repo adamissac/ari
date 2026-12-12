@@ -81,18 +81,9 @@ def test_staging_rejects_compose_default_db_credentials() -> None:
     assert any("local-only credentials" in e for e in r.errors)
 
 
-def test_worker_requires_rl_pin_outside_dev() -> None:
-    r = validate_config(_staging_settings(), worker=True)
-    assert not r.ok
-    assert any("RL_CHECKPOINT_SHA256" in e for e in r.errors)
-    ok = validate_config(
-        _staging_settings(
-            rl_checkpoint_path="/app/x.pt",
-            rl_checkpoint_sha256="a" * 64,
-            rl_topology_path="/app/t.yaml",
-        ),
-        worker=True,
-    )
+def test_worker_needs_no_extra_config_outside_dev() -> None:
+    # The RL checkpoint pin was the only worker-only requirement; it left with RL defense.
+    ok = validate_config(_staging_settings(), worker=True)
     assert ok.ok, ok.errors
 
 

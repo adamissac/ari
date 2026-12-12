@@ -54,7 +54,6 @@ def test_fixtures_cover_core_handoffs() -> None:
         "AgentRun",
         "MonitoringEvent",
         "ReassessmentRequest",
-        "DefenseRecommendation",
         "StreamEvent",
     ):
         assert required in names
@@ -228,105 +227,4 @@ def test_check_category_aliases_match_probe_library_ids() -> None:
     with pytest.raises(ValidationError):
         BY_NAME["AuthorizedScope"].model_validate(
             {**scope.model_dump(mode="json"), "allowed_check_categories": ["made.up.category"]}
-        )
-
-
-def test_live_defense_reviews_cannot_execute_and_health_cannot_be_healthy() -> None:
-    from shared.live_defense import StagingEnvironment
-
-    health = BY_NAME["DefenseHealth"].model_validate(
-        examples.build()["DefenseHealth"].model_dump(mode="json")
-    )
-    assert health.status == "unknown"
-    with pytest.raises(ValidationError):
-        BY_NAME["DefenseHealth"].model_validate(
-            {**health.model_dump(mode="json"), "status": "healthy"}
-        )
-    review = examples.build()["AnalystReview"]
-    assert review.executes is False
-    with pytest.raises(ValidationError):
-        BY_NAME["AnalystReview"].model_validate(
-            {**review.model_dump(mode="json"), "executes": True}
-        )
-    # ADR-0027: production is an allowed environment; the gate, not the enum, restricts it.
-    assert StagingEnvironment("production") is StagingEnvironment.production
-    report = examples.build()["PilotReport"]
-    assert report.shadow_mode is True
-    assert report.health.status == "unknown"
-    assert report.health.worker_status == "unknown"
-    assert "shadow prevented breaches" in report.unsupported_claims
-    with pytest.raises(ValidationError):
-        BY_NAME["PilotReport"].model_validate(
-            {
-                **report.model_dump(mode="json"),
-                "health": {**report.health.model_dump(mode="json"), "status": "healthy"},
-            }
-        )
-
-
-def test_live_control_is_separate_from_shadow_decision_and_nist() -> None:
-    from shared.live_defense import (
-        AUTHORIZATION_CHECKS,
-        ISOLATED_FIXTURE_SOURCE,
-        OWNED_TEST_BLOCK_SOURCES,
-        LiveControlKind,
-        LiveControlStatus,
-        is_owned_test_block_source,
-    )
-
-    assert len(AUTHORIZATION_CHECKS) == 15
-    assert ISOLATED_FIXTURE_SOURCE == "198.51.100.66"
-    assert OWNED_TEST_BLOCK_SOURCES == frozenset({ISOLATED_FIXTURE_SOURCE})
-    assert is_owned_test_block_source(ISOLATED_FIXTURE_SOURCE)
-    assert not is_owned_test_block_source("8.8.8.8")
-    assert not is_owned_test_block_source("127.0.0.1")
-    control = examples.build()["LiveControl"]
-    assert control.environment_label == "OWNED TEST ENVIRONMENT"
-    assert control.simulated is False
-    assert (
-        control.verification is None or control.verification.adapter_http_200_is_not_effectiveness
-    )
-    with pytest.raises(ValidationError):
-        BY_NAME["LiveControl"].model_validate(
-            {**control.model_dump(mode="json"), "status": "contained"}
-        )
-    with pytest.raises(ValueError):
-        LiveControlKind("isolate")
-    with pytest.raises(ValueError):
-        LiveControlStatus("detected")
-    created = examples.build()["ControlChannelCreated"]
-    view = examples.build()["ControlChannelView"]
-    assert "hmac_secret" not in view.model_dump()
-    assert created.host == "127.0.0.1"
-    auth = examples.build()["ControlAuthorizationCreate"]
-    with pytest.raises(ValidationError):
-        BY_NAME["ControlAuthorizationCreate"].model_validate(
-            {**auth.model_dump(mode="json"), "actor_id": "usr_01JFIXTURE0000000000000USR"}
-        )
-
-
-def test_live_policy_decision_is_never_executed_and_does_not_require_q_values() -> None:
-    decision = examples.build()["LivePolicyDecision"]
-    assert decision.executed is False
-    assert decision.enforcement == "NOT_EXECUTED"
-    assert decision.inference_ran is False
-    assert decision.top_actions is None
-    assert decision.q_margin is None
-    assert decision.observation is None
-    with pytest.raises(ValidationError):
-        BY_NAME["LivePolicyDecision"].model_validate(
-            {**decision.model_dump(mode="json"), "executed": True}
-        )
-    with pytest.raises(ValidationError):
-        BY_NAME["LivePolicyDecision"].model_validate(
-            {**decision.model_dump(mode="json"), "enforcement": "executed"}
-        )
-    review = examples.build()["AnalystReview"]
-    with pytest.raises(ValidationError):
-        BY_NAME["AnalystReview"].model_validate(
-            {
-                **review.model_dump(mode="json"),
-                "recommendation_id": None,
-                "live_policy_decision_id": None,
-            }
         )

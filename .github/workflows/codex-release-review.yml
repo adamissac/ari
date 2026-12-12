@@ -161,7 +161,6 @@ jobs:
         run: |
           uv sync --quiet
           {
-            uv run pytest -q backend/tests/live_defense_e2e
             uv run pytest -q backend/tests/test_independent_corrected_review.py
             uv run pytest -q backend/tests/test_rc2_transfer_manifest.py
           } 2>&1 | tee strict-results.txt

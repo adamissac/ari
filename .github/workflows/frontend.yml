@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 env:
-  GATE_GLOBS: "frontend/**,shared/generated/**,backend/**,rl-defense/results/**,rl-defense/fixtures/defense_lab.schema.json,.github/workflows/frontend.yml"
+  GATE_GLOBS: "frontend/**,shared/generated/**,backend/**,.github/workflows/frontend.yml"
 
 jobs:
   static-and-unit:
