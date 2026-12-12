@@ -15,7 +15,6 @@ def main(argv: list[str] | None = None) -> int:
     for script in (
         "preflight_check.py",
         "test_security_workflow.py",
-        "test_rl_workflow.py",
         "test_frontend_integration.py",
     ):
         command = [sys.executable, str(ROOT / "scripts/devin_qa" / script)]

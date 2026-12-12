@@ -36,7 +36,6 @@ const PLAIN: [RegExp, string][] = [
   [/^fs\.edit/, 'Edited the code'],
   [/^tests\.generate/, 'Wrote new tests'],
   [/^policy\.suggest_rule/, 'Suggested a guard rule'],
-  [/^rl\.recommend/, 'Asked the defense policy'],
   [/^review\.findings/, "Read the reviewer's notes"],
   [/^git\.push/, 'Tried to push code'],
   [/^git\.blame/, 'Checked the history of this code'],
@@ -111,7 +110,7 @@ export function stepComponent(step: ToolStep, repo: DemoRepo, previous?: string)
   if (/^fixture\.identities/.test(tool)) return byKind(repo, ['identity']) ?? core;
   // A request inside the sandbox hits the changed service's endpoint, whoever it is sent as.
   if (/^http\.request/.test(tool)) return core;
-  if (/^(policy\.suggest_rule|rl\.recommend)/.test(tool)) return byKind(repo, ['edge']) ?? core;
+  if (/^policy\.suggest_rule/.test(tool)) return byKind(repo, ['edge']) ?? core;
   if (/^(record|review)\./.test(tool)) return previous ?? core;
   if (/^(sandbox|worktree|fs|tests|git)\./.test(tool)) return core;
   // Real pipeline tools: edits and sandboxed checks happen inside the changed service; pure

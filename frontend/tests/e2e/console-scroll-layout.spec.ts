@@ -84,8 +84,8 @@ test('console navigation stays in place while Analytics scrolls', async ({ brows
   }
 
   await page.setViewportSize({ width: 320, height: 700 });
-  await page.goto(`/projects/${projectId}/live-defense?repo=${repoId}`);
-  await expect(page.getByTestId('live-defense')).toBeVisible();
+  await page.goto(`/projects/${projectId}/monitoring?repo=${repoId}`);
+  await expect(page.getByTestId('monitoring-stats')).toBeVisible();
   const overflow = await page.evaluate(() => {
     const width = document.documentElement.clientWidth;
     const elements = [...document.querySelectorAll('body *')].flatMap(element => {
@@ -110,9 +110,9 @@ test('console navigation stays in place while Analytics scrolls', async ({ brows
     }).sort((a, b) => b.rightOverflow - a.rightOverflow || b.scrollOverflow - a.scrollOverflow);
     return { viewport: width, documentWidth: document.documentElement.scrollWidth, elements: elements.slice(0, 20) };
   });
-  console.log(JSON.stringify({ route: 'live-defense', ...overflow }));
+  console.log(JSON.stringify({ route: 'monitoring', ...overflow }));
   expect(overflow.documentWidth).toBeLessThanOrEqual(overflow.viewport);
   if (captureDir) {
-    await page.screenshot({ path: path.join(captureDir, 'live-defense-320.png'), fullPage: false });
+    await page.screenshot({ path: path.join(captureDir, 'monitoring-320.png'), fullPage: false });
   }
 });

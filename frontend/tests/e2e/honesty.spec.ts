@@ -49,8 +49,3 @@ test('signed-out users see sign-in, not data', async ({ page }) => {
   await expect(page.getByTestId('access-signin')).toBeVisible();
   await expect(page.getByTestId('site-footer')).toHaveCount(0);
 });
-
-test('a malformed bundle name is refused by the server', async ({ request }) => {
-  const res = await request.get('/lab/bundles/..%2F..%2Fetc');
-  expect([400, 404]).toContain(res.status());
-});

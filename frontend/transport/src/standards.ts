@@ -1,4 +1,4 @@
-import type { Finding, StandardMapping, Incident } from './contracts.js';
+import type { Finding, StandardMapping } from './contracts.js';
 
 /** Display text derived only from persisted records. Render as text, never innerHTML. */
 export function mappingLabel(mapping: StandardMapping): string {
@@ -31,8 +31,4 @@ export function findingStandards(finding: Finding): { labels: string[]; cvss: st
     cvss: basis ? `${basis} | alongside: ${v40}` : v40,
     limitations: [ ...standards.unmapped, ...(cvss?.assumptions ?? []) ],
   };
-}
-
-export function incidentLabel(incident: Incident): string {
-  return `${incident.simulated ? 'Simulated · ' : ''}${incident.title} · ${incident.state} · CSF ${incident.csf_function}`;
 }

@@ -258,11 +258,10 @@ function authz(repo: DemoRepo, commit: DemoCommit): Analysis {
       run('fortify', {
         status: 'done', seconds: 33, tokens: 7_410,
         outcome: 'Added a regression test and a lint rule that flags any new read route without an ownership check.',
-        evidence: [`Regression test test_${noun}_lookup_hides_foreign_${noun}`, `Rule: routes under /${noun}s/{id} must call ${guard}`, 'Defense recommendation: raise monitoring on the API node for 24 h'],
+        evidence: [`Regression test test_${noun}_lookup_hides_foreign_${noun}`, `Rule: routes under /${noun}s/{id} must call ${guard}`],
         steps: [
           { tool: 'tests.generate', input: 'exp_owner_only', result: '1 regression test', ms: 2_100, outcome: 'ok' },
           { tool: 'policy.suggest_rule', input: 'ownership convention', result: '1 rule proposed', ms: 300, outcome: 'ok' },
-          { tool: 'rl.recommend', input: 'confirmed finding on API node', result: 'monitor:api (simulation-derived)', ms: 60, outcome: 'ok' },
         ],
         handoff: 'Hardening notes and a regression test for Verify to run.',
       }),

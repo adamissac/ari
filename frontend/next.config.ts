@@ -12,9 +12,15 @@ const config: NextConfig = {
   // The transport package is a symlinked local workspace dependency.
   turbopack: { root: path.resolve(import.meta.dirname, '..') },
   outputFileTracingRoot: path.resolve(import.meta.dirname, '..'),
-  // The Defense Lab page is retired in favour of per-project live defense; its bundle API stays.
+  // Pages removed for the safety-net phase (docs/planning/PIVOT_AI_BUILT_APPS.md): old links
+  // land on the project instead of a 404.
   async redirects() {
-    return [{ source: '/lab', destination: '/projects', permanent: false }];
+    const gone = ['live-defense', 'incidents', 'simulate', 'onboarding'];
+    return [
+      { source: '/lab/:path*', destination: '/projects', permanent: false },
+      { source: '/live-defense-pilot/:path*', destination: '/projects', permanent: false },
+      ...gone.map(page => ({ source: `/projects/:id/${page}/:path*`, destination: '/projects/:id', permanent: false })),
+    ];
   },
   async headers() {
     return [{

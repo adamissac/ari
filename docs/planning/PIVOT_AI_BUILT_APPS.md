@@ -49,6 +49,25 @@ demo (to be rewritten with the landing page in Phase 4).
 the team coordination files (`coordination/`, `team-prompts/`): changing how the team works
 is not a product feature and is Adam's call.
 
+**How the removal landed (branch only, not merged):**
+
+- Commit `ab425783` (backend): about 1,080 files and 425k lines deleted, most of it
+  `rl-defense/` results. Shared contracts went to 0.31.0 (123 generated types removed). The job
+  queue lost its emergency claim lane and backpressure exemption: their only users were Live
+  Defense control jobs. Preflight, settings, the backend image and the Railway start script no
+  longer need or ship an RL checkpoint. The `rl.yml` and `live-defense-e2e.yml` workflows were
+  removed.
+- Frontend commit: the pages and components above, 64 transport client methods, nav entries,
+  and the unit and e2e specs that covered them. The Monitoring page keeps the push feed,
+  re-checks and both switches. Old links (`/lab`, `/live-defense-pilot`,
+  `/projects/:id/{live-defense,incidents,simulate,onboarding}`) redirect instead of 404ing.
+- Docs that record the RL and Live Defense work stay as history. Their links into deleted code
+  now read "removed in the safety-net phase; see git history".
+- Kept on purpose, now unused: the Live Defense tables (no migration drops them), their
+  privacy purge and retention, the repository-revocation sweep of first-responder jobs, and the
+  provider-ledger check in `jobs.claim`. They are harmless with no new rows. Removing them is a
+  follow-up for after the tables are dropped.
+
 ## Where the target user is blocked today
 
 These were checked in code on 2026-12-12 (commit `da2b33f`), not taken from docs.
@@ -149,3 +168,6 @@ is untrusted and must never run on a worker host), the owner approval step, and 
    Firebase checks are cheaper but the market leans Supabase.
 3. Which vendor the bill watch starts with.
 4. Who on the team owns Phase 1 (Scout checks live in Alan's `security-agents/`).
+5. Drop the unused Live Defense, RL and incident tables (a production data change, so yours).
+6. `CLAUDE.md`, `AGENTS.md` and `team-prompts/` still route RL and Live Defense work to the
+   specs. Retire the RL engineer role (`docs/prompts/06_RL_ENGINEER.md`) or keep it?

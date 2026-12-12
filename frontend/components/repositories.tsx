@@ -173,7 +173,6 @@ function ConnectedRow({ repo, detailed }: { repo: Repository; detailed: boolean 
         <span className="flex flex-wrap items-center gap-3 text-xs text-muted">
           {repo.default_branch} · {repo.installation_id ? 'GitHub App installed' : 'no GitHub App installation'}
           {!repo.installation_id && !NAME_ONLY_CONNECT && <Button disabled={reattach.busy} onClick={() => void reattachApp()}>{reattach.busy ? 'Checking GitHub…' : 'Reattach GitHub App'}</Button>}
-          <Link className="text-brand hover:underline" href={`/projects/${repo.project_id}/simulate?repo=${encodeURIComponent(repo.id)}`} data-testid={`simulate-${repo.full_name}`}>Attack walkthrough →</Link>
         </span>
       </div>
       <RepoControls repo={repo} />

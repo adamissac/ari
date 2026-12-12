@@ -43,13 +43,9 @@ const TABS = [
 ] as const;
 
 const MORE = [
-  { href: '/live-defense', label: 'Live Defense' },
-  { href: '/incidents', label: 'Incidents' },
   { href: '/monitoring', label: 'Monitoring' },
   { href: '/scopes', label: 'Authorized scopes' },
   { href: '/expectations', label: 'Expectations' },
-  { href: '/simulate', label: 'Simulate' },
-  { href: '/onboarding', label: 'Onboarding' },
   { href: '/setup', label: 'Setup' },
 ] as const;
 
@@ -130,7 +126,7 @@ export function ProjectNavigation({ base, repoId, locked = false }: { base: stri
         <div id="project-more-menu" className="project-more-menu" hidden={!open}>
           {MORE.map(item => {
             const active = activeMore?.href === item.href;
-            const firstRun = item.href === '/setup' || item.href === '/onboarding' || item.href === '/live-defense';
+            const firstRun = item.href === '/setup';
             if (locked && !firstRun) {
               return <span key={item.label} aria-disabled="true" title="Finish setup first" className="project-more-link text-faint">{item.label} <LockIcon /></span>;
             }
@@ -199,13 +195,10 @@ export function ProjectShell({ children }: { children: ReactNode }) {
   const setupReady = (savedSetup.status !== 'loading' && setupCheck.status !== 'loading') || knownComplete;
   const complete = isSetupComplete({ answers: {}, complete: knownComplete }, setupCheck.status === 'ready' && setupCheck.data);
   const setupRoute = pathname === `${base}/setup` || pathname.startsWith(`${base}/setup/`);
-  // First-run surfaces (onboarding checklist, live-defense connect) must stay
-  // reachable before any assessment exists: they are how setup completes. A run that
-  // already exists, and the approvals it waits on, stay reachable too: unfinished setup
-  // must never keep a co-owner from a decision another member's run is waiting for.
+  // Setup must stay reachable before any assessment exists: it is how setup completes. A
+  // run that already exists, and the approvals it waits on, stay reachable too: unfinished
+  // setup must never keep a co-owner from a decision another member's run is waiting for.
   const freeRoute = setupRoute
-    || pathname === `${base}/onboarding` || pathname.startsWith(`${base}/onboarding/`)
-    || pathname === `${base}/live-defense` || pathname.startsWith(`${base}/live-defense/`)
     || pathname.startsWith(`${base}/assessments/`)
     || pathname === `${base}/approvals` || pathname.startsWith(`${base}/approvals/`);
   // Only lock on a confirmed "not finished" from the server; a disconnected repo has no setup to finish.
