@@ -1,0 +1,114 @@
+# Pivot plan — Ari as the safety net for AI-built apps
+
+Status: **proposed** by Adam on 2026-12-12, from the review "Ari: what it is and where it could go".
+Nothing here is in force until Adam accepts it. On acceptance it becomes an ADR in `docs/decisions/`.
+
+## The one job
+
+Ari tests an app built with Lovable, Bolt, Cursor or Claude Code the way an attacker would.
+It shows the owner what is exposed in plain words. It opens a pull request with the fix and
+proves the fix before merge. It also warns before a cloud or AI bill runs away.
+
+The buyer is a solo builder or a small team with no security engineer. The pitch drops
+"AI engineering team", the three-pillar story and the reinforcement-learning defense.
+
+## What we keep, what we park
+
+| Keep (already built, already tested) | Park (code stays, out of the pitch and the roadmap) |
+|---|---|
+| GitHub App connect, push retest, per-repo opt-outs | Reinforcement-learning defense (`rl-defense/`) |
+| Build recipes: FastAPI, Node `api/` routes, Firestore rules (ADR-0023) | Live Defense / Defense Lab pilot surfaces |
+| Seven agents in a sandbox; Verify re-tests on a fresh checkout | Intent and expectation modelling as a headline feature |
+| Fix delivery as a pull request, never auto-merge | The six-developer coordination machinery and status jobs |
+| Approval gates, authorized scopes, $50/day spend cap on Ari's own model use | |
+| CWE / CVSS / SARIF mapping in reports | |
+
+## Where the target user is blocked today
+
+These were checked in code on 2026-12-12 (commit `da2b33f`), not taken from docs.
+
+1. **Ari cannot run the usual Lovable/Bolt app.** These apps are a Vite + React browser app
+   talking to Supabase. They have no FastAPI app, no Vercel `api/` routes and no Firestore
+   rules, so the build recipe ends in `recipe.unsupported` (`backend/recipes.py`). The agents
+   still review the code, but no finding can be confirmed by an executed test. A new test
+   (`test_a_vite_supabase_app_is_unsupported_with_a_stable_code`) pins this down.
+2. **Ari has no Supabase checks at all.** `grep -ri supabase` finds nothing outside that
+   test. The common failures in AI-built apps are row-level security switched off, the
+   `service_role` key shipped in the browser bundle, and public storage buckets.
+3. **No real user has finished onboarding alone.** Launch condition C6 in
+   `docs/pilot/LAUNCH_DECISION.md` is still open, so the decision is still NO-GO.
+4. **The pilot scope says Python only** (`docs/pilot/CUSTOMER_ONBOARDING.md`, Step 0). The
+   target user is almost never on Python.
+5. **Nothing watches the customer's own cloud or AI spend.** The spend cap in
+   `backend/quota.py` covers only Ari's own model usage.
+
+## Phases
+
+Each phase has an exit test. A phase is done when its test has run, not when its code merges.
+
+### Phase 0 — unblock onboarding and stop the noise (this week)
+
+- [x] Setup explains an app Ari cannot run yet in plain words and offers **Check again**,
+      instead of a bare "Unsupported" tag (commit `ea7f960`).
+- [x] Sign-in no longer claims "read-only GitHub access"; it says sign-in reads only the
+      profile, and repository access is chosen when the App is installed (commit `ea7f960`).
+- [ ] Turn off the "Adam RL-defense keeper" scheduled task, which merges a no-op status PR
+      every two hours (runs 73–105 since Dec 8). **Waiting on Adam's go-ahead.**
+- [ ] Upgrade Next.js 16.4.2 → 16.5.1. `npm audit` lists moderate advisories for 16.0.0–16.4.4,
+      including HttpOnly cookie exposure on Edge routes. `next build` also stops on this
+      warning roughly every other run. Owner of `frontend/` should take this first.
+- [ ] Confirm the Anthropic key and the GitHub App private key were rotated from their
+      consoles (open since 2026-10-25, C12).
+- [ ] Rewrite onboarding Step 0 for the new user: drop "Python-primary", state what Ari can
+      and cannot run, and keep the consent items.
+- **Exit test:** one person outside the team signs in with GitHub on the hosted site,
+  installs the App, connects a repo and sees a first review, with nobody helping. Record it
+  as the C6 evidence.
+
+### Phase 1 — "what's exposed" for Supabase apps (about two weeks)
+
+- Static checks that need no running app, so they work on exactly the repos that are
+  unsupported today:
+  - tables created in `supabase/migrations/*.sql` without `enable row level security`;
+  - policies that allow everyone (`using (true)`) on tables with user data;
+  - the `service_role` key, or any secret-looking `VITE_*` / `NEXT_PUBLIC_*` variable,
+    reachable from browser code;
+  - storage buckets created as public.
+- Each check is a deterministic tool with a fixture repo and tests, owned by Scout
+  (`security-agents/`). Findings stay "flagged" until Phase 2 proves them.
+- A one-page plain report: what is exposed, who could reach it, how bad it is.
+- **Exit test:** run against three real public Lovable/Bolt-style repos we are allowed to
+  test (our own or with written consent). Every finding is hand-checked; report false positives.
+
+### Phase 2 — fix pull request with proof (about two weeks)
+
+- For missing row-level security: Patch writes a migration that enables it and adds an
+  owner-only policy. Verify applies the migrations to a throwaway Postgres in the sandbox
+  and shows that the anonymous role can no longer read another user's rows, while the owner
+  still can.
+- The PR body says what was exposed, what changed and the test that proves it.
+- **Exit test:** on a fixture app, the finding goes from flagged to confirmed to fixed, and the
+  fix PR's tree matches the diff Verify tested (the same standard as C9).
+
+### Phase 3 — runaway bill watch (after Phase 2)
+
+- The owner connects read-only billing or usage access for one vendor first (choose from
+  Vercel, Supabase or OpenAI/Anthropic, by what the first five users actually run).
+- Ari alerts when daily spend breaks a cap the owner set, or jumps far above its usual level.
+  Read-only: Ari never changes the customer's plan or keys.
+- **Exit test:** a controlled usage spike on our own account raises one alert within the
+  polling window, and no alert fires on a normal day.
+
+### Phase 4 — launch to five users
+
+- Landing page and pricing rewritten around the one job; Founder plan stays at $49.99.
+- Five real users through onboarding, the first two with us watching but not helping.
+- Re-sign the launch decision (GO or NO-GO) against these five, not the October rehearsal.
+
+## Open decisions for Adam
+
+1. Turn off, or slow to daily, the "Adam RL-defense keeper" scheduled task.
+2. Supabase first, or Firebase too? Firestore rules support already exists (ADR-0023), so
+   Firebase checks are cheaper but the market leans Supabase.
+3. Which vendor the bill watch starts with.
+4. Who on the team owns Phase 1 (Scout checks live in Alan's `security-agents/`).

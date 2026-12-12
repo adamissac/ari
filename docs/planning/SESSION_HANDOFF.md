@@ -3,6 +3,13 @@
 Append-only. Newest entry at the top. Every development session (human or agent)
 adds an entry before ending.
 
+### 2026-12-12 — Claude (agent, Adam) — pivot plan + onboarding fixes (`claude/tender-bohr-0rx9ho`)
+
+- Why: Adam asked to narrow Ari to the safety net for AI-built apps and fix onboarding first. Plan: `docs/planning/PIVOT_AI_BUILT_APPS.md` (proposed, not yet accepted; becomes an ADR on acceptance).
+- Did: `recipe.unsupported` audit events carry a stable `code` (`no_runnable_app`, `harness_exists`); Setup shows plain words for it ("Can't run this app yet", what still works) and a **Check again** button (the retry endpoint already accepted it). The previous test asserted no retry for unsupported; that is reversed on purpose, since a retry re-reads the default branch and is limited to 5/hour. Sign-in copy no longer claims read-only GitHub access. `playwright.config.ts` honours `E2E_CHROMIUM_PATH`.
+- Tests run: `backend/tests/test_onboarding.py`, `test_build_recipes.py`, `test_node_recipes.py` (35 passed, incl. a new Vite + Supabase repo test); `make check` and `uv run mypy` clean; frontend lint (1 pre-existing warning), typecheck, vitest 118 files / 546 tests passed after the change; real-stack e2e `onboarding.spec.ts` + `first-customer.spec.ts` 6/6 passed with `E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`.
+- Found, not done: `next@16.4.2` is in npm-audit advisories for 16.0.0–16.4.4 (fix 16.5.1); `next build` stopped on this warning on about every other run here. The "Adam RL-defense keeper" scheduled task (every 2 h, no-op status PRs) is still on pending Adam's go-ahead. C6 (unaided hosted journey) is still open: nothing here was deployed or tried with a real outside user.
+
 ### 2026-11-18 — Devin (agent, Adam) — Railway workers on demand (`feat/adam/on-demand-workers`)
 
 - Production first: the slim-footprint commit (8db17b77) was deployed. The first deploy failed its `/readyz` check because Postgres was still down (migrate could not resolve `postgres.railway.internal`); a redeploy after Postgres started succeeded. Seen live: 3 workers, a backlog of ~50 jobs drained 2 at a time, and five recycles logged ("restarting to release 696..712 MB"). Memory peaked at 2.5 GB and settled at 0.78 GB idle.

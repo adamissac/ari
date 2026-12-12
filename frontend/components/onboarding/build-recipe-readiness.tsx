@@ -94,7 +94,7 @@ function Result({ event, compact }: { event: RecipeEvent; compact: boolean }) {
     const { what, next } = unsupportedExplanation(event);
     return (
       <div className="space-y-2" data-testid="recipe-unsupported">
-        <Tag tone="warn">Can't run this app yet</Tag>
+        <Tag tone="warn">{"Can't run this app yet"}</Tag>
         <p className="text-sm text-muted">{what}</p>
         <p className="text-sm text-muted">{next}</p>
       </div>
