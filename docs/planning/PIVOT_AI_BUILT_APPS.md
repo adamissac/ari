@@ -54,18 +54,24 @@ Each phase has an exit test. A phase is done when its test has run, not when its
       profile, and repository access is chosen when the App is installed (commit `ea7f960`).
 - [ ] Turn off the "Adam RL-defense keeper" scheduled task, which merges a no-op status PR
       every two hours (runs 73–105 since Dec 8). **Waiting on Adam's go-ahead.**
-- [ ] Upgrade Next.js 16.4.2 → 16.5.1. `npm audit` lists moderate advisories for 16.0.0–16.4.4,
-      including HttpOnly cookie exposure on Edge routes. `next build` also stops on this
-      warning roughly every other run. Owner of `frontend/` should take this first.
+- [x] Upgrade Next.js 16.4.2 → 16.5.1 and ajv 8.17.1 → 8.20.0 (commit `8d64c4f4`). Production
+      `npm audit` is now 0; `next build` no longer stops on the security warning; real-stack
+      e2e onboarding + first-customer + journey 9/9.
 - [ ] Confirm the Anthropic key and the GitHub App private key were rotated from their
       consoles (open since 2026-10-25, C12).
-- [ ] Rewrite onboarding Step 0 for the new user: drop "Python-primary", state what Ari can
-      and cannot run, and keep the consent items.
+- [x] Onboarding Step 0 no longer says "Python-primary"; it tells the owner what Ari does
+      for each kind of repository (`docs/pilot/CUSTOMER_ONBOARDING.md`).
 - **Exit test:** one person outside the team signs in with GitHub on the hosted site,
   installs the App, connects a repo and sees a first review, with nobody helping. Record it
   as the C6 evidence.
 
 ### Phase 1 — "what's exposed" for Supabase apps (about two weeks)
+
+Started 2026-12-12 (commit `3fb54285`): `security_agents/checks/supabase_static.py` runs on the
+orchestrator's "no testable surface" path, so these apps now get suspected findings instead of
+nothing. Tested on fixtures and through the real backend; not yet run on a real customer repo.
+Before this, the seven agents were skipped entirely for such repos (`no HTTP entry points in
+snapshot index`), so the owner got only the functional review.
 
 - Static checks that need no running app, so they work on exactly the repos that are
   unsupported today:
@@ -81,6 +87,11 @@ Each phase has an exit test. A phase is done when its test has run, not when its
   test (our own or with written consent). Every finding is hand-checked; report false positives.
 
 ### Phase 2 — fix pull request with proof (about two weeks)
+
+Started 2026-12-12 (commit `a4bb8a47`): `security_agents/checks/supabase_fix.py` drafts the RLS
+migration and proves it on an empty Postgres with Supabase's roles (tested on embedded Postgres
+with our own fixtures). Not done: running the proof inside the assessment sandbox (repository SQL
+is untrusted and must never run on a worker host), the owner approval step, and delivery as a PR.
 
 - For missing row-level security: Patch writes a migration that enables it and adds an
   owner-only policy. Verify applies the migrations to a throwaway Postgres in the sandbox
