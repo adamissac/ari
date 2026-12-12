@@ -17,10 +17,12 @@ const mocks = vi.hoisted(() => ({
   saveRepositorySetup: vi.fn(),
   updateRepository: vi.fn(),
   updateProject: vi.fn(),
+  startAssessment: vi.fn(),
+  scopes: [] as unknown[],
 }));
 vi.mock('@/lib/api', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/api')>(),
-  api: () => ({ saveRepositorySetup: mocks.saveRepositorySetup, updateRepository: mocks.updateRepository, updateProject: mocks.updateProject }),
+  api: () => ({ saveRepositorySetup: mocks.saveRepositorySetup, updateRepository: mocks.updateRepository, updateProject: mocks.updateProject, startAssessment: mocks.startAssessment }),
 }));
 vi.mock('@/components/project', () => ({ useProject: () => mocks.project }));
 vi.mock('@/components/onboarding/build-recipe-readiness', () => ({ BuildRecipeReadiness: () => <p>Recipe readiness</p> }));
@@ -50,12 +52,14 @@ beforeEach(() => {
   mocks.query = 'repo=rep_12345678';
   mocks.project = { project, reloadProject: vi.fn() };
   mocks.server = serverSetup({ answers: {}, complete: false });
+  mocks.scopes = [];
+  mocks.startAssessment.mockReset();
   mocks.saveRepositorySetup.mockReset();
   mocks.saveRepositorySetup.mockImplementation((_id: string, body: unknown) => Promise.resolve({ repo_id: repo.id, completed_at: null, updated_at: null, ...(body as object) }));
   mocks.useResource.mockImplementation((key: string | null) => {
     if (key?.includes('setup-progress')) return { status: 'ready', data: mocks.server, reload: vi.fn() };
     if (key?.includes('setup-repos')) return { status: 'ready', data: { items: [repo] }, reload: vi.fn() };
-    if (key?.includes('setup-scopes')) return { status: 'ready', data: { items: [] }, reload: vi.fn() };
+    if (key?.includes('setup-scopes')) return { status: 'ready', data: { items: mocks.scopes }, reload: vi.fn() };
     if (key?.includes('setup-runs')) return { status: 'ready', data: { items: [] }, reload: vi.fn() };
     return { status: 'ready', data: { items: [] }, reload: vi.fn() };
   });
@@ -140,7 +144,7 @@ it('links saved reviews to the Commits assessment history', async () => {
   mocks.useResource.mockImplementation((key: string | null) => {
     if (key?.includes('setup-progress')) return { status: 'ready', data: mocks.server, reload: vi.fn() };
     if (key?.includes('setup-repos')) return { status: 'ready', data: { items: [repo] }, reload: vi.fn() };
-    if (key?.includes('setup-scopes')) return { status: 'ready', data: { items: [] }, reload: vi.fn() };
+    if (key?.includes('setup-scopes')) return { status: 'ready', data: { items: mocks.scopes }, reload: vi.fn() };
     if (key?.includes('setup-runs')) return { status: 'ready', data: { items: [{ repo_id: repo.id }] }, reload: vi.fn() };
     return { status: 'ready', data: { items: [] }, reload: vi.fn() };
   });
@@ -195,7 +199,7 @@ it('turns on automatic reviews for this repository when the owner says to watch 
   mocks.server = serverSetup({ answers: { readiness: true, strictness: '2', reviewChanges: true, comments: false }, complete: false });
   render(<SetupPage />);
   expect(await screen.findByTestId('setup-step-5')).toBeTruthy();
-  fireEvent.click(screen.getByLabelText('Yes, watch for commits'));
+  fireEvent.click(screen.getByLabelText(/^Yes, watch for commits/));
   fireEvent.click(screen.getByRole('button', { name: /^Continue$/ }));
   expect(await screen.findByTestId('setup-step-6')).toBeTruthy();
   expect(mocks.updateRepository).toHaveBeenCalledWith(repo.id, { automatic_assessments: true });
@@ -224,4 +228,68 @@ it('opting one repository out leaves project monitoring on for the others', asyn
   fireEvent.click(screen.getByRole('button', { name: /^Continue$/ }));
   expect(await screen.findByTestId('setup-step-6')).toBeTruthy();
   expect(mocks.updateProject.mock.calls.at(-1)![1].settings.monitoring_policy.enabled).toBe(true);
+});
+
+function activeScope() {
+  return {
+    id: 'scp_12345678',
+    project_id: project.id,
+    status: 'active',
+    expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    targets: [{ kind: 'sandbox_build', repo_id: repo.id }],
+  };
+}
+
+it('defaults to watching new commits when the question was never answered', async () => {
+  mocks.server = serverSetup({ answers: { readiness: true, strictness: '2', reviewChanges: true, comments: false }, complete: false });
+  render(<SetupPage />);
+  expect(await screen.findByTestId('setup-step-5')).toBeTruthy();
+  expect((screen.getByLabelText(/^Yes, watch for commits/) as HTMLInputElement).checked).toBe(true);
+});
+
+it('finishing setup starts the first full check when none has run', async () => {
+  mocks.scopes = [activeScope()];
+  mocks.startAssessment.mockResolvedValue({ id: 'asm_first0001' });
+  mocks.server = serverSetup({ answers: { ...ALL_ANSWERS, watch: true }, complete: false });
+  render(<SetupPage />);
+  expect(await screen.findByTestId('setup-step-8')).toBeTruthy();
+  expect(screen.getByText('Finish setup starts the first full check for you.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }));
+  const note = await screen.findByTestId('setup-first-check');
+  expect(note.textContent).toContain('started the first full check');
+  expect(mocks.startAssessment).toHaveBeenCalledTimes(1);
+  expect(mocks.startAssessment.mock.calls[0]![1]).toMatchObject({ scope_id: 'scp_12345678', repo_id: repo.id, commit_sha: null });
+  expect(screen.getByRole('link', { name: 'Watch it run' }).getAttribute('href')).toBe(`/projects/${project.id}/assessments/asm_first0001?repo=${repo.id}`);
+});
+
+it('a first check that fails to start does not block finishing setup', async () => {
+  mocks.scopes = [activeScope()];
+  mocks.startAssessment.mockRejectedValue(new Error('GitHub unavailable'));
+  mocks.server = serverSetup({ answers: ALL_ANSWERS, complete: false });
+  render(<SetupPage />);
+  expect(await screen.findByTestId('setup-step-8')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }));
+  expect(await screen.findByTestId('setup-done')).toBeTruthy();
+  expect(screen.getByTestId('setup-first-check').textContent).toContain('did not start');
+});
+
+it('does not start a check on finish without approved testing, or after the owner already tried one', async () => {
+  mocks.server = serverSetup({ answers: ALL_ANSWERS, complete: false });
+  render(<SetupPage />);
+  expect(await screen.findByTestId('setup-step-8')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }));
+  expect(await screen.findByTestId('setup-done')).toBeTruthy();
+  expect(mocks.startAssessment).not.toHaveBeenCalled();
+  cleanup();
+
+  mocks.scopes = [activeScope()];
+  mocks.startAssessment.mockRejectedValue(new Error('GitHub unavailable'));
+  render(<SetupPage />);
+  expect(await screen.findByTestId('setup-step-8')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Start first assessment' }));
+  await waitFor(() => expect(mocks.startAssessment).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }));
+  expect(await screen.findByTestId('setup-done')).toBeTruthy();
+  expect(mocks.startAssessment).toHaveBeenCalledTimes(1);
+  expect(screen.queryByTestId('setup-first-check')).toBeNull();
 });

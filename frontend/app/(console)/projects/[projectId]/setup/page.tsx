@@ -123,7 +123,16 @@ function Walkthrough({
   const [pullRequests, setPullRequests] = useState(review.review_pull_requests);
   const [comments, setComments] = useState(review.comment_on_pull_requests);
   // Per repository: starts from this repository's own automatic switch.
-  const [watch, setWatch] = useState(repo.automatic_assessments);
+  // Watching is the default answer: each change can open a new hole, so re-checking pushes
+  // is the point of Ari. A saved answer, either way, is kept.
+  const [watch, setWatch] = useState(() => {
+    const saved = initial.progress.answers.watch;
+    return typeof saved === 'boolean' ? saved : true;
+  });
+  // The first full check starts when setup finishes, unless one already ran or the owner
+  // already tried a start in this visit (they saw the result and chose what to do next).
+  const [startAttempted, setStartAttempted] = useState(false);
+  const [autoStart, setAutoStart] = useState<'started' | 'failed' | null>(null);
   const [delivery, setDelivery] = useState<DeliveryMode>(project.settings.delivery_mode);
   // Direct default-branch commits are off for pilot deployments; only show the choice already in effect.
   const deliveryChoices = DELIVERY.filter(([mode]) => mode !== 'auto' || project.settings.delivery_mode === 'auto');
@@ -231,6 +240,7 @@ function Walkthrough({
     if (scope.kind !== 'active') return;
     setBusy('run');
     setRunError(null);
+    setStartAttempted(true);
     try { await launchAssessment(scope.scope.id); } catch (err) { setRunError(err); } finally { setBusy(null); }
   };
 
@@ -246,6 +256,10 @@ function Walkthrough({
   };
 
   const finishSetup = async () => {
+    if (authorized && !hasRun && !startAttempted && !startedAssessmentId) {
+      setStartAttempted(true);
+      try { await launchAssessment(scope.scope.id); setAutoStart('started'); } catch { setAutoStart('failed'); }
+    }
     const completed = { ...progress, answers: { ...progress.answers, reviewStart: true }, complete: true };
     await saveProgress(completed);
     setQuestionOverride(8);
@@ -290,7 +304,7 @@ function Walkthrough({
           <p className="mt-2 mb-6 text-sm text-muted">Eight questions. You can change these choices later in Settings.</p>
           {error !== null && <div className="mb-4"><ErrorState error={error} /></div>}
           {finished ? (
-            <SetupDone projectId={project.id} repoId={repo.id} onBack={() => setFinished(false)} />
+            <SetupDone projectId={project.id} repoId={repo.id} onBack={() => setFinished(false)} firstCheck={autoStart} firstCheckId={startedAssessmentId} />
           ) : (
           <section data-testid={`setup-step-${currentQuestion}`} className="rounded-xl border border-line bg-panel p-5 sm:p-6 motion-safe:animate-[setup-slide-in_250ms_ease-out]">
             <p className="label-mono text-muted">Question {currentQuestion} / 8 {savedAnswer !== undefined && <span role="status" className="ml-2 text-ok">Saved</span>}</p>
@@ -348,7 +362,7 @@ function Walkthrough({
                   <legend className="mb-3 text-sm font-medium">Should Ari review new commits on this repository automatically?</legend>
                   <p className="mb-3 text-sm text-muted">Monitoring can notice changes, but automatic testing still requires an approved scope for this repository.</p>
                   <div className="divide-y divide-line">
-                    {[[true, 'Yes, watch for commits'], [false, 'No, do not watch yet']] .map(([value, label]) => (
+                    {[[true, 'Yes, watch for commits (recommended)'], [false, 'No, do not watch yet']] .map(([value, label]) => (
                       <label key={String(value)} className="flex items-center gap-3 py-3 text-sm"><input type="radio" name="watch" checked={watch === value} onChange={() => setWatch(value as boolean)} />{label}</label>
                     ))}
                   </div>
@@ -397,7 +411,7 @@ function Walkthrough({
                   {hasRun && <p className="mt-4 text-sm"><Link className="font-semibold text-brand" href={`/projects/${project.id}/commits?repo=${encodeURIComponent(repo.id)}#assessments`}>See your reviews</Link></p>}
                   <div className="mt-5 flex flex-wrap items-center gap-3">
                     <Button variant="primary" disabled={busy !== null || !authorized} title={authorized ? undefined : 'Approve sandbox testing first'} onClick={() => void startAssessment()}>{busy === 'run' ? 'Starting…' : hasRun ? 'Start another assessment' : 'Start first assessment'}</Button>
-                    <span className="text-xs text-muted">{authorized ? 'Starting is optional; you can finish setup if a start fails.' : 'Approve sandbox testing in question 6 to start an assessment.'}</span>
+                    <span className="text-xs text-muted">{authorized ? (hasRun || startAttempted ? 'You can finish setup if a start fails.' : 'Finish setup starts the first full check for you.') : 'Approve sandbox testing in question 6 to start an assessment.'}</span>
                   </div>
                   {runError !== null && (
                     <div className="mt-3 flex flex-col gap-2" data-testid="setup-start-failed">
