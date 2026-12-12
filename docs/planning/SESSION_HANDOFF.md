@@ -3,6 +3,13 @@
 Append-only. Newest entry at the top. Every development session (human or agent)
 adds an entry before ending.
 
+### 2026-12-13 (later) — Claude (agent, Adam) — ongoing checks (`claude/tender-bohr-0rx9ho`)
+
+- Owner instruction (relayed, "Yes, build that"): make checks ongoing: full check on connect, focused re-check on every push (migrations, rules, config), daily check of the live Supabase project behind a flag. Write down first what triggers a check today. Same limits: no merge, deploy, status-job change, contacting people or spending.
+- Did: what triggers a check, before and after: `docs/planning/ONGOING_SCANNING.md`. Setup: watching defaults to Yes; Finish setup starts the first full check when testing is approved and none ran. `monitoring/policy.py` `SENSITIVE_GLOBS`: such pushes are never "docs only", skip the coalescing window, run (or queue) as a full re-check naming the files. `backend/supabase_watch.py` + migration 0024 (`supabase_watches`) + job `supabase_watch` queued daily by the maintenance loop; off by default (`SUPABASE_WATCH_ENABLED`), and `read_credential()` returns None, so nothing is fetched until a read-only grant exists. Project purge deletes the new rows.
+- Tests run: monitoring 12, `test_webhook_monitoring.py` 10, `test_supabase_watch.py` 6, Setup unit 18 (vitest total 104 files / 452), lint/typecheck clean (1 pre-existing warning), `make check`, mypy, link check clean. Real-stack e2e: the full suite 43/43 before these changes; the 7 specs that finish Setup 19/19 after them. Full backend suite: see the commit that records it.
+- Not done / for Adam: register a Supabase OAuth app and pick read-only scopes (outside account); verify the two Management API paths against Supabase's docs; a customer-facing "Live project" card; whether daily exposure should notify anyone.
+
 ### 2026-12-13 — Claude (agent, Adam) — remove the features the safety-net phase does not need (`claude/tender-bohr-0rx9ho`)
 
 - Owner instruction (relayed by the monitoring session): remove the old features this phase does not need, keep the suite green, keep polishing Supabase + onboarding, do not stop to ask. Cut list and reasons: `docs/planning/PIVOT_AI_BUILT_APPS.md` § "What is being removed".

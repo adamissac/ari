@@ -68,6 +68,7 @@ from backend.db import (
     rl_evaluations,
     runtime_windows,
     snapshots,
+    supabase_watches,
     verification_results,
     webhook_deliveries,
 )
@@ -282,6 +283,7 @@ def purge_project(
             "idempotency_keys",
         )
 
+        delete(supabase_watches, supabase_watches.c.project_id == project_id, "supabase_watches")
         delete(repositories, repositories.c.project_id == project_id, "repositories")
         delete(projects, projects.c.id == project_id, "projects")
 

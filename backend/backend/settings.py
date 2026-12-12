@@ -145,6 +145,10 @@ class Settings(BaseSettings):
     data_volume_path: Path = Path("/data")
     maintenance_enabled: bool = True
     maintenance_interval_s: int = Field(default=3600, ge=60)
+    # Daily read-only check of each connected Supabase project for exposure that changed
+    # outside the code (a bucket made public, RLS switched off in the dashboard). Off until
+    # customers can grant read access; see docs/planning/ONGOING_SCANNING.md.
+    supabase_watch_enabled: bool = False
     # True by default: the loop reports what it WOULD delete without deleting until an
     # operator reviews a report and sets RETENTION_DRY_RUN=false (or runs --apply).
     retention_dry_run: bool = True

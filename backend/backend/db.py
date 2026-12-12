@@ -214,6 +214,19 @@ agent_runs = sa.Table(
     _created(),
 )
 
+# One per project whose Supabase project is checked daily, read-only (migration 0024).
+supabase_watches = sa.Table(
+    "supabase_watches",
+    metadata,
+    sa.Column("project_id", sa.String(80), sa.ForeignKey("projects.id"), primary_key=True),
+    sa.Column("project_ref", sa.String(40), nullable=False),
+    sa.Column("observation", JSONB),
+    sa.Column("observed_at", TS),
+    sa.Column("last_status", sa.String(40), nullable=False, server_default="never_checked"),
+    sa.Column("last_detail", sa.String(500), nullable=False, server_default=""),
+    _created(),
+)
+
 findings = sa.Table(
     "findings",
     metadata,

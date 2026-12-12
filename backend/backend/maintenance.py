@@ -1030,6 +1030,11 @@ def run_once(engine: Engine | None = None, s: Settings | None = None) -> dict[st
                 "at": report["generated_at"],
             },
         )
+    if s.supabase_watch_enabled:  # hourly cycle; the job's dedupe key keeps it daily
+        from backend.supabase_watch import enqueue_daily
+
+        with engine.begin() as conn:
+            report["supabase_watch_queued"] = enqueue_daily(conn)
     retention = run_retention(engine=engine, s=s)
     if retention["deleted"]:
         log.info("retention %s", json.dumps(retention["deleted"], default=str)[:4000])

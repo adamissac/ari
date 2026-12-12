@@ -146,6 +146,13 @@ is untrusted and must never run on a worker host), the owner approval step, and 
 - **Exit test:** on a fixture app, the finding goes from flagged to confirmed to fixed, and the
   fix PR's tree matches the diff Verify tested (the same standard as C9).
 
+### Ongoing checks (2026-12-12, on Adam's instruction)
+
+Checks are meant to repeat: on connect, on every push (migrations, rules and config get a full
+re-check without waiting), and daily against the live Supabase project (built, switched off
+until customers can grant read access). What triggers a check, what was built and the
+read-access design: [ONGOING_SCANNING.md](ONGOING_SCANNING.md).
+
 ### Phase 3 — runaway bill watch (after Phase 2)
 
 - The owner connects read-only billing or usage access for one vendor first (choose from
