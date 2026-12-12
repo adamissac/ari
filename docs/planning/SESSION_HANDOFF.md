@@ -3,6 +3,14 @@
 Append-only. Newest entry at the top. Every development session (human or agent)
 adds an entry before ending.
 
+### 2026-12-12 (night) — Claude (agent, Adam) — Next.js upgrade, Supabase checks and RLS fix proof (`claude/tender-bohr-0rx9ho`)
+
+- Owner instruction: keep going unattended on the pivot and onboarding; leave turning off the status job, production deploys, deletions, contacting people and spending money to Adam.
+- Did: next 16.4.2→16.5.1, eslint-config-next to match, ajv 8.17.1→8.20.0 (frontend + transport); production npm audit 0. `security_agents/checks/supabase_static.py` + orchestrator: on the "no testable surface" path a Supabase app gets suspected findings (RLS off, write policies `true`, views without `security_invoker`, browser-exposed secrets / service-role keys, public buckets), cited by file and line, provenance `static:supabase`, no model call. Recipe job records `stack: supabase`; Setup copy says the checks still run. `security_agents/checks/supabase_fix.py`: drafts an owner-only RLS migration and proves it on an empty Postgres with Supabase roles. Onboarding Step 0 no longer says Python-only.
+- Ownership: `security-agents/` is Alan's and `frontend/` is Vihaan's; these changes were made on the owner's instruction and need their review before merge. Issue #559 was not posted to.
+- Tests run: security-agents full suite 976 passed, 33 skipped, 1 failed (`test_sandbox.py::test_snapshot_is_pinned_and_read_only`, which also fails on unchanged main here because the container runs as root); new tests: `test_supabase_static.py` (15), `test_supabase_fix.py` (4, real embedded Postgres), `test_no_entry_points.py` (+2), backend `test_security_agents_host_mode.py -k supabase` (real API + worker + Postgres). Frontend lint/typecheck/vitest 546 pass; e2e onboarding + first-customer + journey 9/9 on Next 16.5.1. Backend full suite: 1151 passed, 16 skipped (rl_defense/torch absent, live opt-ins).
+- Not done: the RLS proof is not run inside the assessment sandbox yet (repository SQL is untrusted; never run it on a worker host), so no approval or fix PR is wired for Supabase findings. Phase 3 (bill watch) not started. Nothing deployed.
+
 ### 2026-12-12 — Claude (agent, Adam) — pivot plan + onboarding fixes (`claude/tender-bohr-0rx9ho`)
 
 - Why: Adam asked to narrow Ari to the safety net for AI-built apps and fix onboarding first. Plan: `docs/planning/PIVOT_AI_BUILT_APPS.md` (proposed, not yet accepted; becomes an ADR on acceptance).
