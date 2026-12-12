@@ -23,6 +23,32 @@ The buyer is a solo builder or a small team with no security engineer. The pitch
 | Approval gates, authorized scopes, $50/day spend cap on Ari's own model use | |
 | CWE / CVSS / SARIF mapping in reports | |
 
+## What is being removed (2026-12-12, on Adam's instruction)
+
+Adam asked to remove the old features this phase does not need. They are deleted on branch
+`claude/tender-bohr-0rx9ho` only; git history keeps every line, and nothing is merged or
+deployed until Adam decides. **Database tables and Alembic migrations are not touched**:
+dropping production tables is a data change for Adam, so the old tables simply go unused.
+
+| Removed | Why it does not fit the safety net |
+|---|---|
+| Reinforcement-learning defense (`rl-defense/`, `shared/rl.py`, Defense Lab API and `/lab` page, RL facts in the pipeline) | Simulation-only research that never acted on a real system; the review already kept it out of the pitch. |
+| Live Defense (`backend/live_defense/`, its four API routers, `shared/live_defense.py`, every `/live-defense` page, the `/live-defense-pilot` site) | Runtime protection for deployed services (first responder, controls, investigations). A solo builder on Lovable has no telemetry pipeline to feed it. |
+| Runtime telemetry ingest (`/ingest/runtime`, ingest tokens, app registration, deploy mappings, `monitoring/` runtime scoring, proxy and collector) | Only Live Defense consumed it. |
+| Incidents (`shared/incident.py`, NIST incident handling, `/incidents` page) | Built on runtime anomalies; no source left once telemetry is gone. |
+| Simulated attack drill (`simulated_attack.py`, `/simulate` page) | A paper drill that fed fake counters into the runtime scorer. |
+| The 11-step `/onboarding` wizard | Its steps after "scope" are Live Defense (app, deploy mapping, telemetry, test event). Connect → Setup → first review is the onboarding. |
+
+**Kept:** GitHub App connect and push retests (`monitoring/` normalize, impact, policy, and
+the project-level monitoring switch, which is one of the four gates for automatic runs),
+code intelligence, the functional reviewer, the seven agents, Verify, fix delivery as PRs,
+approvals, scopes, budgets, standards mapping, the Supabase checks, pricing, and the public
+demo (to be rewritten with the landing page in Phase 4).
+
+**Not removed, and why:** `specialists/` (trained models the agents consult during a run),
+the team coordination files (`coordination/`, `team-prompts/`): changing how the team works
+is not a product feature and is Adam's call.
+
 ## Where the target user is blocked today
 
 These were checked in code on 2026-12-12 (commit `da2b33f`), not taken from docs.
