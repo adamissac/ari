@@ -47,6 +47,12 @@ export function unsupportedExplanation(event: RecipeEvent): { what: string; next
       next: 'Add build_recipe.json yourself, or remove that file and check again.',
     };
   }
+  if (code === 'no_runnable_app' && event.details.stack === 'supabase') {
+    return {
+      what: 'This looks like a Supabase app with no server Ari can start in its sandbox yet.',
+      next: 'Each review still reads your Supabase migrations and browser code and flags what they expose: tables without row-level security, policies that let anyone write, and keys that reach the browser. Those findings stay unconfirmed, because nothing was run against your database.',
+    };
+  }
   if (code === 'no_runnable_app') {
     return {
       what: 'Ari could not find a part of this app it can start in its sandbox yet. Today it can start a FastAPI app, or a Node app with API routes or Firestore security rules.',

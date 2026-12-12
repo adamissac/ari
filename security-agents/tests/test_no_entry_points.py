@@ -145,3 +145,69 @@ def test_vercel_node_support_is_opt_in(monkeypatch):
     assert "vercel-sandbox" not in node_drivers()
     monkeypatch.setenv("SECURITY_AGENTS_NODE_ON_VERCEL", "1")
     assert "vercel-sandbox" in node_drivers()
+
+
+def _supabase_app(root):
+    (root / "supabase" / "migrations").mkdir(parents=True)
+    (root / "supabase" / "migrations" / "20250101000000_init.sql").write_text(
+        "create table public.notes (id uuid primary key, user_id uuid, body text);\n"
+        "create table public.profiles (id uuid primary key);\n"
+        "alter table public.profiles enable row level security;\n",
+        encoding="utf-8",
+    )
+    (root / "package.json").write_text('{"dependencies": {"@supabase/supabase-js": "^2"}}', encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "ai.ts").write_text(
+        "export const k = import.meta.env.VITE_OPENAI_API_KEY\n", encoding="utf-8"
+    )
+
+
+def _run_static_only(tmp_path, name, history=None):
+    staging = tmp_path / f"staging-{name}"
+    staging.mkdir()
+    _supabase_app(staging)
+    snapshot = SnapshotHandle.from_directory(
+        staging, tmp_path / f"snapshot-{name}", snapshot_id=f"snp_{name}", repo_id="rep_supa"
+    )
+    kwargs = {} if history is None else {"history": history}
+    return Orchestrator(
+        OrchestratorConfig(
+            assessment_id=f"asm_{name}",
+            project_id="prj_supa",
+            org_id="org_supa",
+            scope=live_scope(),
+            target_id=TARGET_ID,
+            requested_by="usr_requester",
+            budget=Budget(max_tokens=100_000, max_usd=1.0, max_wall_clock_s=300.0),
+        ),
+        intel=LocalIntel(snapshot),
+        gateway=ProviderGateway(FakeLLM({})),  # no agent may call the model
+        driver=LocalProcessDriver(allow=True),
+        library=default_library(),
+        workdir=tmp_path / f"work-{name}",
+        **kwargs,
+    ).run()
+
+
+def test_a_supabase_app_without_routes_gets_flagged_static_findings(tmp_path):
+    result = _run_static_only(tmp_path, "supa")
+    assert result.state is AssessmentState.COMPLETED, (result.error_code, result.error_detail)
+    assert result.runs == []  # still no agent ran and no model was called
+    got = sorted((f.hypothesis.weakness_class, f.hypothesis.cited_spans[0].path) for f in result.findings)
+    assert got == [("CWE-522", "src/ai.ts"), ("CWE-862", "supabase/migrations/20250101000000_init.sql")]
+    for f in result.findings:
+        assert f.status == "hypothesis"  # flagged, never confirmed without an executed check
+        assert f.hypothesis.cited_spans[0].provenance == "static_analysis"
+        assert "flagged, not confirmed" in f.hypothesis.rationale
+    assert "finding.hypothesis" in [e.action for e in result.audit]
+    assert any("static Supabase checks flagged 2" in note for *_, note in result.state_log.entries)
+
+
+def test_a_refuted_static_finding_is_not_raised_again(tmp_path):
+    from security_agents.intel import FindingsHistory, hypothesis_key
+
+    refuted = hypothesis_key("CWE-862", "supabase/migrations/20250101000000_init.sql", "public.notes")
+    result = _run_static_only(
+        tmp_path, "refuted", history=FindingsHistory(records=[{"key": refuted, "outcome": "refuted"}])
+    )
+    assert [f.hypothesis.weakness_class for f in result.findings] == ["CWE-522"]

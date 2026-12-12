@@ -139,4 +139,15 @@ it('explains an unsupported app in plain words from its stable code', () => {
   });
   render(<BuildRecipeReadiness projectId="prj_12345678" repo={repo()} />);
   expect(screen.getByTestId('recipe-unsupported').textContent).toMatch(/will not write a recipe over it/);
+  cleanup();
+  mocks.useResource.mockReturnValue({
+    status: 'ready',
+    data: { items: [event('recipe.unsupported', { reason: 'no FastAPI app', code: 'no_runnable_app', stack: 'supabase' })] },
+    reload: vi.fn(),
+  });
+  render(<BuildRecipeReadiness projectId="prj_12345678" repo={repo()} />);
+  const supabase = screen.getByTestId('recipe-unsupported').textContent ?? '';
+  expect(supabase).toMatch(/Supabase app/);
+  expect(supabase).toMatch(/row-level security/);
+  expect(supabase).toMatch(/stay unconfirmed/);
 });

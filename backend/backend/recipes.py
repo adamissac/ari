@@ -866,10 +866,17 @@ def propose_build_recipe(ctx: JobContext) -> dict[str, Any]:
                 files = read_files(repo_dir, sha)
                 node_draft = draft_node(lambda p: _blob(repo_dir, sha, p), files, js_routes(files))
                 if node_draft is None:
+                    package = _blob(repo_dir, sha, "package.json") or ""
+                    supabase = (
+                        _blob(repo_dir, sha, "supabase/config.toml") is not None
+                        or "@supabase/" in package
+                    )
                     return finish(
                         "recipe.unsupported",
                         reason="no FastAPI app, and no Node app with testable routes or Firestore rules",
                         code="no_runnable_app",
+                        # Assessments still run the static Supabase checks on these apps.
+                        stack="supabase" if supabase else None,
                         commit_sha=sha,
                     )
             if node_draft is None and _blob(repo_dir, sha, HARNESS_PATH) is not None:
