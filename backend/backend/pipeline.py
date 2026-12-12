@@ -283,6 +283,7 @@ def process_github_delivery(ctx: JobContext) -> dict[str, Any]:
                 "decision": result["decision"],
                 "head_sha": change.head_sha,
                 "impact_resolution": impact.resolution.value,
+                "sensitive_paths": list(decision.sensitive_paths[:50]),
             },
         )
     return result
