@@ -3,6 +3,15 @@
 Append-only. Newest entry at the top. Every development session (human or agent)
 adds an entry before ending.
 
+### 2026-12-13 (morning) — Claude (agent, Adam) — is it useful? competitor check + end-to-end demo (`claude/tender-bohr-0rx9ho`)
+
+- Owner question (relayed): "I still don't know if this is useless." Asked: an honest competitor table, an end-to-end demo on a Lovable-style app, fix what the demo exposes.
+- Verdict (`docs/planning/COMPETITOR_CHECK.md`): finding RLS-off and always-true policies is free elsewhere (Supabase Security Advisor, Lovable/Bolt scans); not an edge. The edge is a fix proven to block strangers while owners keep access, as a migration in a PR, on every push, for any tool that wrote the code; plus the browser service-role key that database advisors cannot see.
+- Demo: `examples/vibe-notes-supabase` (4 planted holes), `backend/tests/test_vibe_demo.py` through the real API + worker + Postgres: 4/4 found, both database fixes proven on a throwaway DB, PR rendered (`security_agents/checks/supabase_pr.py`), re-check clean for the database holes. Report: `examples/vibe-notes-supabase/DEMO_REPORT.md`.
+- The demo broke and these were fixed: proof DB lacked `storage.*` and `auth.role/jwt` (any bucket migration stopped the proof); required columns stopped the proof (typed sample values now); no fix for always-true write policies (`draft_policy_fix` / `prove_policy_fix`); a later migration dropping an open policy was still flagged (scan follows drops in order); the proof now also checks strangers cannot write and owners still can; privately named public buckets are medium confidence; PR migrations get one timestamp each.
+- Tests run: security-agents 983 passed, 33 skipped (root-only sandbox test deselected); backend demo + host-mode + watch + webhook 19 passed; link check clean.
+- Not done: opening the PR on GitHub (needs wiring into delivery and the App on a real repo); proving inside the assessment sandbox instead of the test Postgres; dashboard-created exposures (daily watch is off).
+
 ### 2026-12-13 (later) — Claude (agent, Adam) — ongoing checks (`claude/tender-bohr-0rx9ho`)
 
 - Owner instruction (relayed, "Yes, build that"): make checks ongoing: full check on connect, focused re-check on every push (migrations, rules, config), daily check of the live Supabase project behind a flag. Write down first what triggers a check today. Same limits: no merge, deploy, status-job change, contacting people or spending.

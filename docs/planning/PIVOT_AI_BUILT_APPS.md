@@ -146,6 +146,14 @@ is untrusted and must never run on a worker host), the owner approval step, and 
 - **Exit test:** on a fixture app, the finding goes from flagged to confirmed to fixed, and the
   fix PR's tree matches the diff Verify tested (the same standard as C9).
 
+### Is it useful? Competitor check and demo (2026-12-13)
+
+[COMPETITOR_CHECK.md](COMPETITOR_CHECK.md): finding the classic Supabase holes is free elsewhere
+(Supabase's Security Advisor, Lovable and Bolt scans), so it is not Ari's edge. The edge is a fix
+proven to block strangers while owners keep access, delivered as a migration in a pull request,
+on every push, whatever tool wrote the code. Demo on a Lovable-style app:
+[DEMO_REPORT.md](../../examples/vibe-notes-supabase/DEMO_REPORT.md).
+
 ### Ongoing checks (2026-12-12, on Adam's instruction)
 
 Checks are meant to repeat: on connect, on every push (migrations, rules and config get a full
