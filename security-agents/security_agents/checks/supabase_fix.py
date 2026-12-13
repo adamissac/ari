@@ -176,28 +176,60 @@ class RlsProof:
     problems: list[str] = field(default_factory=list)
 
 
-def _observe(cur: Any, table: str, owner: str, alice: str, bob: str) -> dict[str, Any]:
-    def as_role(role: str, sub: str | None) -> None:
-        cur.execute("reset role")
-        cur.execute("select set_config('request.jwt.claim.sub', %s, false)", (sub or "",))
-        cur.execute(f"set role {role}")
+@dataclass(frozen=True)
+class _Fixture:
+    alice: str
+    bob: str
+    insert_sql: str
+
+
+def _observe(cur: Any, table: str, owner: str, fixture: _Fixture) -> dict[str, Any]:
+    from psycopg.errors import InsufficientPrivilege
+
+    def as_user(user: str | None) -> None:
+        cur.execute("select set_config('request.jwt.claim.sub', %s, true)", (user or "",))
+        cur.execute("set local role authenticated" if user else "set local role anon")
+
+    def attempt(user: str | None, target: str, command: str) -> int:
+        # Roll back row changes so each action starts with the same seeded rows.
+        with cur.connection.transaction(force_rollback=True):
+            if command == "insert":
+                # Free the seeded key first, including for one-profile-per-user schemas.
+                cur.execute(f"delete from public.{table} where {owner} = %s", (target,))
+                if cur.rowcount != 1:
+                    raise ValueError("expected one synthetic row per owner")
+                sql = fixture.insert_sql
+            elif command == "delete":
+                sql = f"delete from public.{table} where {owner} = %s"
+            else:
+                sql = f"update public.{table} set {owner} = {owner} where {owner} = %s"
+            as_user(user)
+            try:
+                cur.execute(sql, (target,))
+            except InsufficientPrivilege:
+                return 0
+            return int(cur.rowcount)
 
     out: dict[str, Any] = {}
-    as_role("anon", None)
-    cur.execute(f"select count(*) from public.{table}")
-    out["anon_reads"] = cur.fetchone()[0]
-    cur.execute(f"update public.{table} set {owner} = {owner}")
-    out["anon_updates"] = cur.rowcount
-    labels = {alice: "alice", bob: "bob"}
-    for user, other in ((alice, bob), (bob, alice)):
-        name = labels[user]
-        as_role("authenticated", user)
-        cur.execute(f"select {owner}::text from public.{table}")
-        out[f"{name}_reads_owners"] = sorted(labels.get(row[0], "other") for row in cur.fetchall())
-        for target, label in ((other, labels[other] + "s"), (user, "own")):
-            cur.execute(f"update public.{table} set {owner} = {owner} where {owner} = %s", (target,))
-            out[f"{name}_updates_{label}_rows"] = cur.rowcount
-    cur.execute("reset role")
+    labels = {fixture.alice: "alice", fixture.bob: "bob"}
+    for name, user in (("anon", None), ("alice", fixture.alice), ("bob", fixture.bob)):
+        with cur.connection.transaction(force_rollback=True):
+            as_user(user)
+            cur.execute(f"select {owner}::text from public.{table}")
+            visible = sorted(labels.get(row[0], "other") for row in cur.fetchall())
+            if user is None:
+                out["anon_reads"] = len(visible)
+            else:
+                out[f"{name}_reads_owners"] = visible
+        for command in ("insert", "update", "delete"):
+            for target, person in labels.items():
+                count = attempt(user, target, command)
+                key = f"{name}_{command}s"
+                if user is None:
+                    out[key] = out.get(key, 0) + count
+                else:
+                    label = "own" if user == target else person + "s"
+                    out[f"{key}_{label}_rows"] = count
     return out
 
 
@@ -222,9 +254,9 @@ def _sample_value(decl: str) -> str | None:
     return None
 
 
-def _seed(cur: Any, root: Path, table: str, owner: str) -> tuple[str, str] | str:
+def _seed(cur: Any, root: Path, table: str, owner: str) -> _Fixture | str:
     """Supabase shim + the repository's migrations + one row per test user in ``table``.
-    Returns (alice, bob), or the reason test rows could not be made."""
+    Returns the synthetic fixture, or the reason test rows could not be made."""
     alice, bob = str(uuid.uuid4()), str(uuid.uuid4())
     files, _ = _walk(root)
     cur.execute(SUPABASE_SHIM)
@@ -251,14 +283,15 @@ def _seed(cur: Any, root: Path, table: str, owner: str) -> tuple[str, str] | str
         vals.insert(0, "gen_random_uuid()" if columns["id"].startswith("uuid") else "default")
     cols += required
     vals += [str(fillers[c]) for c in required]
+    insert_sql = f"insert into public.{table} ({', '.join(cols)}) values ({', '.join(vals)})"
     for user in (alice, bob):
-        cur.execute(f"insert into public.{table} ({', '.join(cols)}) values ({', '.join(vals)})", (user,))
-    return alice, bob
+        cur.execute(insert_sql, (user,))
+    return _Fixture(alice, bob, insert_sql)
 
 
 def prove_rls_fix(dsn: str, root: Path, fix: RlsFix) -> RlsProof:
     """Apply migrations, then the fix, to an EMPTY throwaway database at `dsn` and record what
-    `anon` and a signed-in user can do before and after. See the module docstring."""
+    `anon` and both signed-in users can do before and after. See the module docstring."""
     import psycopg
 
     proof = RlsProof(proven=False, table=fix.table)
@@ -267,10 +300,9 @@ def prove_rls_fix(dsn: str, root: Path, fix: RlsFix) -> RlsProof:
         if isinstance(seeded, str):
             proof.problems.append(seeded)
             return proof
-        alice, bob = seeded
-        proof.before = _observe(cur, fix.table, fix.owner_column, alice, bob)
+        proof.before = _observe(cur, fix.table, fix.owner_column, seeded)
         cur.execute(fix.sql)
-        proof.after = _observe(cur, fix.table, fix.owner_column, alice, bob)
+        proof.after = _observe(cur, fix.table, fix.owner_column, seeded)
     if proof.before.get("anon_reads", 0) < 2:
         proof.problems.append("before the fix anon could not read both rows: the exposure did not reproduce")
     if proof.after.get("anon_reads") != 0:
@@ -284,20 +316,19 @@ def prove_rls_fix(dsn: str, root: Path, fix: RlsFix) -> RlsProof:
     return proof
 
 
-def _check_writes(proof: RlsProof) -> None:
-    if proof.after.get("bob_updates_alices_rows") != 0:
-        proof.problems.append("the second user can change another user's rows")
-    if proof.after.get("bob_updates_own_rows") != 1:
-        proof.problems.append("the second user cannot update their own row")
-    if proof.after.get("alice_updates_bobs_rows") != 0:
-        proof.problems.append("after the fix a user can change another user's rows")
-    if proof.after.get("anon_updates") != 0:
-        proof.problems.append("after the fix anon can still change rows")
-    if proof.after.get("alice_updates_own_rows") != 1:
-        proof.problems.append("after the fix a user can no longer change their own rows")
-
-
-# --------------------------------------------------------------------------- open write policy
+def _check_writes(proof: RlsProof, commands: tuple[str, ...] = ("all",)) -> None:
+    for command in ("insert", "update", "delete"):
+        required = "all" in commands or command in commands
+        denied = (f"anon_{command}s", f"alice_{command}s_bobs_rows", f"bob_{command}s_alices_rows")
+        if required and not any(proof.before[key] for key in denied):
+            proof.problems.append(f"could not reproduce unauthorized {command} before the fix")
+        if any(proof.after[key] for key in denied):
+            proof.problems.append(f"after the fix someone can still {command} another user's row")
+        for user in ("alice", "bob"):
+            key = f"{user}_{command}s_own_rows"
+            expected = 1 if required else proof.before[key]
+            if proof.after[key] != expected:
+                proof.problems.append(f"{user}: unexpected {command} access to their own row")
 
 
 @dataclass(frozen=True)
@@ -307,6 +338,7 @@ class PolicyFix:
     policies: tuple[str, ...]  # names of the always-true policies replaced
     path: str
     sql: str
+    commands: tuple[str, ...] = ("update",)
 
 
 def _owner_column(columns: dict[str, str]) -> str | None:
@@ -368,6 +400,7 @@ def draft_policy_fix(root: Path, table: str) -> PolicyFix | NoFix:
         table=table,
         owner_column=owner,
         policies=tuple(n for n, _ in found),
+        commands=tuple(sorted({cmd for _, cmd in found})),
         path=_next_migration_name(root, table, "owner_policies"),
         sql="\n".join(lines) + "\n",
     )
@@ -384,17 +417,12 @@ def prove_policy_fix(dsn: str, root: Path, fix: PolicyFix) -> RlsProof:
         if isinstance(seeded, str):
             proof.problems.append(seeded)
             return proof
-        alice, bob = seeded
-        proof.before = _observe(cur, fix.table, fix.owner_column, alice, bob)
+        proof.before = _observe(cur, fix.table, fix.owner_column, seeded)
         cur.execute(fix.sql)
-        proof.after = _observe(cur, fix.table, fix.owner_column, alice, bob)
-    if not (proof.before.get("anon_updates") or proof.before.get("alice_updates_bobs_rows")):
-        proof.problems.append(
-            "before the fix nobody could change another user's row: the exposure did not reproduce"
-        )
+        proof.after = _observe(cur, fix.table, fix.owner_column, seeded)
     for key in ("anon_reads", "alice_reads_owners", "bob_reads_owners"):
         if proof.before[key] != proof.after[key]:
             proof.problems.append(f"the write-only fix changed read access ({key})")
-    _check_writes(proof)
+    _check_writes(proof, fix.commands)
     proof.proven = not proof.problems
     return proof
