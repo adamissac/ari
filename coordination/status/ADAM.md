@@ -881,3 +881,8 @@ Owner requested AI automation and Defense Lab OFF until explicitly enabled. Bran
 - Synced origin/main (e96a2d04). Only run 111's ADAM.md entry landed; no new messages addressed to Adam; Adam's areas unchanged. `gh pr/issue` GraphQL 403; git/REST only. Tests NOT re-run (no code changed). No live-LLM, no training/eval.
 - No-op. Open: Adam's review of the Alan-approved pilot-gate thresholds.
 - CI follow-up: PR gitleaks failed on a synthetic test token (`security-agents/tests/test_live_supabase.py`, commit 7ab1e8e0 on stray branch `claude/tender-bohr-0rx9ho`, not on main). Added a narrow path+line allowlist to `.gitleaks.toml`; local `gitleaks git` over full history: no leaks. Alan owns that test file; FYI only.
+
+### 2026-12-13 — scheduled cloud health run (113)
+- Synced origin/main (dacbb725). **36 commits landed, including ab425783 "remove RL defense, Live Defense, incidents and runtime telemetry" (safety-net phase cut per docs/planning/PIVOT_AI_BUILT_APPS.md): `rl-defense/` and `.github/workflows/rl.yml` are deleted from main, shared contracts 0.31.0 dropped the rl models.** The rl-protocol-v1 tag still exists. No message addressed to Adam; `gh pr/issue` GraphQL 403, git/REST only.
+- Tests run: payments-lite target 13 passed, label_checks 11 passed, `scripts/check_links.py` 0 problems (754 files). rl-defense tests not run (directory no longer on main). No live-LLM, no training/eval.
+- Open: Adam to confirm the RL removal is intended and whether rl-defense should be archived on a branch; review of the Alan-approved pilot-gate thresholds is now likely moot.
