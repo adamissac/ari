@@ -3,6 +3,25 @@
 Append-only. Newest entry at the top. Every development session (human or agent)
 adds an entry before ending.
 
+### 2026-12-13 (evening) — Claude (agent, Adam) — outside-in live check, "why not ChatGPT", defensibility (`claude/tender-bohr-0rx9ho`)
+
+- **Live check** `security-agents/security_agents/checks/live_supabase.py`: on an owner-verified site
+  (token at `/.well-known/ari-verification.txt`; `VerifiedSite` only from `verify_ownership`;
+  HTTPS, loopback only with a flag), reads the Supabase URL and public key from the site's own
+  JavaScript, then reads tables and buckets as a stranger and as one test user. Row counts,
+  redacted samples, no-op writes on one visible row. Tests: `tests/test_live_supabase.py` (fake
+  project via `httpx.MockTransport`).
+- **Demo stand-in** `examples/vibe-notes-supabase/local_supabase.py`: serves the sample's page and
+  a Supabase-style REST/auth/storage API on loopback over real Postgres policies. The sample's
+  `profiles` gained an `email` column; storage got read/upload policies.
+- **Demo** `backend/tests/test_vibe_demo.py` now runs the live check before and after the PR's
+  migrations. Headline: "A stranger could read 3 users' emails from public.profiles". After the
+  fix: notes closed, profile writes blocked, emails still readable (public profile reads were kept
+  on purpose; the report says how to fix it). Report regenerated.
+- **Docs**: ChatGPT column and section in `COMPETITOR_CHECK.md`; new `DEFENSIBILITY.md`.
+- **Not done / for review**: the live check is not wired into the API, UI or onboarding; it needs
+  a verification step, worker egress limits and a security-boundary review (Alan) first.
+
 ### 2026-12-13 (morning) — Claude (agent, Adam) — is it useful? competitor check + end-to-end demo (`claude/tender-bohr-0rx9ho`)
 
 - Owner question (relayed): "I still don't know if this is useless." Asked: an honest competitor table, an end-to-end demo on a Lovable-style app, fix what the demo exposes.

@@ -154,6 +154,10 @@ proven to block strangers while owners keep access, delivered as a migration in 
 on every push, whatever tool wrote the code. Demo on a Lovable-style app:
 [DEMO_REPORT.md](../../examples/vibe-notes-supabase/DEMO_REPORT.md).
 
+Later the same day: an outside-in check of the live site (owner-verified only) became the demo's
+headline, and the competitor table gained a "just ask ChatGPT" column. What makes Ari hard to
+copy, and which parts exist: [DEFENSIBILITY.md](DEFENSIBILITY.md).
+
 ### Ongoing checks (2026-12-12, on Adam's instruction)
 
 Checks are meant to repeat: on connect, on every push (migrations, rules and config get a full

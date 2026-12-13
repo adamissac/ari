@@ -10,13 +10,17 @@ Set ``VIBE_DEMO_REPORT=<path>`` to also write the two-minute report.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
+import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import conftest
+import httpx
+import psycopg
 import sqlalchemy as sa
 from conftest import _admin_engine
 from helpers import add_member
@@ -38,6 +42,28 @@ def _throwaway_db() -> tuple[str, str]:
 def _drop(name: str) -> None:
     with _admin_engine().connect() as c:
         c.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+
+
+def _stand_in():
+    """The sample's local Supabase stand-in (demo only; it lives beside the sample app)."""
+    if "local_supabase" not in sys.modules:
+        spec = importlib.util.spec_from_file_location(
+            "local_supabase", SAMPLE / "local_supabase.py"
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["local_supabase"] = module
+        spec.loader.exec_module(module)
+    return sys.modules["local_supabase"]
+
+
+def _live_check(running, person):
+    from security_agents.checks.live_supabase import discover, probe, verify_ownership
+
+    with httpx.Client(timeout=10) as c:
+        site = verify_ownership(c, running.site_url, running.token, allow_loopback=True)
+        cfg = discover(c, site, allow_loopback=True)
+        return probe(c, site, cfg, test_user=(person.email, person.password))
 
 
 def test_a_lovable_style_app_from_connect_to_proven_fix_pr(
@@ -65,6 +91,23 @@ def test_a_lovable_style_app_from_connect_to_proven_fix_pr(
 
     llm.TRANSPORT_OVERRIDE = no_model
     started = datetime.now(UTC)
+
+    # 0. The live site, as deployed: the outside-in check, before anything is fixed.
+    ls = _stand_in()
+    live_db, live_dsn = _throwaway_db()
+    running = ls.start(live_dsn, app)
+    try:
+        live_before = _live_check(running, ls.PEOPLE[0])
+        assert live_before.headline().startswith(
+            "A stranger could read 3 users' emails from public.profiles"
+        ), live_before.headline()
+        notes = next(t for t in live_before.tables if t.table == "notes")
+        assert (notes.stranger_rows, notes.stranger_write) == (6, "changed")
+        assert live_before.buckets[0].public is True
+    except BaseException:
+        running.stop()
+        _drop(live_db)
+        raise
 
     # 1. Connect: project, repository, sandbox scope approved by a second owner.
     alice, bob = client_factory("alice"), client_factory("bob")
@@ -131,10 +174,29 @@ def test_a_lovable_style_app_from_connect_to_proven_fix_pr(
     left = sorted(e.kind for e in scan(app).exposures)
     assert left == ["public_bucket", "service_role_in_client"]  # needs a person, see report
 
+    # 5. The same live check after the PR's migrations reach the live database.
+    try:
+        with psycopg.connect(live_dsn, autocommit=True) as conn:
+            for sql in pr.files.values():
+                conn.execute(sql)
+        live_after = _live_check(running, ls.PEOPLE[0])
+    finally:
+        running.stop()
+        _drop(live_db)
+    after = {t.table: t for t in live_after.tables}
+    assert (after["notes"].stranger_rows, after["notes"].user_other_rows) == (0, 0)
+    assert after["profiles"].stranger_write == "blocked"
+    assert after["profiles"].user_write_other == "blocked"
+    # Honest: public profile reads were kept on purpose, so the emails in them still leak.
+    assert after["profiles"].stranger_rows == 3
+
     out = os.environ.get("VIBE_DEMO_REPORT")
     if out:
         Path(out).write_text(
-            _report(findings, fixes, pr, left, datetime.now(UTC) - started), encoding="utf-8"
+            _report(
+                findings, fixes, pr, left, live_before, live_after, datetime.now(UTC) - started
+            ),
+            encoding="utf-8",
         )
 
 
@@ -144,7 +206,26 @@ PLAIN = {
 }
 
 
-def _report(findings, fixes, pr, left, took) -> str:
+def _live_rows(rep) -> str:
+    def n(v):
+        return "no" if v in (None, 0) else str(v)
+
+    rows = [
+        f"| `public.{t.table}` | {n(t.stranger_rows)} | {t.stranger_write} "
+        f"| {n(t.user_other_rows)} | {t.user_write_other} |"
+        for t in rep.tables
+    ]
+    rows += [
+        f"| bucket `{b.bucket}` | lists {b.stranger_listed} files | "
+        f"{'downloads them with no key' if b.public else 'cannot download'} | | |"
+        for b in rep.buckets
+    ]
+    return "\n".join(rows)
+
+
+def _report(findings, fixes, pr, left, live_before, live_after, took) -> str:
+    profiles = next(t for t in live_before.tables if t.table == "profiles")
+    sample = ", ".join(r.get("email", "") for r in profiles.stranger_sample)
     rows = "\n".join(
         f"| {f['title']} | `{f['evidence'][0]['path']}` line {f['evidence'][0]['span']['start_line']} |"
         for f in sorted(findings, key=lambda f: f["title"])
@@ -166,7 +247,29 @@ was called for this app; every result below comes from deterministic checks and 
 Regenerate with `VIBE_DEMO_REPORT=examples/vibe-notes-supabase/DEMO_REPORT.md uv run pytest
 backend/tests/test_vibe_demo.py`.
 
-## 1. What Ari found ({len(findings)} of 4 planted holes)
+## Headline: {live_before.headline()}
+
+Ari loaded the running app the way any visitor does, took the Supabase address and public key
+out of the JavaScript the site ships, and asked Supabase for data, first as a stranger with only
+that key, then signed in as one test user looking at other users' rows. Nothing was guessed from
+the code: these are the answers the live project gave. Emails Ari saw, redacted: {sample}.
+
+| What | A stranger reads | A stranger's no-op write | A signed-in user reads others' | ...and writes others' |
+|---|---|---|---|---|
+{_live_rows(live_before)}
+
+The app here is our own sample, served on this machine by a small stand-in for Supabase's REST,
+auth and storage API that enforces the app's real Postgres policies (`local_supabase.py`). Ari
+only runs this check on a site that holds the project's verification token at
+`/.well-known/ari-verification.txt`, so it cannot be pointed at someone else's app. Writes are
+no-ops: one visible row, one column set to the value it already has.
+
+**Why this matters:** the profile emails are open because of a `select using (true)` policy.
+Reading the code, that looks deliberate (public profiles), so neither Ari's static check nor
+Supabase's advisor flags it. Only asking the live project shows that the open table holds
+everyone's email address.
+
+## 1. What Ari found in the code ({len(findings)} of 4 planted holes)
 
 | Finding | Where |
 |---|---|
@@ -208,4 +311,18 @@ a person, with the reason:
   change this itself, because it breaks any public file link the app already shares.
 
 Still open after the fix: {", ".join(PLAIN[k] for k in left)}.
+
+## 5. The live check again, after the migrations reach the live database
+
+**{live_after.headline()}**
+
+| What | A stranger reads | A stranger's no-op write | A signed-in user reads others' | ...and writes others' |
+|---|---|---|---|---|
+{_live_rows(live_after)}
+
+Notes are closed to strangers and to other users, and nobody can change another person's
+profile. The profile emails are still readable, because the fix kept public profile reads, which
+the app asked for. The right fix is a product choice, so Ari reports it rather than guessing:
+move `email` out of `profiles` (it is already in `auth.users`), or expose only public columns
+through a view. The bucket stays public until a person makes it private.
 """
