@@ -61,3 +61,5 @@ _(Codex: add here.)_
   `security-agents/tests/test_supabase_fix.py` and `test_supabase_pr.py`.
 - Keep all proof writes confined to seeded test data. Claude retains the Fix it worker
   and frontend. No live checks or shared contract edits.
+- After #1182, bind each proof to the migration and observations used in the test.
+  Reject mismatches before rendering the PR. Same two proof modules and test files.
