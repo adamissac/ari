@@ -10,7 +10,7 @@ seeing many apps. Each point below says what exists on branch `claude/tender-boh
 
 | # | Moat | Has today | Does not have yet |
 |---|---|---|---|
-| 1 | **Live and continuous, not one-time** | Re-check on every push; a full re-check whenever migrations, rules, env or deploy config change (`monitoring/monitoring/policy.py`). First full check starts when setup finishes. Outside-in live check of a deployed site (`security-agents/security_agents/checks/live_supabase.py`). | The live check is not scheduled or wired into the product; it runs in tests and the demo. The daily Supabase read-access check is built but off (`SUPABASE_WATCH_ENABLED`) until customers can grant read access. |
+| 1 | **Live and continuous, not one-time** | Re-check on every push; a full re-check whenever migrations, rules, env or deploy config change (`monitoring/monitoring/policy.py`). First full check starts when setup finishes. Outside-in live check of a deployed site (`security-agents/security_agents/checks/live_supabase.py`). | The live check is in onboarding and has its own page, behind the `live_check` flag (off by default) until the security review ([LIVE_CHECK_SECURITY_REVIEW.md](LIVE_CHECK_SECURITY_REVIEW.md)). It runs when the owner presses Run; it is not scheduled. The daily Supabase read-access check is built but off (`SUPABASE_WATCH_ENABLED`) until customers can grant read access. |
 | 2 | **Proof, not advice** | Each database fix is run on a throwaway Postgres with two test users: strangers lose access, owners keep theirs (`supabase_fix.prove_*`). The live check reports row counts and redacted samples from the real API, before and after. Findings from reading code stay labelled "Suspected". | Proof for storage and for the service-role key (those need a person). No proof against the customer's *real* database copy; the throwaway one is built from their migrations. |
 | 3 | **Fixes arrive as pull requests** | The PR is rendered with the migrations, before and after counts and a "Not included" list (`supabase_pr.render_fix_pr`). | Opening it on GitHub through the Ari App is not wired. |
 | 4 | **Catches dashboard changes that never touch code** | The outside-in check sees the *effect* of a dashboard change on every table and bucket the site's JavaScript uses, because it asks the live project. The daily watch diffs RLS, policies and buckets (off by default). | Tables the site never names; a Supabase OAuth app to read settings directly; alerts when something changes. |
@@ -36,6 +36,6 @@ seeing many apps. Each point below says what exists on branch `claude/tender-boh
   tables, 3 sample rows each; samples are redacted before they leave the function.
 - Writes are no-ops on one row the same caller can already read. A database trigger (for
   example `updated_at`) can still fire; the docs say so.
-- Before it goes into the product it needs: the verification step in onboarding, egress limits
-  on the worker, the test-account flow, and a review under
-  [15_SECURITY_BOUNDARIES](../15_SECURITY_BOUNDARIES.md) (Alan's area).
+- Wired into onboarding behind the `live_check` flag, with the verification step, the egress
+  guard, the test-account rule and per-run encrypted passwords. Full boundary table and open
+  questions for Alan: [LIVE_CHECK_SECURITY_REVIEW.md](LIVE_CHECK_SECURITY_REVIEW.md).

@@ -90,7 +90,6 @@ class RunnerTests(unittest.TestCase):
             "run_all_qa_tests.py",
             "test_security_workflow.py",
             "test_frontend_integration.py",
-            "test_rl_workflow.py",
         ]:
             spec = importlib.util.spec_from_file_location(
                 "qa_" + filename.replace(".", "_"), QA / filename

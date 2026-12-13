@@ -35,17 +35,17 @@ export function useParam(name: string): string {
 }
 
 const TABS = [
-  { href: '', label: 'Analytics', icon: 'analytics' },
-  { href: '/commits', label: 'Commits', icon: 'commits' },
-  { href: '/findings', label: 'Findings', icon: 'findings' },
-  { href: '/approvals', label: 'Approvals', icon: 'approvals' },
+  { href: '', label: 'Overview', icon: 'analytics' },
+  { href: '/findings', label: 'Problems', icon: 'findings' },
+  { href: '/live', label: 'Live check', icon: 'live' },
   { href: '/settings', label: 'Settings', icon: 'settings' },
 ] as const;
 
 const MORE = [
-  { href: '/monitoring', label: 'Monitoring' },
-  { href: '/scopes', label: 'Authorized scopes' },
-  { href: '/expectations', label: 'Expectations' },
+  { href: '/commits', label: 'Checked commits' },
+  { href: '/approvals', label: 'Approvals' },
+  { href: '/monitoring', label: 'Push history' },
+  { href: '/scopes', label: 'Test permissions' },
   { href: '/setup', label: 'Setup' },
 ] as const;
 
@@ -54,9 +54,8 @@ type NavIconName = typeof TABS[number]['icon'] | 'more';
 function NavIcon({ name }: { name: NavIconName }) {
   const shapes: Record<NavIconName, ReactNode> = {
     analytics: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M7 16v2m5-7v7m5-11v11" /></>,
-    commits: <><circle cx="6" cy="12" r="2" /><circle cx="18" cy="6" r="2" /><circle cx="18" cy="18" r="2" /><path d="M8 12h4a4 4 0 0 0 4-4V8m-8 4h4a4 4 0 0 1 4 4v0" /></>,
     findings: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>,
-    approvals: <><path d="m5 12 4 4L19 6" /><path d="M4 4v4m16 8v4" /></>,
+    live: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></>,
     settings: <><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1 0 2Z" /></>,
     more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
   };
@@ -80,18 +79,15 @@ function routeHref(base: string, route: string, repoId: string | null) {
 export function ProjectNavigation({ base, repoId, locked = false }: { base: string; repoId: string | null; locked?: boolean }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const activeMore = MORE.find(item => matchesRoute(pathname, base, item.href));
-  const commitsActive = matchesRoute(pathname, base, '/commits')
-    || pathname.startsWith(`${base}/assessments/`);
+  const activeMore = MORE.find(item => matchesRoute(pathname, base, item.href)
+    || (item.href === '/commits' && pathname.startsWith(`${base}/assessments/`)));
   return (
     <nav aria-label="Project" className="project-tabbar">
       <div className="project-tab-scroll">
         {TABS.map(item => {
           const active = item.href === ''
             ? pathname === base
-            : item.href === '/commits'
-              ? commitsActive
-              : matchesRoute(pathname, base, item.href);
+            : matchesRoute(pathname, base, item.href);
           const disabled = locked;
           return (
             disabled ? (
