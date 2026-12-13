@@ -11,6 +11,12 @@ export const GLOSSARY = {
   agent: 'An AI worker with one job and a limited set of tools. Each of the eight agents is a separate program.',
   approval: 'A decision a person makes before the system is allowed to do something with consequences.',
   monitoring: 'Watching the code repository for new changes, so each change can be checked again.',
+  rls: 'Row-level security: a database setting that makes each person see only their own rows. Without it, anyone with your app\'s public key can read every row.',
+  service_role_key: 'The master key to your Supabase database. It skips every security rule, so it must never be in code that runs in a browser.',
+  pull_request: 'A proposed change to your code on GitHub. Nothing changes until you press Merge.',
+  migration: 'A small SQL file that changes your database. Supabase runs migrations in order.',
+  bucket: 'A folder for uploaded files in Supabase Storage. A public bucket lets anyone download its files.',
+  proven_fixed: 'Ari checked your code again after the change and the problem is gone.',
   provider: 'Where the AI replies came from. "Live" means a real AI model answered; "scripted" means pre-written test replies were used.',
 } as const;
 

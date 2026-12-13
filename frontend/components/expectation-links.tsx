@@ -1,7 +1,6 @@
 'use client';
 
 import type { BehavioralExpectation, ExpectationStatus } from '@hackatl/frontend-transport';
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Badge, ErrorState, Loading, Mono } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -18,7 +17,7 @@ type Keyed = { key: string; load: Load } | null;
 const PAGE_LIMIT = 5;
 
 /** Statements for the finding's expectation ids. Ids with no indexed row stay as ids. */
-export function ExpectationLinks({ projectId, snapshotId, assessmentId, ids }: {
+export function ExpectationLinks({ snapshotId, assessmentId, ids }: {
   projectId: string;
   snapshotId: string | null;
   assessmentId: string;
@@ -85,7 +84,7 @@ export function ExpectationLinks({ projectId, snapshotId, assessmentId, ids }: {
               <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
                 {row.status && row.status in EXPECTATION_STATUS && <Badge view={EXPECTATION_STATUS[row.status as ExpectationStatus]} />}
                 <Mono>{row.id}</Mono>
-                <Link className="text-accent hover:underline" href={`/projects/${projectId}/expectations`}>Review on the expectations page</Link>
+                <span className="text-muted">Inferred from your code.</span>
               </p>
             </>
           ) : (

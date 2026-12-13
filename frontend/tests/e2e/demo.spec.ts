@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { answerSetupSteps } from './helpers';
 
 const CODE = process.env.DEMO_ACCESS_CODE ?? 'e2e-demo-access-code';
 const fixtures = JSON.parse(readFileSync(new URL('../../lib/demo/console/fixtures.json', import.meta.url), 'utf8')) as {
@@ -44,20 +45,15 @@ test('the access-code demo walks the real signed-in flow on simulated, offline d
   await expect(page).toHaveURL(/\/setup\?repo=rep_demo_checkout-web/);
   await expect(page.getByRole('heading', { name: /Set up Ari for checkout-web/ })).toBeVisible();
   await expect(page.getByText('PR opened')).toBeVisible();
-  for (let step = 1; step <= 5; step++) {
-    await page.getByRole('button', { name: 'Continue' }).click();
-    await expect(page.getByTestId(`setup-step-${step + 1}`)).toBeVisible();
-  }
-  await page.getByRole('button', { name: /Approve sandbox testing/ }).click();
-  await expect(page.getByText('Testing authorized')).toBeVisible();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Start first assessment' }).click();
+  await answerSetupSteps(page);
+  await page.getByRole('button', { name: 'Start the first check now' }).click();
   await expect(page.getByText('Assessment started.')).toBeVisible();
 
   // The paused recorded check on payments-api: approve the fix, then watch the agents finish.
   await page.goto(`/projects/${projectId}?repo=${repoId}`);
-  await expect(page.getByRole('heading', { name: 'Analytics' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await expect(page.getByTestId('problems')).toBeVisible();
+  await page.getByTestId('activity').locator('summary').first().click();
   await page.getByRole('link', { name: 'Review the proposed fix' }).click();
   await expect(page.getByRole('heading', { name: 'Approvals' })).toBeVisible();
   for (let i = 0; i < 2; i++) {
@@ -69,10 +65,12 @@ test('the access-code demo walks the real signed-in flow on simulated, offline d
   await expect(page.getByText('This check finished.')).toBeVisible({ timeout: 90_000 });
 
   // Findings with evidence and the commit page's quick read stay on sample data.
-  await page.getByRole('link', { name: 'Findings' }).click();
-  await expect(page.locator('h1')).toHaveText('Findings');
+  await page.getByRole('link', { name: 'Problems' }).click();
+  await expect(page.locator('h1')).toHaveText('Problems');
   await page.getByRole('button', { name: 'View fixed findings' }).click();
   await page.locator('a[href*="/findings/fnd_"]').first().click();
+  await expect(page.getByTestId('problem-card')).toBeVisible();
+  await page.getByTestId('technical-details').locator('summary').first().click();
   await expect(page.getByText('Before and after the fix')).toBeVisible();
   await page.goto('/connect/lumen-pay/payments-api/commit/94d9195');
   await expect(page.getByTestId('commit-quick-read')).toContainText('sample analysis for the demo account');

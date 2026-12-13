@@ -4,14 +4,13 @@ import { SetupDone } from '@/components/onboarding/setup-done';
 
 afterEach(cleanup);
 
-it('links to the five project areas with the selected repository and has no coach dialog', () => {
+it('links to the four project areas with the selected repository and has no coach dialog', () => {
   render(<SetupDone projectId="prj_12345678" repoId="rep_12345678" onBack={vi.fn()} />);
 
   const links = [
-    ['Analytics', '/projects/prj_12345678?repo=rep_12345678'],
-    ['Commits', '/projects/prj_12345678/commits?repo=rep_12345678'],
-    ['Findings', '/projects/prj_12345678/findings?repo=rep_12345678'],
-    ['Approvals', '/projects/prj_12345678/approvals?repo=rep_12345678'],
+    ['Overview', '/projects/prj_12345678?repo=rep_12345678'],
+    ['Problems', '/projects/prj_12345678/findings?repo=rep_12345678'],
+    ['Live check', '/projects/prj_12345678/live?repo=rep_12345678'],
     ['Settings', '/projects/prj_12345678/settings?repo=rep_12345678'],
   ];
   for (const [label, href] of links) {
