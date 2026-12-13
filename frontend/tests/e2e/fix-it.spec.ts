@@ -67,10 +67,11 @@ test('sign up, see what a stranger can see, Fix it, merge, proven fixed', async 
   await expect(page.getByTestId('problem-card')).toContainText('What leaked');
   await expect(page.getByTestId('problem-card')).toContainText('Pull request opened');
   await expect(page.getByTestId('technical-details')).not.toHaveAttribute('open', '');
-  for (const width of [390, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
-    await expectNoSideScroll(page);
-  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoSideScroll(page);
+  await evidenceShot(page, 'fix-it-4-problem-page-phone');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expectNoSideScroll(page);
   await evidenceShot(page, 'fix-it-4-problem-page');
 
   // Asking again (a double click, a retry) returns the same request and PR.
@@ -114,4 +115,7 @@ test('sign up, see what a stranger can see, Fix it, merge, proven fixed', async 
   await expect(page.getByTestId('fix-path')).toContainText('1 proven fixed by a fresh check.');
   await expect(page.getByTestId('problem').filter({ hasText: 'public.profiles' })).not.toContainText('Proven fixed');
   await evidenceShot(page, 'fix-it-5-proven-fixed');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoSideScroll(page);
+  await evidenceShot(page, 'fix-it-5-proven-fixed-phone');
 });
