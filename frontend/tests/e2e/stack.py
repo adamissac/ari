@@ -15,6 +15,7 @@ Env: TEST_DATABASE_URL (admin URL of an existing Postgres; default embedded pgse
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -30,10 +31,12 @@ from types import SimpleNamespace
 from typing import Any
 
 import sqlalchemy as sa
+from cryptography.fernet import Fernet
 
 FRONTEND = Path(__file__).resolve().parents[2]
 ROOT = FRONTEND.parent
 PAYMENTS = ROOT / "examples" / "payments-lite"
+VIBE = ROOT / "examples" / "vibe-notes-supabase"
 REPO_NAME = "acme/payments-lite"
 WEBHOOK_SECRET = "e2e-webhook-secret-not-real"
 
@@ -113,8 +116,8 @@ def main(argv: list[str]) -> int:
     with admin.connect() as c:
         c.execute(sa.text(f'CREATE DATABASE "{name}"'))
     tmp = Path(tempfile.mkdtemp(prefix="hackatl-e2e-"))
-    server = thread = worker_thread = next_proc = helper = None
-    fixture_stop: list[Any] = []
+    server = thread = worker_thread = next_proc = live_site = None
+    live_name = f"{name}_live"
     stop = threading.Event()
     try:
         repo, sha = _owned_repo(tmp)
@@ -140,6 +143,10 @@ def main(argv: list[str]) -> int:
             SECURITY_AGENTS_LABELS=str(PAYMENTS / "labels.yaml"),
             ORCHESTRATOR_FACTORY="security_agents.api:build_orchestrator",
             CODE_INTELLIGENCE_FACTORY="code_intelligence.api:build_service",
+            # Live check: on, against the sample app's local stand-in on loopback (test only).
+            FEATURE_FLAGS="live_check",
+            LIVE_CHECK_ALLOW_LOOPBACK="true",
+            CONTROL_SECRET_KEY=Fernet.generate_key().decode(),
         )
         os.environ.pop("SECURITY_AGENTS_TARGET_DIR", None)
         from backend.settings import get_settings
@@ -237,7 +244,7 @@ def main(argv: list[str]) -> int:
         # (REPOSITORY_BINDINGS_FILE is an operator registry, not a user-facing API).
         import httpx
 
-        from backend.db import defense_recommendations, memberships, transaction
+        from backend.db import memberships, transaction
 
         base = f"http://127.0.0.1:{api_port}/api/v1"
         alice = httpx.Client(base_url=base)
@@ -292,31 +299,11 @@ def main(argv: list[str]) -> int:
             .raise_for_status()
             .json()["id"]
         )
-        # A dedicated project for the Workstream-2 live-defense lifecycle spec:
-        # it runs Scout, and the first-responder page renders one
-        # live-defense-fr-invocation-* row per invocation across the whole
-        # project, so sharing E2E_PROJECT_ID would collide with the Phase 7C
-        # spec's single-element assertions.
-        ld_pid = (
-            alice.post(
-                "/projects",
-                json={"name": "live-defense-e2e (e2e)", "settings": {"delivery_mode": "manual"}},
-            )
-            .raise_for_status()
-            .json()["id"]
-        )
-        ld_name = "acme/live-defense-e2e"
-        ld_rid = (
-            alice.post(f"/projects/{ld_pid}/repositories", json={"full_name": ld_name})
-            .raise_for_status()
-            .json()["id"]
-        )
         bindings.write_text(
             json.dumps(
                 [
                     {"repo_id": rid, "local_path": str(repo), "subdir": "."},
                     {"repo_id": workspace_rid, "local_path": str(repo), "subdir": "."},
-                    {"repo_id": ld_rid, "local_path": str(repo), "subdir": "."},
                 ]
             )
         )
@@ -336,9 +323,8 @@ def main(argv: list[str]) -> int:
             index_version="e2e-phase7c",
             created_at=utcnow(),
         )
-        snap_ld = snap.model_copy(update={"id": new_id(IdPrefix.snp), "repo_id": ld_rid})
         with transaction() as conn:
-            for s in (snap, snap_ld):
+            for s in (snap,):
                 conn.execute(
                     sa.insert(snapshots).values(
                         id=s.id,
@@ -351,87 +337,17 @@ def main(argv: list[str]) -> int:
                 )
         alice.close()
 
-        # Stored simulation-derived recommendation for Live Defense e2e (no live RL
-        # inference in this stack). Same persistence path the worker uses; labelled
-        # simulation_derived. Not mixed with layout-preview fixtures.
-        from shared import examples
-        from shared.ids import IdPrefix, new_id
-        from shared.rl import FeatureContribution, RLExplanation
-
-        rec0 = examples.build()["DefenseRecommendation"].model_dump(mode="json")
-        rec_id = new_id(IdPrefix.rec)
-        node_name = (
-            rec0.get("node")
-            if rec0.get("node") in ("gateway", "api", "auth", "payments", "db")
-            else None
-        )
-        explanation = RLExplanation(
-            recommendation_id=rec_id,
-            action=str(rec0["action"]),
-            runner_up="noop",
-            margin=float(rec0["q_margin"]),
-            method="occlusion",
-            top_contributions=[
-                FeatureContribution(
-                    node=node_name,
-                    feature="auth_failures",
-                    value=0.81,
-                    delta_margin=0.31,
-                    kind="signal",
-                )
-            ],
-            caveat="Occlusion of simulation-trained features; not real-world causality.",
-        ).model_dump(mode="json")
-        with transaction() as conn:
-            conn.execute(
-                sa.insert(defense_recommendations).values(
-                    id=rec_id,
-                    project_id=pid,
-                    doc={**rec0, "id": rec_id, "project_id": pid},
-                    explanation=explanation,
-                )
-            )
-
-        owned_test_port = _port()
-        helper_port = _port()
-
-        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-        class OwnedTestHelper(BaseHTTPRequestHandler):
-            def do_POST(self) -> None:  # noqa: N802
-                if self.path != "/start":
-                    self.send_response(404)
-                    self.end_headers()
-                    return
-                length = int(self.headers.get("Content-Length", "0"))
-                body = json.loads(self.rfile.read(length) or b"{}")
-                secret = str(body.get("secret") or "")
-                if not secret.startswith("hkt_ctl_"):
-                    self.send_response(400)
-                    self.end_headers()
-                    return
-                from backend.live_defense.owned_test_app import create_app, serve_in_thread
-
-                while fixture_stop:
-                    fixture_stop.pop()()
-                _app = create_app(secret)
-                bound, stop = serve_in_thread(_app, port=owned_test_port)
-                fixture_stop.append(stop)
-                payload = json.dumps(
-                    {"port": bound, "environment": "OWNED TEST ENVIRONMENT"}
-                ).encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
-
-            def log_message(self, format: str, *args: Any) -> None:  # noqa: A003
-                return
-
-        helper = ThreadingHTTPServer(("127.0.0.1", helper_port), OwnedTestHelper)
-        helper_thread = threading.Thread(target=helper.serve_forever, daemon=True)
-        helper_thread.start()
+        # The "deployed" app for live-check.spec.ts: the vibe-notes sample on its stand-in.
+        with admin.connect() as c:
+            c.execute(sa.text(f'CREATE DATABASE "{live_name}"'))
+        spec = importlib.util.spec_from_file_location("local_supabase", VIBE / "local_supabase.py")
+        assert spec is not None and spec.loader is not None
+        stand_in = importlib.util.module_from_spec(spec)
+        sys.modules["local_supabase"] = stand_in
+        spec.loader.exec_module(stand_in)
+        live_dsn = sa.engine.make_url(admin_url).set(drivername="postgresql", database=live_name)
+        live_site = stand_in.start(live_dsn.render_as_string(hide_password=False), VIBE, control=True)
+        live_site.serve_token(None)
 
         web_port = _port()
         os.environ.setdefault(
@@ -462,27 +378,20 @@ def main(argv: list[str]) -> int:
                 "E2E_PROJECT_ID": pid,
                 "E2E_REPO_ID": rid,
                 "E2E_REPO": REPO_NAME,
-                "E2E_LD_PROJECT_ID": ld_pid,
-                "E2E_LD_REPO_ID": ld_rid,
-                "E2E_LD_REPO": ld_name,
                 "E2E_WORKSPACE_PROJECT_ID": workspace_pid,
                 "E2E_WORKSPACE_REPO_ID": workspace_rid,
                 "E2E_WORKSPACE_REPO": workspace_name,
                 "E2E_COMMIT": sha,
                 "E2E_WEBHOOK_SECRET": WEBHOOK_SECRET,
-                "E2E_REC_ID": rec_id,
-                "E2E_OWNED_TEST_PORT": str(owned_test_port),
-                "E2E_OWNED_TEST_HELPER": f"http://127.0.0.1:{helper_port}",
+                "E2E_LIVE_SITE": live_site.site_url,
+                "E2E_LIVE_TEST_EMAIL": stand_in.PEOPLE[0].email,
+                "E2E_LIVE_TEST_PASSWORD": stand_in.PEOPLE[0].password,
             },
             check=False,
         )
         return result.returncode
     finally:
         stop.set()
-        if helper is not None:
-            helper.shutdown()
-        while fixture_stop:
-            fixture_stop.pop()()
         if next_proc:
             next_proc.terminate()
             try:
@@ -495,12 +404,15 @@ def main(argv: list[str]) -> int:
             thread.join(timeout=10)
         if worker_thread:
             worker_thread.join(timeout=10)
+        if live_site:
+            live_site.stop()
         if "backend.db" in sys.modules:
             from backend.db import get_engine
 
             get_engine().dispose()
         with admin.connect() as c:
             c.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+            c.execute(sa.text(f'DROP DATABASE IF EXISTS "{live_name}" WITH (FORCE)'))
         admin.dispose()
         shutil.rmtree(tmp, ignore_errors=True)
 

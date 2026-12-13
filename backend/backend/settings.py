@@ -92,9 +92,6 @@ class Settings(BaseSettings):
     job_max_running_per_project: int = 12
     job_max_running_global: int = 0
     job_max_pending_per_project: int = 1000
-    # Reserved running slots for emergency-class jobs (estop/rollback/expiry) so
-    # ordinary work cannot starve them (F2).
-    job_max_running_emergency: int = 2
     worker_reconcile_interval_s: float = 30.0
     worker_stale_s: int = 120
     job_stuck_pending_s: int = 900
@@ -124,13 +121,6 @@ class Settings(BaseSettings):
     security_sandbox: Literal["docker", "vercel", "local-dev"] = "docker"
     security_workdir: Path | None = None
 
-    # RL
-    rl_checkpoint_path: Path | None = None
-    # Pinned SHA-256 of the checkpoint file. Verified BEFORE anything unpickles it; required
-    # outside development/test (a sidecar manifest next to the file is not an integrity root).
-    rl_checkpoint_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    rl_topology_path: Path | None = None
-
     # Rate limits (in-process, docs/13)
     rate_limit_per_minute: int = 60
     rate_limit_read_per_minute: int = 600
@@ -155,6 +145,13 @@ class Settings(BaseSettings):
     data_volume_path: Path = Path("/data")
     maintenance_enabled: bool = True
     maintenance_interval_s: int = Field(default=3600, ge=60)
+    # Daily read-only check of each connected Supabase project for exposure that changed
+    # outside the code (a bucket made public, RLS switched off in the dashboard). Off until
+    # customers can grant read access; see docs/planning/ONGOING_SCANNING.md.
+    supabase_watch_enabled: bool = False
+    # Live check (FEATURE_FLAGS=live_check): plain-http loopback sites are allowed only when this
+    # is true AND app_env is development or test (the local demo and the browser tests).
+    live_check_allow_loopback: bool = False
     # True by default: the loop reports what it WOULD delete without deleting until an
     # operator reviews a report and sets RETENTION_DRY_RUN=false (or runs --apply).
     retention_dry_run: bool = True
@@ -197,9 +194,6 @@ class Settings(BaseSettings):
         "github_webhook_secret",
         "github_oauth_client_id",
         "github_oauth_client_secret",
-        "rl_checkpoint_path",
-        "rl_topology_path",
-        "rl_checkpoint_sha256",
         "repository_bindings_file",
         "security_workdir",
         "ops_token",

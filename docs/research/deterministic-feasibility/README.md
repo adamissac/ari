@@ -48,7 +48,7 @@ independent integration and future evaluation criteria still need review.
 The single preregistered comparison completed all 54 requests. Exact-resource guard:
 zero unauthorized successes, zero owner/delegated denials, all six unknown cases
 unforwarded. Unguarded access failed seven unauthorized cases; blanket denial failed
-five legitimate cases. [Retained evidence](../../../rl-defense/results/deterministic-feasibility-001/README.md).
+five legitimate cases. Retained evidence (removed in the safety-net phase; see git history).
 
 Next: independently specify and verify extraction/freshness of actual application
 ownership and grant context, revocation races and request binding. The current

@@ -32,7 +32,7 @@ jobs:
     env:
       TEST_DATABASE_URL: postgresql+psycopg://ci:ci-only@localhost:5432/postgres
       UV_PYTHON: "3.12"
-      GATE_GLOBS: "standards/**,specialists/**,tests/security/**,shared/**,backend/**,monitoring/**,pyproject.toml,uv.lock,rl-defense/rl_defense/**,rl-defense/pyproject.toml,rl-defense/configs/topology/**,.github/workflows/backend.yml"
+      GATE_GLOBS: "standards/**,specialists/**,tests/security/**,shared/**,backend/**,monitoring/**,pyproject.toml,uv.lock,.github/workflows/backend.yml"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,51 +66,3 @@ jobs:
       - name: Tests (real PostgreSQL; fake LLM transport only)
         if: steps.gate.outputs.run == 'true'
         run: TSC=$(command -v tsc) ~/.local/bin/uv run pytest -q
-
-  # backend/tests/test_rl_integration.py and the engine-backed tests in test_lab_simulation.py
-  # need rl_defense, which the workspace does not install, so the `backend-tests` job above
-  # always skips them. This job installs CPU torch and
-  # rl-defense into the workspace venv (without touching uv.lock) and runs it for real.
-  rl-integration:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: ci
-          POSTGRES_PASSWORD: ci-only
-          POSTGRES_DB: postgres
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U ci" --health-interval 2s --health-timeout 5s --health-retries 30
-    env:
-      TEST_DATABASE_URL: postgresql+psycopg://ci:ci-only@localhost:5432/postgres
-      UV_PYTHON: "3.12"
-      GATE_GLOBS: "standards/**,specialists/**,tests/security/**,shared/**,backend/**,monitoring/**,pyproject.toml,uv.lock,rl-defense/rl_defense/**,rl-defense/pyproject.toml,rl-defense/configs/topology/**,.github/workflows/backend.yml"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: Release gate — does this suite apply to the diff?
-        id: gate
-        run: >-
-          python3 scripts/ci/path_gate.py
-          --base "${{ github.event.pull_request.base.sha || github.event.before }}"
-          --globs "$GATE_GLOBS"
-      - name: Install uv (pinned)
-        if: steps.gate.outputs.run == 'true'
-        run: python3 -m pip install --user "uv==0.11.28"
-      - name: Install workspace + rl-defense (CPU-only torch)
-        if: steps.gate.outputs.run == 'true'
-        run: |
-          ~/.local/bin/uv sync --frozen
-          ~/.local/bin/uv pip install --python .venv/bin/python --index-url https://download.pytorch.org/whl/cpu torch
-          ~/.local/bin/uv pip install --python .venv/bin/python gymnasium scipy
-          ~/.local/bin/uv pip install --python .venv/bin/python --no-deps -e rl-defense
-      - name: Backend <-> rl_defense integration (must run, not skip)
-        if: steps.gate.outputs.run == 'true'
-        run: |
-          set -o pipefail
-          ~/.local/bin/uv run --no-sync pytest -q -rs backend/tests/test_rl_integration.py backend/tests/test_lab_simulation.py backend/tests/test_shadow_inference_v6.py | tee rl.log
-          ! grep -q SKIPPED rl.log

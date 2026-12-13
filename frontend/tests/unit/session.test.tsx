@@ -67,3 +67,12 @@ it('updates the header on SessionGate sign-out without another session read or n
   expect(session).toHaveBeenCalledTimes(sessionReadsBeforeLogout);
   expect(window.location.pathname).toBe(pathname);
 });
+
+it('sign-in says it reads only the GitHub profile, not that repository access is read-only', async () => {
+  // The GitHub App asks for contents and pull requests write access; sign-in must not promise read-only.
+  const { ApiError } = await import('@hackatl/frontend-transport');
+  session.mockRejectedValue(new ApiError(401, { code: 'UNAUTHENTICATED', message: 'no session', details: {}, request_id: null }));
+  render(<SessionGate><p>inside</p></SessionGate>);
+  expect(await screen.findByText(/Signing in only reads your GitHub profile/)).toBeTruthy();
+  expect(screen.queryByText(/Read-only GitHub access/)).toBeNull();
+});

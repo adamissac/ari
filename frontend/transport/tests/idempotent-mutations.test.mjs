@@ -16,11 +16,9 @@ test('create/decide calls forward an optional Idempotency-Key and omit it when a
   const calls = [
     () => api.createProject({ name: 'p', org_id: null, settings: null }, { idempotencyKey: 'k-project' }),
     () => api.createScope('prj_12345678', {}, { idempotencyKey: 'k-scope' }),
-    () => api.createIncident('prj_12345678', {}, { idempotencyKey: 'k-incident' }),
-    () => api.actOnIncident('inc_12345678', {}, { idempotencyKey: 'k-action' }),
     () => api.decideApproval('apr_12345678', { decision: 'approved', reason: null }, { idempotencyKey: 'k-decision' }),
     () => api.createProject({ name: 'p', org_id: null, settings: null }),
   ];
   for (const call of calls) await assert.rejects(call());
-  assert.deepEqual(seen.map(s => s.key), ['k-project', 'k-scope', 'k-incident', 'k-action', 'k-decision', null]);
+  assert.deepEqual(seen.map(s => s.key), ['k-project', 'k-scope', 'k-decision', null]);
 });

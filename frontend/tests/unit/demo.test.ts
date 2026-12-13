@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { layoutLayers } from '@/components/defense-map';
-import { observedState } from '@/components/lab-command';
 import { DEMO_ORGS, DEMO_REPOS, demoSha, findCommit, relativeTime, reposFor } from '@/lib/demo/data';
 import { AGENT_ORDER, analyze, previousVersion, replaySteps } from '@/lib/demo/scenarios';
 
@@ -72,25 +70,5 @@ describe('simulated commit analysis', () => {
       const ids = new Set(repo.components.map(c => c.id));
       for (const id of Object.keys(analysis.defense.watch)) expect(ids.has(id)).toBe(true);
     }
-  });
-});
-
-describe('defense map', () => {
-  it('lays components out left to right by dependency distance', () => {
-    const pos = layoutLayers(
-      [{ id: 'edge', label: 'Edge', kind: 'edge', critical: false }, { id: 'api', label: 'API', kind: 'service', critical: true }, { id: 'db', label: 'DB', kind: 'data', critical: true }],
-      [['edge', 'api'], ['api', 'db']],
-    );
-    expect(pos.get('edge')!.x).toBeLessThan(pos.get('api')!.x);
-    expect(pos.get('api')!.x).toBeLessThan(pos.get('db')!.x);
-  });
-
-  it('maps a recorded lab step to observed states only', () => {
-    const base = { node: 'api', alert_rate: 0, anomaly_score: 0, monitoring_level: 0, rate_limited: false, isolated: false, reassessment_pending: false, hidden_stage_ground_truth: 'impact' as const };
-    expect(observedState(base)).toBe('healthy');
-    expect(observedState({ ...base, rate_limited: true })).toBe('limited');
-    expect(observedState({ ...base, isolated: true, rate_limited: true })).toBe('isolated');
-    expect(observedState({ ...base, monitoring_level: 1 })).toBe('checking');
-    expect(observedState({ ...base, anomaly_score: 0.8 })).toBe('attention');
   });
 });

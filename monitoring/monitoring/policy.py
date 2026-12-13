@@ -31,6 +31,34 @@ class Decision:
     scope: ReassessmentScope | None = None
     targets: tuple[str, ...] = field(default_factory=tuple)
     regression_finding_ids: tuple[str, ...] = field(default_factory=tuple)
+    sensitive_paths: tuple[str, ...] = field(default_factory=tuple)
+
+
+# Files where one edit can open a hole for every user at once: database migrations and
+# policies, platform security rules, and deploy/runtime config. A push touching one is
+# re-checked as a whole app, is never skipped as "docs only", and does not wait out the
+# coalescing window. Deliberately a fixed list in code, not a project setting.
+SENSITIVE_GLOBS: tuple[str, ...] = (
+    "supabase/migrations/**",
+    "supabase/config.toml",
+    "supabase/functions/**",
+    "**/*.sql",
+    "**/firestore.rules",
+    "**/storage.rules",
+    "**/database.rules.json",
+    "**/firebase.json",
+    "**/.env",
+    "**/.env.*",
+    "**/vercel.json",
+    "**/netlify.toml",
+    "**/middleware.ts",
+    "**/middleware.js",
+    "**/next.config.*",
+)
+
+
+def sensitive_paths(paths: Iterable[str]) -> tuple[str, ...]:
+    return tuple(sorted(p for p in paths if matches_any(p, SENSITIVE_GLOBS)))
 
 
 @lru_cache(maxsize=256)
@@ -73,7 +101,10 @@ def decide(
         return Decision(Action.record_only, "monitoring disabled for project")
 
     changed = list(impact.changed_paths)
-    code_paths = [p for p in changed if not matches_any(p, policy.ignore_paths_only)]
+    sensitive = sensitive_paths(changed)
+    code_paths = [
+        p for p in changed if p in sensitive or not matches_any(p, policy.ignore_paths_only)
+    ]
     if paths_complete and changed and not code_paths:
         return Decision(Action.record_only, "only tests/docs changed")
     if paths_complete and not changed and impact.resolution is ImpactResolution.path_only:
@@ -90,10 +121,30 @@ def decide(
             Action.blocked_no_scope,
             "no active AuthorizedScope covers this repository",
             regression_finding_ids=regress,
+            sensitive_paths=sensitive,
         )
+    more = len(sensitive) - 5
+    shown = ", ".join(sensitive[:5]) + (f" and {more} more" if more > 0 else "")
     if open_monitoring_assessment:
+        if sensitive:  # queued behind the running check; its follow-up re-checks the whole app
+            return Decision(
+                Action.coalesced,
+                f"security-sensitive files changed ({shown}); full re-check queued behind "
+                "the one still running",
+                ReassessmentScope.full,
+                regression_finding_ids=regress,
+                sensitive_paths=sensitive,
+            )
         return Decision(
             Action.coalesced, "a monitoring-triggered assessment for this repo is still running"
+        )
+    if sensitive:
+        return Decision(
+            Action.assess,
+            f"security-sensitive files changed ({shown}); full re-check",
+            ReassessmentScope.full,
+            regression_finding_ids=regress,
+            sensitive_paths=sensitive,
         )
     if (
         seconds_since_last_monitoring_assessment is not None

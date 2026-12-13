@@ -2,8 +2,8 @@
 
 /**
  * One commit through Ari: the code review in plain words, and a replay of the
- * seven security agents checking the parts of the app the change touches. Illustrative only (ADR 0013). Continuous 24/7 defense is not part of a
- * commit's analysis and lives under Monitoring / Defense Lab.
+ * seven security agents checking the parts of the app the change touches. Illustrative only (ADR 0013). Re-checks on
+ * each push live under Monitoring.
  */
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';

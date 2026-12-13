@@ -4,17 +4,15 @@ export interface MonitoringSummaryInput {
   eventCount: number;
   simulatedCount: number;
   eventsTruncated: boolean;
-  recommendationsKnown: boolean;
-  recommendationCount: number;
 }
 
-/** Separates recorded repository events from simulation recommendations. */
+/** Plain summary of the recorded repository events; never counts what has not loaded. */
 export function monitoringSummary(input: MonitoringSummaryInput): string {
   const watch = input.monitoringEnabled
-    ? 'Monitoring is on for this project.'
-    : 'Monitoring is off for this project.';
+    ? 'Monitoring is on for this project: each push to a connected repository can start a re-check.'
+    : 'Monitoring is off for this project: pushes are recorded but start no re-check.';
   if (!input.eventsKnown) {
-    return `${watch} Recorded events have not loaded. Simulation recommendations are not repository events.`;
+    return `${watch} Recorded events have not loaded.`;
   }
   const count = input.eventsTruncated
     ? `The newest page has ${input.eventCount} recorded events`
@@ -24,10 +22,5 @@ export function monitoringSummary(input: MonitoringSummaryInput): string {
   const simulated = input.simulatedCount > 0
     ? `, ${input.simulatedCount} labelled simulated`
     : '';
-  const recommendations = !input.recommendationsKnown
-    ? ' Simulation recommendations have not loaded.'
-    : input.recommendationCount === 0
-      ? ' No simulation recommendation is stored for this project.'
-      : ` ${input.recommendationCount} simulation recommendation${input.recommendationCount === 1 ? ' is' : 's are'} listed separately and ${input.recommendationCount === 1 ? 'is' : 'are'} not applied to a real system.`;
-  return `${watch} ${count}${simulated}.${recommendations} This page is not the Defense Lab.`;
+  return `${watch} ${count}${simulated}.`;
 }

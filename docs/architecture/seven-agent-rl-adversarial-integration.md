@@ -45,7 +45,7 @@ rule: *do not use the agents' textual descriptions as ground-truth attack succes
 
 ### 1.2 The RL environment is a fixed 5-node abstraction
 
-From [`rl-defense/rl_defense/envs/`](../../rl-defense/rl_defense/envs/):
+From `rl-defense/rl_defense/envs/` (removed in the safety-net phase; see git history):
 
 - `DefenseSimEnv-v0` has a **fixed topology**: `NODE_NAMES = ("gateway","api","auth","payments","db")`.
 - The adversary is an **abstract stage model** (`none→foothold→escalated→impact`), not a model
@@ -53,7 +53,7 @@ From [`rl-defense/rl_defense/envs/`](../../rl-defense/rl_defense/envs/):
 - A scenario is a `ScenarioConfig` (versioned, `config_hash()`-ed) parameterizing adversary
   transition probabilities, signal noise, defense effects, and reward weights.
 - Defender observations already come from a typed bridge:
-  [`observations.from_platform_facts(PlatformFacts)`](../../rl-defense/rl_defense/observations.py)
+  `observations.from_platform_facts(PlatformFacts)` (removed in the safety-net phase; see git history)
   → the `OBS_DIM` vector, with `mask_from_facts` for the valid-action mask.
 - `PlatformFacts` / `NodeSignals` are **canonical shared contracts** (`shared.rl`), re-exported
   by `rl_defense.contracts`. The RL side does not own them.
@@ -243,7 +243,7 @@ class PromotionReport(StrictModel):
     simulation_caveat: str  # SIMULATION_CAVEAT_DEFAULT
 ```
 
-All metrics reuse the RL side's existing `MetricCI` style ([`lab_export.py`](../../rl-defense/rl_defense/lab_export.py)).
+All metrics reuse the RL side's existing `MetricCI` style (`lab_export.py` (removed in the safety-net phase; see git history)).
 Every report carries the simulation caveat — these numbers are simulator-derived (RQ-005).
 
 ---
@@ -253,10 +253,10 @@ Every report carries the simulation caveat — these numbers are simulator-deriv
 | Seam | Location today | What the integration adds (later) |
 |---|---|---|
 | Extract confirmed findings | assessment artifact store; `ValidationResult`, `AttackPath` in [`contracts/models.py`](../../security-agents/security_agents/contracts/models.py) | A read-only extractor on the offensive side emitting `OffensiveScenario`. No orchestrator change. |
-| Asset → node mapping | `NODE_NAMES` in [`envs/config.py`](../../rl-defense/rl_defense/envs/config.py); `from_platform_facts` in [`observations.py`](../../rl-defense/rl_defense/observations.py) | A `projector` module mapping `affected_assets` onto the 5 nodes, producing `ScenarioConfig` + seed `PlatformFacts`, recording the lossy mapping in `projection_notes`. |
+| Asset → node mapping | `NODE_NAMES` in `envs/config.py` (removed in the safety-net phase; see git history); `from_platform_facts` in `observations.py` (removed in the safety-net phase; see git history) | A `projector` module mapping `affected_assets` onto the 5 nodes, producing `ScenarioConfig` + seed `PlatformFacts`, recording the lossy mapping in `projection_notes`. |
 | Episode replay | `DefenseSimEnv` + `evaluate.run_episode` | Replay the projected `ScenarioConfig` to emit `EpisodeRecord`s. Reuses the existing env; no new env unless topology must grow (then bump `env_version`). |
-| Dataset + retrain | [`train.py`](../../rl-defense/rl_defense/train.py), `agents/ddqn.py` (`ReplayBuffer`) | Load `ExperienceDataset` for **offline** retrain into a *candidate* checkpoint. `train.py` already isolates eval seeds from train seeds. |
-| Held-out eval + promote | [`evaluate.py`](../../rl-defense/rl_defense/evaluate.py), `checkpoint.py`, docs/17 protocol | Produce `PromotionReport`; promotion is a separate human-gated step, never automatic. |
+| Dataset + retrain | `train.py` (removed in the safety-net phase; see git history), `agents/ddqn.py` (`ReplayBuffer`) | Load `ExperienceDataset` for **offline** retrain into a *candidate* checkpoint. `train.py` already isolates eval seeds from train seeds. |
+| Held-out eval + promote | `evaluate.py` (removed in the safety-net phase; see git history), `checkpoint.py`, docs/17 protocol | Produce `PromotionReport`; promotion is a separate human-gated step, never automatic. |
 | Authorization | [`scope_guard.py`](../../security-agents/security_agents/scope_guard.py), `AuthorizedScope`, `Approval` | `OffensiveScenario` carries `authorized_scope_id`; extraction refuses scenarios from expired/revoked scopes. No new authority path. |
 | Shared contracts | `shared.rl` (`PlatformFacts`, `RLCheckpointRef`, …) | New §3 schemas land in `shared/` via contract-first (Srihith), consumed by both sides. |
 

@@ -29,7 +29,6 @@ from backend.settings import get_settings
 from shared.base import utcnow
 from shared.errors import ErrorCode
 from shared.ids import IdPrefix, new_id
-from shared.live_defense import CONTROL_JOB_KINDS
 
 
 class JobStatus(StrEnum):
@@ -147,17 +146,6 @@ def register_retry_policy(kind: str, policy: RetryPolicy) -> None:
 def retry_policy_for(kind: str) -> RetryPolicy:
     return RETRY_POLICIES.get(kind, DEFAULT_RETRY_POLICY)
 
-
-# Control jobs (including emergency stop) are never refused by backpressure.
-BACKPRESSURE_EXEMPT_KINDS = frozenset(CONTROL_JOB_KINDS)
-
-# Emergency/cleanup operations get their own bounded claim capacity so they stay
-# claimable when ordinary per-project and global limits are saturated. New apply
-# operations (``live_defense_execute``) and verification deliberately do NOT get
-# this exemption — they consume ordinary capacity like any other job.
-EMERGENCY_JOB_KINDS = frozenset(
-    {"live_defense_emergency_stop", "live_defense_rollback", "live_defense_expire"}
-)
 
 # Advisory lock keys (two-int keyspace; does not collide with modes.py's bigint keys).
 CLAIM_LOCK = (7920, 1)
@@ -376,7 +364,7 @@ def enqueue(
             return existing, False
     project_id = project_id or _project_for(conn, payload)
     limit = get_settings().job_max_pending_per_project
-    if project_id and limit > 0 and kind not in BACKPRESSURE_EXEMPT_KINDS:
+    if project_id and limit > 0:
         pending = pending_count(conn, project_id)
         if pending >= limit:
             raise QueueBackpressure(project_id, pending, limit)
@@ -470,13 +458,7 @@ _CLAIM_SQL = sa.text(
     WITH running AS (
       SELECT project_id, count(*) AS n FROM jobs
       WHERE status = 'running' AND lease_expires_at >= now()
-        AND kind <> ALL(:emergency_kinds)
       GROUP BY project_id
-    ),
-    emergency_running AS (
-      SELECT count(*) AS n FROM jobs
-      WHERE status = 'running' AND lease_expires_at >= now()
-        AND kind = ANY(:emergency_kinds)
     ),
     picked AS (
       SELECT j.id, j.status AS prev_status, j.lease_owner AS prev_owner,
@@ -487,17 +469,8 @@ _CLAIM_SQL = sa.text(
         AND j.cancel_requested IS NOT TRUE
         AND (j.deadline_at IS NULL OR j.deadline_at > now())
         AND (:kinds_empty OR j.kind = ANY(:kinds))
-        AND (
-          -- Emergency/cleanup kinds: own bounded capacity, exempt from ordinary limits.
-          (j.kind = ANY(:emergency_kinds) AND :emergency_limit > 0
-            AND (SELECT n FROM emergency_running) < :emergency_limit)
-          OR
-          -- Ordinary jobs (and emergency kinds when no reserve is configured).
-          ((j.kind <> ALL(:emergency_kinds) OR :emergency_limit <= 0)
-            AND (j.project_id IS NULL OR :project_limit <= 0 OR coalesce(r.n, 0) < :project_limit)
-            AND (:global_limit <= 0
-                 OR (SELECT coalesce(sum(n), 0) FROM running) < :global_limit))
-        )
+        AND (j.project_id IS NULL OR :project_limit <= 0 OR coalesce(r.n, 0) < :project_limit)
+        AND (:global_limit <= 0 OR (SELECT coalesce(sum(n), 0) FROM running) < :global_limit)
       ORDER BY j.priority, coalesce(r.n, 0), j.run_after, j.id
       FOR UPDATE OF j SKIP LOCKED
       LIMIT 1
@@ -524,13 +497,10 @@ _CLAIM_SQL = sa.text(
 _CLAIMABLE_SQL = sa.text(
     """
     SELECT
-      count(*) FILTER (WHERE claimable AND emergency) AS emergency_waiting,
-      count(*) FILTER (WHERE claimable AND NOT emergency) AS ordinary_waiting,
-      count(*) FILTER (WHERE held AND emergency) AS emergency_running,
-      count(*) FILTER (WHERE held AND NOT emergency) AS ordinary_running
+      count(*) FILTER (WHERE claimable) AS waiting,
+      count(*) FILTER (WHERE held) AS running
     FROM (
       SELECT
-        kind = ANY(:emergency_kinds) AS emergency,
         status = 'running' AND lease_expires_at >= now() AS held,
         ((status = 'queued' AND run_after <= clock_timestamp())
           OR (status = 'running' AND lease_expires_at < now() AND effect_state IS NULL))
@@ -545,22 +515,15 @@ _CLAIMABLE_SQL = sa.text(
 def claimable_count(conn: Connection) -> int:
     """How many jobs ``claim`` would hand out right now, one per free worker.
 
-    Applies the same emergency and global limits as ``_CLAIM_SQL``. The per-project limit
-    is not applied: a job it holds back is counted, and the worker started for it finds
-    nothing and leaves."""
+    Applies the same global limit as ``_CLAIM_SQL``. The per-project limit is not
+    applied: a job it holds back is counted, and the worker started for it finds nothing
+    and leaves."""
     settings = get_settings()
-    row = conn.execute(_CLAIMABLE_SQL, {"emergency_kinds": sorted(EMERGENCY_JOB_KINDS)}).one()
-    ordinary, emergency = row.ordinary_waiting, 0
-    if settings.job_max_running_emergency > 0:
-        emergency = min(
-            row.emergency_waiting,
-            max(0, settings.job_max_running_emergency - row.emergency_running),
-        )
-    else:
-        ordinary += row.emergency_waiting
+    row = conn.execute(_CLAIMABLE_SQL).one()
+    waiting = row.waiting
     if settings.job_max_running_global > 0:
-        ordinary = min(ordinary, max(0, settings.job_max_running_global - row.ordinary_running))
-    return int(ordinary + emergency)
+        waiting = min(waiting, max(0, settings.job_max_running_global - row.running))
+    return int(waiting)
 
 
 def claim(conn: Connection, owner: str, lease_s: int, kinds: list[str] | None = None) -> Job | None:
@@ -574,8 +537,7 @@ def claim(conn: Connection, owner: str, lease_s: int, kinds: list[str] | None = 
     settings = get_settings()
     project_limit = settings.job_max_running_per_project
     global_limit = settings.job_max_running_global
-    emergency_limit = get_settings().job_max_running_emergency
-    if project_limit > 0 or global_limit > 0 or emergency_limit > 0:
+    if project_limit > 0 or global_limit > 0:
         conn.execute(
             sa.text("SELECT pg_advisory_xact_lock(:a, :b)"),
             {"a": CLAIM_LOCK[0], "b": CLAIM_LOCK[1]},
@@ -587,8 +549,6 @@ def claim(conn: Connection, owner: str, lease_s: int, kinds: list[str] | None = 
         "kinds_empty": not kinds,
         "project_limit": project_limit,
         "global_limit": global_limit,
-        "emergency_limit": emergency_limit,
-        "emergency_kinds": sorted(EMERGENCY_JOB_KINDS),
     }
     while True:
         row = conn.execute(_CLAIM_SQL, params).mappings().first()

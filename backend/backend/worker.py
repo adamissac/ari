@@ -134,9 +134,7 @@ def handler(kind: str) -> Callable[[Handler], Handler]:
 
 def _load_handlers() -> None:
     # Importing registers handlers via @handler.
-    from backend import delivery, pipeline, recipes, simulated_attack  # noqa: F401
-    from backend.live_defense import engine as _live_defense_engine  # noqa: F401
-    from backend.live_defense import first_responder as _live_defense_fr  # noqa: F401
+    from backend import delivery, live_check, pipeline, recipes, supabase_watch  # noqa: F401
 
 
 def _heartbeat_loop(ctx: JobContext, lease_s: int, stop: threading.Event) -> None:

@@ -14,6 +14,7 @@ for the HackATL demo, integration tests and evaluation
 | `payments-lite/` ✅ | Small FastAPI service (customers, payments, refunds) with seeded synthetic users; one planted functional bug (refund can exceed original amount) and one planted authorization weakness (a payment-detail route lacks the ownership check its siblings have); a passing but incomplete test suite; `labels.yaml`; sandbox build recipe | DEMO-001 |
 | `inventory-lite/` ✅ | Second small FastAPI fixture (workspaces, items, transfers); one planted ownership weakness | pilot rehearsal |
 | `helpdesk-lite/` ✅ | Harder fixture: eleven modules, four planted weaknesses (ownership, missing sign-in, SQL injection, path traversal), each with a correct lookalike | evaluation |
+| `vibe-notes-supabase/` ✅ | A notes app laid out like a Lovable export (Vite + React + Supabase), four planted holes (row-level security off, an open write policy, a public invoices bucket, the service-role key in the browser). End-to-end demo and its report: [DEMO_REPORT.md](vibe-notes-supabase/DEMO_REPORT.md) | pivot demo |
 | `fixtures/clean-*/` | Small apps without planted issues (negatives) | later |
 | `fixtures/bad-patches/` | Patches Verify must reject | SEC-010 |
 

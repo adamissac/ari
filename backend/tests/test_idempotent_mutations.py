@@ -1,5 +1,5 @@
 """Vihaan's ask (20261017T155653Z): a lost response followed by a retry must not create a
-duplicate project/scope/incident or double-apply an approval/incident decision. With an
+duplicate project/scope or double-apply an approval decision. With an
 Idempotency-Key the retry replays the stored response; the same key with a different
 request is 409; no key keeps the old behaviour."""
 
@@ -17,7 +17,7 @@ def _k(name: str) -> dict[str, str]:
     return {"Idempotency-Key": name}
 
 
-def test_create_project_scope_incident_replay_without_duplicates(client_factory) -> None:
+def test_create_project_and_scope_replay_without_duplicates(client_factory) -> None:
     alice, bob = client_factory("alice"), client_factory("bob")
     ids = setup_project(alice, bob)
 
@@ -49,26 +49,15 @@ def test_create_project_scope_incident_replay_without_duplicates(client_factory)
     assert s1.status_code == s2.status_code == 201 and s1.json()["id"] == s2.json()["id"]
     assert len(alice.get(url).json()["items"]) == before + 1
 
-    inc_url = f"/api/v1/projects/{ids['project']}/incidents"
-    i1 = alice.post(inc_url, json={"title": "Once", "simulated": True}, headers=_k("i1"))
-    i2 = alice.post(inc_url, json={"title": "Once", "simulated": True}, headers=_k("i1"))
-    assert i1.status_code == i2.status_code == 201 and i1.json()["id"] == i2.json()["id"]
-    titles = [i["title"] for i in alice.get(inc_url).json()["items"]]
-    assert titles.count("Once") == 1
-
     # The same key from another project's URL is a different request: 409, never a replay.
     other = alice.post("/api/v1/projects", json={"name": "elsewhere"}).json()["id"]
-    r = alice.post(
-        f"/api/v1/projects/{other}/incidents",
-        json={"title": "Once", "simulated": True},
-        headers=_k("i1"),
-    )
+    r = alice.post(f"/api/v1/projects/{other}/scopes", json=scope, headers=_k("s1"))
     assert r.status_code == 409
 
     # No key: unchanged behaviour (two creates).
-    alice.post(inc_url, json={"title": "Twice", "simulated": True})
-    alice.post(inc_url, json={"title": "Twice", "simulated": True})
-    assert [i["title"] for i in alice.get(inc_url).json()["items"]].count("Twice") == 2
+    alice.post(url, json=scope)
+    alice.post(url, json=scope)
+    assert len(alice.get(url).json()["items"]) == before + 3
 
 
 def test_decisions_replay_instead_of_double_applying(client_factory) -> None:
@@ -89,19 +78,3 @@ def test_decisions_replay_instead_of_double_applying(client_factory) -> None:
         alice.post(url, json={"decision": "approved"}).status_code == 409
     )  # no key: already decided
     assert alice.post(url, json={"decision": "declined"}, headers=_k("d1")).status_code == 409
-
-    inc = alice.post(
-        f"/api/v1/projects/{ids['project']}/incidents", json={"title": "T", "simulated": True}
-    ).json()
-    act = f"/api/v1/incidents/{inc['id']}/actions"
-    triage = {
-        "kind": "triage",
-        "triage_decision": "confirmed_incident",
-        "category": "unauthorized_access",
-        "business_priority": "p2",
-        "note": "Authorized sandbox evidence warrants handling",
-    }
-    t1 = alice.post(act, json=triage, headers=_k("t1"))
-    t2 = alice.post(act, json=triage, headers=_k("t1"))
-    assert t1.status_code == t2.status_code == 200 and t1.json() == t2.json()
-    assert alice.post(act, json=triage).status_code != 200  # a keyless second triage is refused

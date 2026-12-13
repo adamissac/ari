@@ -3,6 +3,89 @@
 Append-only. Newest entry at the top. Every development session (human or agent)
 adds an entry before ending.
 
+### 2026-12-13 (night) — Claude (agent, Adam) — live check wired into onboarding, behind a flag (`claude/tender-bohr-0rx9ho`)
+
+- **Flag:** `FEATURE_FLAGS=live_check`, off by default. With it off, `GET /projects/{id}/live-check`
+  says `enabled: false`, the other routes 404, and the UI hides the step.
+- **Onboarding:** the finished setup view asks for the deployed URL, shows the token and where it
+  goes (`public/.well-known/ari-verification.txt`), verifies it with plain errors, and takes an
+  optional `ari-test` test account. **Live check page:** `/projects/{id}/live` runs the check and
+  shows the stranger-read headline, previous and latest results, and links to findings with drafted
+  fixes. The page is not in the project menu yet (only linked from setup).
+- **Backend:** `backend/live_check.py` (worker job `live_check`, never retried), routes in
+  `backend/api/live_check.py`, migration `0025` (`live_sites`, `live_checks`, both purged with the
+  project). Owner-only. The token is re-checked at the start of each run; 6 runs per hour.
+- **Egress guard** (`live_supabase.GuardedTransport`): verified host plus the one Supabase host,
+  public addresses only, https, 200 requests, 2 MB per response, no redirects.
+- **Test accounts:** the email needs `ari-test` before the @ and an owner confirmation. The
+  password is per run, Fernet-encrypted with `CONTROL_SECRET_KEY`, never in a job payload, and
+  wiped when the worker starts. Writes are off unless ticked per run.
+- **Tests:** `backend/tests/test_live_check.py`, more in `security-agents/tests/test_live_supabase.py`,
+  `frontend/tests/unit/live-check.test.tsx`, and browser `frontend/tests/e2e/live-check.spec.ts`
+  (the harness now serves the vibe-notes sample as the "deployed" site). If the Playwright build
+  differs from the machine's browser, pass `E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`.
+- **Review:** [LIVE_CHECK_SECURITY_REVIEW.md](LIVE_CHECK_SECURITY_REVIEW.md). Open: DNS-rebinding
+  pinning, verification running in the API process, terms of service for reading redacted rows.
+
+### 2026-12-13 (evening) — Claude (agent, Adam) — outside-in live check, "why not ChatGPT", defensibility (`claude/tender-bohr-0rx9ho`)
+
+- **Live check** `security-agents/security_agents/checks/live_supabase.py`: on an owner-verified site
+  (token at `/.well-known/ari-verification.txt`; `VerifiedSite` only from `verify_ownership`;
+  HTTPS, loopback only with a flag), reads the Supabase URL and public key from the site's own
+  JavaScript, then reads tables and buckets as a stranger and as one test user. Row counts,
+  redacted samples, no-op writes on one visible row. Tests: `tests/test_live_supabase.py` (fake
+  project via `httpx.MockTransport`).
+- **Demo stand-in** `examples/vibe-notes-supabase/local_supabase.py`: serves the sample's page and
+  a Supabase-style REST/auth/storage API on loopback over real Postgres policies. The sample's
+  `profiles` gained an `email` column; storage got read/upload policies.
+- **Demo** `backend/tests/test_vibe_demo.py` now runs the live check before and after the PR's
+  migrations. Headline: "A stranger could read 3 users' emails from public.profiles". After the
+  fix: notes closed, profile writes blocked, emails still readable (public profile reads were kept
+  on purpose; the report says how to fix it). Report regenerated.
+- **Docs**: ChatGPT column and section in `COMPETITOR_CHECK.md`; new `DEFENSIBILITY.md`.
+- **Not done / for review**: the live check is not wired into the API, UI or onboarding; it needs
+  a verification step, worker egress limits and a security-boundary review (Alan) first.
+
+### 2026-12-13 (morning) — Claude (agent, Adam) — is it useful? competitor check + end-to-end demo (`claude/tender-bohr-0rx9ho`)
+
+- Owner question (relayed): "I still don't know if this is useless." Asked: an honest competitor table, an end-to-end demo on a Lovable-style app, fix what the demo exposes.
+- Verdict (`docs/planning/COMPETITOR_CHECK.md`): finding RLS-off and always-true policies is free elsewhere (Supabase Security Advisor, Lovable/Bolt scans); not an edge. The edge is a fix proven to block strangers while owners keep access, as a migration in a PR, on every push, for any tool that wrote the code; plus the browser service-role key that database advisors cannot see.
+- Demo: `examples/vibe-notes-supabase` (4 planted holes), `backend/tests/test_vibe_demo.py` through the real API + worker + Postgres: 4/4 found, both database fixes proven on a throwaway DB, PR rendered (`security_agents/checks/supabase_pr.py`), re-check clean for the database holes. Report: `examples/vibe-notes-supabase/DEMO_REPORT.md`.
+- The demo broke and these were fixed: proof DB lacked `storage.*` and `auth.role/jwt` (any bucket migration stopped the proof); required columns stopped the proof (typed sample values now); no fix for always-true write policies (`draft_policy_fix` / `prove_policy_fix`); a later migration dropping an open policy was still flagged (scan follows drops in order); the proof now also checks strangers cannot write and owners still can; privately named public buckets are medium confidence; PR migrations get one timestamp each.
+- Tests run: security-agents 983 passed, 33 skipped (root-only sandbox test deselected); backend demo + host-mode + watch + webhook 19 passed; link check clean.
+- Not done: opening the PR on GitHub (needs wiring into delivery and the App on a real repo); proving inside the assessment sandbox instead of the test Postgres; dashboard-created exposures (daily watch is off).
+
+### 2026-12-13 (later) — Claude (agent, Adam) — ongoing checks (`claude/tender-bohr-0rx9ho`)
+
+- Owner instruction (relayed, "Yes, build that"): make checks ongoing: full check on connect, focused re-check on every push (migrations, rules, config), daily check of the live Supabase project behind a flag. Write down first what triggers a check today. Same limits: no merge, deploy, status-job change, contacting people or spending.
+- Did: what triggers a check, before and after: `docs/planning/ONGOING_SCANNING.md`. Setup: watching defaults to Yes; Finish setup starts the first full check when testing is approved and none ran. `monitoring/policy.py` `SENSITIVE_GLOBS`: such pushes are never "docs only", skip the coalescing window, run (or queue) as a full re-check naming the files. `backend/supabase_watch.py` + migration 0024 (`supabase_watches`) + job `supabase_watch` queued daily by the maintenance loop; off by default (`SUPABASE_WATCH_ENABLED`), and `read_credential()` returns None, so nothing is fetched until a read-only grant exists. Project purge deletes the new rows.
+- Tests run: monitoring 12, `test_webhook_monitoring.py` 10, `test_supabase_watch.py` 6, Setup unit 18 (vitest total 104 files / 452), lint/typecheck clean (1 pre-existing warning), `make check`, mypy, link check clean. Real-stack e2e: the full suite 43/43 before these changes; the 7 specs that finish Setup 19/19 after them. Full backend + shared + standards + monitoring: 1058 passed, 4 skipped, 1 failed (the pre-existing global-`tsc` 6.x contract test). security-agents: 977 passed, 33 skipped (root-only sandbox test deselected).
+- Not done / for Adam: register a Supabase OAuth app and pick read-only scopes (outside account); verify the two Management API paths against Supabase's docs; a customer-facing "Live project" card; whether daily exposure should notify anyone.
+
+### 2026-12-13 — Claude (agent, Adam) — remove the features the safety-net phase does not need (`claude/tender-bohr-0rx9ho`)
+
+- Owner instruction (relayed by the monitoring session): remove the old features this phase does not need, keep the suite green, keep polishing Supabase + onboarding, do not stop to ask. Cut list and reasons: `docs/planning/PIVOT_AI_BUILT_APPS.md` § "What is being removed".
+- Did: deleted RL defense (`rl-defense/`, `shared/rl.py`, Defense Lab API + `/lab`), Live Defense (backend package, 4 routers, `shared/live_defense.py`, every `/live-defense` page, `/live-defense-pilot`), runtime telemetry (ingest, monitoring collector/controls/detect/proxy/runtime), incidents (`shared/incident.py`, `standards/incident.py`, page), the attack drill and the 11-step onboarding wizard. Contracts 0.31.0. Job queue lost the emergency lane + backpressure exemption (only Live Defense used them). Preflight/settings/Dockerfile/`start.sh` no longer need an RL checkpoint. CI: `rl.yml`, `live-defense-e2e.yml` and the backend `rl-integration` job removed. Old routes redirect. Docs keep the history; links into deleted code are unlinked.
+- Not touched: DB tables/migrations (dropping them is Adam's call), privacy purge/retention of those tables, `coordination/` and `team-prompts/` (except one dead link in MILESTONES.md), `CLAUDE.md`/`AGENTS.md` routing for RL work.
+- Tests run: backend + shared + standards + monitoring 1049 passed, 4 skipped, 1 failed (`test_generated_typescript_compiles`: the container's global `tsc` is 6.x and rejects `moduleResolution=node10`; fails identically on the unchanged tree; CI pins typescript 5.6.3). `make check`, `uv run mypy`, `scripts/check_links.py` clean. security-agents 976 passed, 33 skipped (root-only sandbox test deselected). Transport 33/33. Frontend lint (1 pre-existing warning), typecheck, vitest 104 files / 448 tests, `next build` OK. Real-stack e2e: first-customer + journey + pages + honesty + console-scroll-layout 19/20, the failure was a stale locked-menu count (fixed); full-suite rerun result is in the commit that records it.
+- Then: an RLS-off finding now carries the drafted owner-only migration in its text, labelled "not yet applied or proven", or says why none was drafted (no uuid owner column). Drafting reads SQL text only; nothing runs. The finding page keeps its line breaks. Tests: `test_no_entry_points.py` + `test_supabase_fix.py` + `test_supabase_static.py` 26 passed; backend `-k supabase` 2 passed.
+- Next: run `prove_rls_fix` inside the assessment sandbox and open the fix PR from it (Phase 2); then the bill watch (Phase 3).
+
+### 2026-12-12 (night) — Claude (agent, Adam) — Next.js upgrade, Supabase checks and RLS fix proof (`claude/tender-bohr-0rx9ho`)
+
+- Owner instruction: keep going unattended on the pivot and onboarding; leave turning off the status job, production deploys, deletions, contacting people and spending money to Adam.
+- Did: next 16.4.2→16.5.1, eslint-config-next to match, ajv 8.17.1→8.20.0 (frontend + transport); production npm audit 0. `security_agents/checks/supabase_static.py` + orchestrator: on the "no testable surface" path a Supabase app gets suspected findings (RLS off, write policies `true`, views without `security_invoker`, browser-exposed secrets / service-role keys, public buckets), cited by file and line, provenance `static:supabase`, no model call. Recipe job records `stack: supabase`; Setup copy says the checks still run. `security_agents/checks/supabase_fix.py`: drafts an owner-only RLS migration and proves it on an empty Postgres with Supabase roles. Onboarding Step 0 no longer says Python-only.
+- Ownership: `security-agents/` is Alan's and `frontend/` is Vihaan's; these changes were made on the owner's instruction and need their review before merge. Issue #559 was not posted to.
+- Tests run: security-agents full suite 976 passed, 33 skipped, 1 failed (`test_sandbox.py::test_snapshot_is_pinned_and_read_only`, which also fails on unchanged main here because the container runs as root); new tests: `test_supabase_static.py` (15), `test_supabase_fix.py` (4, real embedded Postgres), `test_no_entry_points.py` (+2), backend `test_security_agents_host_mode.py -k supabase` (real API + worker + Postgres). Frontend lint/typecheck/vitest 546 pass; e2e onboarding + first-customer + journey 9/9 on Next 16.5.1. Backend full suite: 1151 passed, 16 skipped (rl_defense/torch absent, live opt-ins).
+- Not done: the RLS proof is not run inside the assessment sandbox yet (repository SQL is untrusted; never run it on a worker host), so no approval or fix PR is wired for Supabase findings. Phase 3 (bill watch) not started. Nothing deployed.
+
+### 2026-12-12 — Claude (agent, Adam) — pivot plan + onboarding fixes (`claude/tender-bohr-0rx9ho`)
+
+- Why: Adam asked to narrow Ari to the safety net for AI-built apps and fix onboarding first. Plan: `docs/planning/PIVOT_AI_BUILT_APPS.md` (proposed, not yet accepted; becomes an ADR on acceptance).
+- Did: `recipe.unsupported` audit events carry a stable `code` (`no_runnable_app`, `harness_exists`); Setup shows plain words for it ("Can't run this app yet", what still works) and a **Check again** button (the retry endpoint already accepted it). The previous test asserted no retry for unsupported; that is reversed on purpose, since a retry re-reads the default branch and is limited to 5/hour. Sign-in copy no longer claims read-only GitHub access. `playwright.config.ts` honours `E2E_CHROMIUM_PATH`.
+- Tests run: `backend/tests/test_onboarding.py`, `test_build_recipes.py`, `test_node_recipes.py` (35 passed, incl. a new Vite + Supabase repo test); `make check` and `uv run mypy` clean; frontend lint (1 pre-existing warning), typecheck, vitest 118 files / 546 tests passed after the change; real-stack e2e `onboarding.spec.ts` + `first-customer.spec.ts` 6/6 passed with `E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`.
+- Found, not done: `next@16.4.2` is in npm-audit advisories for 16.0.0–16.4.4 (fix 16.5.1); `next build` stopped on this warning on about every other run here. The "Adam RL-defense keeper" scheduled task (every 2 h, no-op status PRs) is still on pending Adam's go-ahead. C6 (unaided hosted journey) is still open: nothing here was deployed or tried with a real outside user.
+
 ### 2026-11-18 — Devin (agent, Adam) — Railway workers on demand (`feat/adam/on-demand-workers`)
 
 - Production first: the slim-footprint commit (8db17b77) was deployed. The first deploy failed its `/readyz` check because Postgres was still down (migrate could not resolve `postgres.railway.internal`); a redeploy after Postgres started succeeded. Seen live: 3 workers, a backlog of ~50 jobs drained 2 at a time, and five recycles logged ("restarting to release 696..712 MB"). Memory peaked at 2.5 GB and settled at 0.78 GB idle.

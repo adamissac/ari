@@ -1,7 +1,5 @@
 import { decode, ProtocolError } from './contracts.js';
 import type * as C from './contracts.js';
-import { decodeLabSimulationResult, decodeLabSimulationStatus, LAB_POLICY_KINDS } from './lab.js';
-import type { LabSimulationRequest, LabSimulationResult, LabSimulationStatus } from './lab.js';
 
 export type Fetch = typeof globalThis.fetch;
 export interface Page<T> { items: T[]; next_cursor: string | null }
@@ -166,6 +164,26 @@ export class ApiClient {
     }
     return r as unknown as DeliveryAuthority;
   }
+  /** Outside-in check of the owner's verified live site. `enabled: false` while the server flag is off. */
+  async liveCheck(projectId: string, options?: RequestOptions): Promise<LiveCheckState> {
+    return liveState(await this.request(`/projects/${segment(projectId)}/live-check`, RAW, options));
+  }
+  async setLiveSite(projectId: string, siteUrl: string, options?: RequestOptions): Promise<LiveCheckState> {
+    return liveState(await this.request(`/projects/${segment(projectId)}/live-check/site`, RAW, options, { site_url: siteUrl }));
+  }
+  async verifyLiveSite(projectId: string, options?: RequestOptions): Promise<LiveCheckState> {
+    return liveState(await this.request(`/projects/${segment(projectId)}/live-check/site/verify`, RAW, options, {}));
+  }
+  /** `email: null` removes the test account. The server only accepts emails with "ari-test" before the @. */
+  async setLiveTestAccount(projectId: string, body: { email: string | null; confirm_test_account: boolean }, options?: RequestOptions): Promise<LiveCheckState> {
+    return liveState(await this.request(`/projects/${segment(projectId)}/live-check/test-account`, RAW, options, body));
+  }
+  /** The password is used for this run only; the server stores it encrypted and wipes it when the check starts. */
+  async startLiveCheck(projectId: string, body: { test_password: string | null; try_writes: boolean }, options?: RequestOptions): Promise<{ id: string; state: string }> {
+    const r = object(await this.request(`/projects/${segment(projectId)}/live-check/runs`, RAW, options, body), 'live check');
+    if (typeof r.id !== 'string') throw new ProtocolError('Invalid live check');
+    return r as { id: string; state: string };
+  }
   project(id: string, options?: RequestOptions): Promise<C.Project> {
     return this.request(`/projects/${segment(id)}`, 'Project', options) as Promise<C.Project>;
   }
@@ -204,13 +222,6 @@ export class ApiClient {
   retryBuildRecipe(repoId: string, options?: RequestOptions): Promise<C.RecipeRetryAccepted> {
     return this.request(`/repositories/${segment(repoId)}/recipe/retry`, 'RecipeRetryAccepted', options, {}) as Promise<C.RecipeRetryAccepted>;
   }
-  onboardingStatus(projectId: string, options?: RequestOptions): Promise<C.OnboardingStatus> {
-    return this.request(`/projects/${segment(projectId)}/onboarding`, 'OnboardingStatus', options) as Promise<C.OnboardingStatus>;
-  }
-  /** Owner-only authorized test event through the app's real owned_staging channel. Never executes. */
-  onboardingTestEvent(projectId: string, body: C.OnboardingTestEventCreate, options?: MutationOptions): Promise<C.OnboardingTestEventResult> {
-    return this.request(`/projects/${segment(projectId)}/onboarding/test-event`, 'OnboardingTestEventResult', options, body, options?.idempotencyKey) as Promise<C.OnboardingTestEventResult>;
-  }
   createSnapshot(repoId: string, body: C.SnapshotCreate, key: string, options?: RequestOptions): Promise<C.Snapshot> {
     return this.request(`/repositories/${segment(repoId)}/snapshots`, 'Snapshot', options, body, key) as Promise<C.Snapshot>;
   }
@@ -238,18 +249,6 @@ export class ApiClient {
   }
   assessment(id: string, options?: RequestOptions): Promise<C.AssessmentDetail> {
     return this.request(`/assessments/${segment(id)}`, 'AssessmentDetail', options) as Promise<C.AssessmentDetail>;
-  }
-  incidents(projectId: string, options?: RequestOptions): Promise<Page<C.Incident>> {
-    return this.list(`/projects/${segment(projectId)}/incidents`, 'Incident', options);
-  }
-  createIncident(projectId: string, body: C.IncidentCreate, options?: MutationOptions): Promise<C.Incident> {
-    return this.request(`/projects/${segment(projectId)}/incidents`, 'Incident', options, body, options?.idempotencyKey) as Promise<C.Incident>;
-  }
-  incident(id: string, options?: RequestOptions): Promise<C.IncidentDetail> {
-    return this.request(`/incidents/${segment(id)}`, 'IncidentDetail', options) as Promise<C.IncidentDetail>;
-  }
-  actOnIncident(id: string, body: C.IncidentAction, options?: MutationOptions): Promise<C.Incident> {
-    return this.request(`/incidents/${segment(id)}/actions`, 'Incident', options, body, options?.idempotencyKey) as Promise<C.Incident>;
   }
   decideApproval(id: string, body: C.ApprovalDecision, options?: MutationOptions): Promise<C.Approval> {
     return this.request(`/approvals/${segment(id)}/decision`, 'Approval', options, body, options?.idempotencyKey) as Promise<C.Approval>;
@@ -312,185 +311,6 @@ export class ApiClient {
   reassessments(projectId: string, options?: RequestOptions): Promise<Page<C.ReassessmentRequest>> {
     return this.list(`/projects/${segment(projectId)}/reassessments`, 'ReassessmentRequest', options);
   }
-  /** Newest first. Pass the returned `next_cursor` as `cursor` for older recommendations. */
-  async defenseRecommendations(projectId: string, options?: RequestOptions & { cursor?: string }): Promise<LabeledPage<C.DefenseRecommendation>> {
-    const qs = options?.cursor ? `?cursor=${encodeURIComponent(options.cursor)}` : '';
-    const record = object(await this.request(`/projects/${segment(projectId)}/defense-recommendations${qs}`, RAW, options), 'recommendation list');
-    const cursor = record.next_cursor;
-    if (!Array.isArray(record.items) || (cursor !== null && (typeof cursor !== 'string' || cursor.length === 0 || cursor.length > 200)) || typeof record.label !== 'string' || Object.keys(record).length !== 3) {
-      throw new ProtocolError('Invalid recommendation list');
-    }
-    return { items: record.items.map(i => decode<C.DefenseRecommendation>('DefenseRecommendation', i)), next_cursor: cursor, label: record.label };
-  }
-  recommendationExplanation(id: string, options?: RequestOptions): Promise<C.RLExplanation> {
-    return this.request(`/defense-recommendations/${segment(id)}/explanation`, 'RLExplanation', options) as Promise<C.RLExplanation>;
-  }
-  connectedApplications(projectId: string, options?: RequestOptions): Promise<Page<C.ConnectedApplication>> {
-    return this.list(`/projects/${segment(projectId)}/applications`, 'ConnectedApplication', options);
-  }
-  createConnectedApplication(projectId: string, body: C.ConnectedApplicationCreate, options?: RequestOptions): Promise<C.ConnectedApplication> {
-    return this.request(`/projects/${segment(projectId)}/applications`, 'ConnectedApplication', options, body) as Promise<C.ConnectedApplication>;
-  }
-  connectedApplication(id: string, options?: RequestOptions): Promise<C.ConnectedApplication> {
-    return this.request(`/applications/${segment(id)}`, 'ConnectedApplication', options) as Promise<C.ConnectedApplication>;
-  }
-  createApplicationIngestToken(appId: string, options?: RequestOptions): Promise<C.IngestTokenCreated> {
-    return this.request(`/applications/${segment(appId)}/ingest-tokens`, 'IngestTokenCreated', options, {}) as Promise<C.IngestTokenCreated>;
-  }
-  ingestTokens(projectId: string, options?: RequestOptions): Promise<Page<C.IngestTokenView>> {
-    return this.list(`/projects/${segment(projectId)}/ingest-tokens`, 'IngestTokenView', options);
-  }
-  revokeIngestToken(tokenId: string, options?: RequestOptions): Promise<void> {
-    return this.request(`/ingest-tokens/${segment(tokenId)}/revoke`, null, options, {}) as Promise<void>;
-  }
-  rotateApplicationIngestToken(appId: string, options?: RequestOptions): Promise<C.IngestTokenRotated> {
-    return this.request(`/applications/${segment(appId)}/ingest-tokens/rotate`, 'IngestTokenRotated', options, {}) as Promise<C.IngestTokenRotated>;
-  }
-  disconnectConnectedApplication(appId: string, options?: RequestOptions): Promise<C.ConnectedApplication> {
-    return this.request(`/applications/${segment(appId)}/disconnect`, 'ConnectedApplication', options, {}) as Promise<C.ConnectedApplication>;
-  }
-  shadowVerifyConnectedApplication(appId: string, options?: RequestOptions): Promise<C.ConnectedApplication> {
-    return this.request(`/applications/${segment(appId)}/shadow-verify`, 'ConnectedApplication', options, {}) as Promise<C.ConnectedApplication>;
-  }
-  pilotReport(projectId: string, options?: RequestOptions): Promise<C.PilotReport> {
-    return this.request(`/projects/${segment(projectId)}/pilot-report`, 'PilotReport', options) as Promise<C.PilotReport>;
-  }
-  rlReadiness(projectId: string, options?: RequestOptions): Promise<C.RlReadinessAssessment> {
-    return this.request(`/projects/${segment(projectId)}/rl-readiness`, 'RlReadinessAssessment', options) as Promise<C.RlReadinessAssessment>;
-  }
-  enableRlGatedPilot(appId: string, options?: RequestOptions): Promise<C.PilotEnablement> {
-    return this.request(`/applications/${segment(appId)}/enable-rl-gated-pilot`, 'PilotEnablement', options, {}) as Promise<C.PilotEnablement>;
-  }
-  defenseHealth(projectId: string, options?: RequestOptions): Promise<C.DefenseHealth> {
-    return this.request(`/projects/${segment(projectId)}/defense-health`, 'DefenseHealth', options) as Promise<C.DefenseHealth>;
-  }
-  defenseGraph(projectId: string, options?: RequestOptions): Promise<C.ComponentGraph> {
-    return this.request(`/projects/${segment(projectId)}/defense-graph`, 'ComponentGraph', options) as Promise<C.ComponentGraph>;
-  }
-  recommendationReviews(id: string, options?: RequestOptions): Promise<Page<C.AnalystReview>> {
-    return this.list(`/defense-recommendations/${segment(id)}/reviews`, 'AnalystReview', options);
-  }
-  projectDefenseReviews(projectId: string, options?: RequestOptions): Promise<Page<C.AnalystReview>> {
-    return this.list(`/projects/${segment(projectId)}/defense-reviews`, 'AnalystReview', options);
-  }
-  createRecommendationReview(id: string, body: C.AnalystReviewCreate, options?: RequestOptions): Promise<C.AnalystReview> {
-    return this.request(`/defense-recommendations/${segment(id)}/reviews`, 'AnalystReview', options, body) as Promise<C.AnalystReview>;
-  }
-  /** Newest first. Pass `next_cursor` as `cursor` for older shadow decisions. */
-  async livePolicyDecisions(projectId: string, options?: RequestOptions & { cursor?: string }): Promise<LabeledPage<C.LivePolicyDecision>> {
-    const qs = options?.cursor ? `?cursor=${encodeURIComponent(options.cursor)}` : '';
-    const record = object(await this.request(`/projects/${segment(projectId)}/live-policy-decisions${qs}`, RAW, options), 'live policy decision list');
-    const cursor = record.next_cursor;
-    if (!Array.isArray(record.items) || (cursor !== null && (typeof cursor !== 'string' || cursor.length === 0 || cursor.length > 200)) || typeof record.label !== 'string' || Object.keys(record).length !== 3) {
-      throw new ProtocolError('Invalid live policy decision list');
-    }
-    return { items: record.items.map(i => decode<C.LivePolicyDecision>('LivePolicyDecision', i)), next_cursor: cursor, label: record.label };
-  }
-  livePolicyDecision(id: string, options?: RequestOptions): Promise<C.LivePolicyDecision> {
-    return this.request(`/live-policy-decisions/${segment(id)}`, 'LivePolicyDecision', options) as Promise<C.LivePolicyDecision>;
-  }
-  livePolicyDecisionReviews(id: string, options?: RequestOptions): Promise<Page<C.AnalystReview>> {
-    return this.list(`/live-policy-decisions/${segment(id)}/reviews`, 'AnalystReview', options);
-  }
-  createLivePolicyDecisionReview(id: string, body: C.AnalystReviewCreate, options?: RequestOptions): Promise<C.AnalystReview> {
-    return this.request(`/live-policy-decisions/${segment(id)}/reviews`, 'AnalystReview', options, body) as Promise<C.AnalystReview>;
-  }
-  controlGrants(projectId: string, options?: RequestOptions): Promise<Page<C.ControlGrant>> {
-    return this.list(`/projects/${segment(projectId)}/control-grants`, 'ControlGrant', options);
-  }
-  createControlGrant(projectId: string, body: C.ControlGrantCreate, options?: RequestOptions): Promise<C.ControlGrant> {
-    return this.request(`/projects/${segment(projectId)}/control-grants`, 'ControlGrant', options, body) as Promise<C.ControlGrant>;
-  }
-  revokeControlGrant(id: string, options?: RequestOptions): Promise<C.ControlGrant> {
-    return this.request(`/control-grants/${segment(id)}/revoke`, 'ControlGrant', options, {}) as Promise<C.ControlGrant>;
-  }
-  createControlChannel(appId: string, body: C.ControlChannelCreate, options?: RequestOptions): Promise<C.ControlChannelCreated> {
-    return this.request(`/applications/${segment(appId)}/control-channel`, 'ControlChannelCreated', options, body) as Promise<C.ControlChannelCreated>;
-  }
-  verifyControlChannel(appId: string, options?: RequestOptions): Promise<C.ControlChannelView> {
-    return this.request(`/applications/${segment(appId)}/control-channel/verify`, 'ControlChannelView', options, {}) as Promise<C.ControlChannelView>;
-  }
-  controlChannel(appId: string, options?: RequestOptions): Promise<C.ControlChannelView> {
-    return this.request(`/applications/${segment(appId)}/control-channel`, 'ControlChannelView', options) as Promise<C.ControlChannelView>;
-  }
-  authorizeControl(appId: string, body: C.ControlAuthorizationCreate, options?: RequestOptions): Promise<C.LiveControl> {
-    return this.request(`/applications/${segment(appId)}/control-authorizations`, 'LiveControl', options, body) as Promise<C.LiveControl>;
-  }
-  async liveControls(projectId: string, options?: RequestOptions): Promise<LabeledPage<C.LiveControl>> {
-    const record = object(await this.request(`/projects/${segment(projectId)}/live-controls`, RAW, options), 'live control list');
-    const cursor = record.next_cursor;
-    if (!Array.isArray(record.items) || (cursor !== null && (typeof cursor !== 'string' || cursor.length === 0 || cursor.length > 200)) || typeof record.label !== 'string' || Object.keys(record).length !== 3) {
-      throw new ProtocolError('Invalid live control list');
-    }
-    return { items: record.items.map(i => decode<C.LiveControl>('LiveControl', i)), next_cursor: cursor, label: record.label };
-  }
-  liveControl(id: string, options?: RequestOptions): Promise<C.LiveControl> {
-    return this.request(`/live-controls/${segment(id)}`, 'LiveControl', options) as Promise<C.LiveControl>;
-  }
-  rollbackLiveControl(id: string, body: C.LiveControlRollbackCreate, options?: RequestOptions): Promise<C.LiveControl> {
-    return this.request(`/live-controls/${segment(id)}/rollback`, 'LiveControl', options, body) as Promise<C.LiveControl>;
-  }
-  async emergencyStop(projectId: string, options?: RequestOptions): Promise<{ items: C.EmergencyStop[]; next_cursor: string | null; active: boolean }> {
-    const record = object(await this.request(`/projects/${segment(projectId)}/emergency-stop`, RAW, options), 'emergency stop');
-    if (!Array.isArray(record.items) || record.next_cursor !== null && (typeof record.next_cursor !== 'string') || typeof record.active !== 'boolean' || Object.keys(record).length !== 3) {
-      throw new ProtocolError('Invalid emergency stop list');
-    }
-    return { items: record.items.map(i => decode<C.EmergencyStop>('EmergencyStop', i)), next_cursor: record.next_cursor as string | null, active: record.active };
-  }
-  createEmergencyStop(projectId: string, body: C.EmergencyStopCreate, options?: RequestOptions): Promise<C.EmergencyStop> {
-    return this.request(`/projects/${segment(projectId)}/emergency-stop`, 'EmergencyStop', options, body) as Promise<C.EmergencyStop>;
-  }
-  clearEmergencyStop(id: string, options?: RequestOptions): Promise<C.EmergencyStop> {
-    return this.request(`/emergency-stop/${segment(id)}/clear`, 'EmergencyStop', options, {}) as Promise<C.EmergencyStop>;
-  }
-  firstResponderMode(projectId: string, options?: RequestOptions): Promise<C.FirstResponderModeView> {
-    return this.request(`/projects/${segment(projectId)}/first-responder/mode`, 'FirstResponderModeView', options) as Promise<C.FirstResponderModeView>;
-  }
-  setFirstResponderMode(projectId: string, body: C.FirstResponderModeUpdate, options?: RequestOptions): Promise<C.FirstResponderModeView> {
-    return this.request(`/projects/${segment(projectId)}/first-responder/mode`, 'FirstResponderModeView', options, body) as Promise<C.FirstResponderModeView>;
-  }
-  firstResponderPermissions(appId: string, options?: RequestOptions): Promise<C.FirstResponderEffectivePermissions> {
-    return this.request(`/applications/${segment(appId)}/first-responder/permissions`, 'FirstResponderEffectivePermissions', options) as Promise<C.FirstResponderEffectivePermissions>;
-  }
-  firstResponderCapabilities(projectId: string, options?: RequestOptions): Promise<C.AgentCapabilityRegistry> {
-    return this.request(`/projects/${segment(projectId)}/first-responder/capabilities`, 'AgentCapabilityRegistry', options) as Promise<C.AgentCapabilityRegistry>;
-  }
-  async firstResponderDecisions(projectId: string, options?: RequestOptions): Promise<LabeledPage<C.FirstResponderDecision>> {
-    const record = object(await this.request(`/projects/${segment(projectId)}/first-responder/decisions`, RAW, options), 'first-responder decision list');
-    const cursor = record.next_cursor;
-    if (!Array.isArray(record.items) || (cursor !== null && (typeof cursor !== 'string' || cursor.length === 0 || cursor.length > 200)) || typeof record.label !== 'string' || Object.keys(record).length !== 3) {
-      throw new ProtocolError('Invalid first-responder decision list');
-    }
-    return { items: record.items.map(i => decode<C.FirstResponderDecision>('FirstResponderDecision', i)), next_cursor: cursor, label: record.label };
-  }
-  firstResponderInvocations(projectId: string, options?: RequestOptions): Promise<Page<C.FirstResponderInvocation>> {
-    return this.list(`/projects/${segment(projectId)}/first-responder/invocations`, 'FirstResponderInvocation', options);
-  }
-  firstResponderHandoffs(projectId: string, options?: RequestOptions): Promise<Page<C.AnalystHandoff>> {
-    return this.list(`/projects/${segment(projectId)}/first-responder/handoffs`, 'AnalystHandoff', options);
-  }
-  firstResponderInvestigations(projectId: string, options?: RequestOptions & { cursor?: string; limit?: number }): Promise<Page<C.InvestigationSummary>> {
-    const qs = new URLSearchParams();
-    if (options?.cursor) qs.set('cursor', options.cursor);
-    if (options?.limit) qs.set('limit', String(options.limit));
-    const suffix = qs.size ? `?${qs}` : '';
-    return this.list(`/projects/${segment(projectId)}/first-responder/investigations${suffix}`, 'InvestigationSummary', options?.signal ? { signal: options.signal } : undefined);
-  }
-  firstResponderInvestigation(decisionId: string, options?: RequestOptions): Promise<C.InvestigationTimeline> {
-    return this.request(`/first-responder/investigations/${segment(decisionId)}`, 'InvestigationTimeline', options) as Promise<C.InvestigationTimeline>;
-  }
-  firstResponderInvocationDetail(invocationId: string, options?: RequestOptions): Promise<C.FirstResponderInvocationView> {
-    return this.request(`/first-responder/invocations/${segment(invocationId)}`, 'FirstResponderInvocationView', options) as Promise<C.FirstResponderInvocationView>;
-  }
-  firstResponderDiagnostics(projectId: string, options?: RequestOptions): Promise<C.FirstResponderDiagnostics> {
-    return this.request(`/projects/${segment(projectId)}/first-responder/diagnostics`, 'FirstResponderDiagnostics', options) as Promise<C.FirstResponderDiagnostics>;
-  }
-  createDeployCommitMapping(appId: string, body: C.DeployCommitMappingCreate, options?: RequestOptions): Promise<C.DeployCommitMapping> {
-    return this.request(`/applications/${segment(appId)}/deploy-mappings`, 'DeployCommitMapping', options, body) as Promise<C.DeployCommitMapping>;
-  }
-  ackHandoffDelivery(id: string, body: C.AnalystHandoffDeliveryAck, options?: RequestOptions): Promise<C.AnalystHandoff> {
-    return this.request(`/first-responder/handoffs/${segment(id)}/delivery-ack`, 'AnalystHandoff', options, body) as Promise<C.AnalystHandoff>;
-  }
   /** Repositories the user can connect through the GitHub App, and the App's install link. */
   async githubRepositories(options?: RequestOptions): Promise<AccessibleRepositories> {
     const { items, install_url, live_checked } = await this.request('/github/repositories', 'AccessibleRepositoryList', options) as C.AccessibleRepositoryList;
@@ -517,33 +337,12 @@ export class ApiClient {
     });
     return { items, available: record.available, reason: record.reason as string | null };
   }
-  /** Start a labelled simulated attack drill; returns the job to poll. */
-  async startAttackDrill(projectId: string, options?: RequestOptions): Promise<{ job_id: string }> {
-    const r = object(await this.request(`/projects/${segment(projectId)}/attack-drills`, RAW, options, {}), 'drill');
-    if (typeof r.job_id !== 'string' || r.simulated !== true) throw new ProtocolError('Invalid drill response');
-    return { job_id: r.job_id };
-  }
   /** A background job's state; `result` is returned as-is for the caller to validate. */
   async job(id: string, options?: RequestOptions): Promise<JobState> {
     const r = object(await this.request(`/jobs/${segment(id)}`, RAW, options), 'job');
     if (typeof r.id !== 'string' || typeof r.kind !== 'string' || typeof r.status !== 'string') throw new ProtocolError('Invalid job');
     const err = r.last_error === null || r.last_error === undefined ? null : object(r.last_error, 'job error');
     return { id: r.id, kind: r.kind, status: r.status, result: r.result ?? null, error: err && typeof err.message === 'string' ? err.message : null };
-  }
-  /** What the Defense Lab can simulate in this deployment, or why it cannot. */
-  async labSimulationStatus(options?: RequestOptions): Promise<LabSimulationStatus> {
-    return decodeLabSimulationStatus(await this.request('/lab/simulation', RAW, options));
-  }
-  /** Run one simulated episode on the backend. Deterministic in the request, so a retry is safe. */
-  async runLabSimulation(request: LabSimulationRequest, options?: RequestOptions): Promise<LabSimulationResult> {
-    if (!/^[a-z0-9_]{1,80}$/.test(request.scenario) || !LAB_POLICY_KINDS.includes(request.policy) || !Number.isSafeInteger(request.episode_seed) || request.episode_seed < 0 || request.episode_seed > 2147483647) {
-      throw new ProtocolError('Invalid lab simulation request');
-    }
-    const body = { scenario: request.scenario, policy: request.policy, episode_seed: request.episode_seed };
-    return decodeLabSimulationResult(await this.request('/lab/simulation/episodes', RAW, options, body), body);
-  }
-  rlEvaluations(projectId: string, options?: RequestOptions): Promise<Page<C.RLEvaluation>> {
-    return this.list(`/projects/${segment(projectId)}/rl-evaluations`, 'RLEvaluation', options);
   }
   expectations(snapshotId: string, query: ExpectationQuery = {}, options?: RequestOptions): Promise<Page<C.BehavioralExpectation>> {
     const params = new URLSearchParams();
@@ -593,7 +392,6 @@ export interface ExpectationQuery { subject?: string; limit?: number; cursor?: s
 export interface MonitoringQuery { limit?: number; cursor?: string }
 export interface SnapshotQuery { status?: C.SnapshotStatus; limit?: number; cursor?: string }
 export interface CancelResult { assessment_id: string; cancelled: boolean; cancel_requested: true }
-export interface LabeledPage<T> extends Page<T> { label: string }
 /** A repository the signed-in user can connect through the GitHub App (captured at sign-in). */
 /** A repository the signed-in user can connect through the GitHub App (shared contract). */
 export type AccessibleRepository = C.AccessibleRepository;
@@ -610,11 +408,35 @@ export type FindingRecord =
   | { type: 'remediation_plan'; record: C.RemediationPlan }
   | { type: 'hardening'; record: C.HardeningRecommendation };
 export interface FindingDetail { finding: C.Finding; records: FindingRecord[] }
+export interface LiveTableResult {
+  table: string; stranger_rows: number | null; stranger_sample: Array<Record<string, string>>; stranger_columns: string[];
+  stranger_write: string; user_other_rows: number | null; user_write_other: string; note: string;
+}
+export interface LiveBucketResult { bucket: string; stranger_listed: number | null; public: boolean | null }
+export interface LiveReport { site: string; supabase_url: string; key_role: string; headline: string; tables: LiveTableResult[]; buckets: LiveBucketResult[] }
+export interface LiveCheckRun {
+  id: string; state: 'queued' | 'running' | 'completed' | 'failed'; origin: string; try_writes: boolean;
+  with_test_account: boolean; report: LiveReport | null; error: string | null; created_at: string; finished_at: string | null;
+}
+export interface LiveSite { site_url: string; origin: string; token: string | null; verified: boolean; verified_at: string | null; test_email: string | null }
+export interface LiveFixLink { subject: string; finding_id: string; title: string }
+export type LiveCheckState =
+  | { enabled: false }
+  | { enabled: true; verify_path: string; site: LiveSite | null; checks: LiveCheckRun[]; fixes: LiveFixLink[]; can_store_test_password: boolean };
 // Mirrors backend host._RECORD_TYPES; an unknown type is rejected rather than rendered unvalidated.
 const RECORD_SCHEMAS = {
   hypothesis: 'Hypothesis', validation_result: 'ValidationResult', attack_path: 'AttackPath',
   root_cause: 'RootCause', remediation_plan: 'RemediationPlan', hardening: 'HardeningRecommendation',
 } as const satisfies Record<FindingRecord['type'], Parameters<typeof decode>[0]>;
+function liveState(value: unknown): LiveCheckState {
+  const r = object(value, 'live check state');
+  if (r.enabled === false) return { enabled: false };
+  if (r.enabled !== true || !Array.isArray(r.checks) || !Array.isArray(r.fixes) || typeof r.can_store_test_password !== 'boolean'
+    || !(r.site === null || (typeof r.site === 'object' && typeof (r.site as Record<string, unknown>).origin === 'string'))) {
+    throw new ProtocolError('Invalid live check state');
+  }
+  return r as unknown as LiveCheckState;
+}
 // Sentinel: return the bounded JSON body for an endpoint whose envelope is not a shared DTO.
 const RAW = '__raw__' as const;
 function object(value: unknown, what: string): Record<string, unknown> {

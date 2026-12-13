@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { LiveSiteOnboarding } from '@/components/live-check';
 import { Button } from '@/components/ui';
 
 const WORKSPACE_LINKS = [
@@ -9,7 +10,14 @@ const WORKSPACE_LINKS = [
   ['Settings', '/settings', 'Settings keeps project and repository controls together.'],
 ] as const;
 
-export function SetupDone({ projectId, repoId, onBack }: { projectId: string; repoId: string; onBack: () => void }) {
+export function SetupDone({ projectId, repoId, onBack, firstCheck = null, firstCheckId = null }: {
+  projectId: string;
+  repoId: string;
+  onBack: () => void;
+  /** Result of the first full check Finish setup started, if it started one. */
+  firstCheck?: 'started' | 'failed' | null;
+  firstCheckId?: string | null;
+}) {
   const base = `/projects/${projectId}`;
   const repoQuery = `repo=${encodeURIComponent(repoId)}`;
 
@@ -18,6 +26,19 @@ export function SetupDone({ projectId, repoId, onBack }: { projectId: string; re
       <p className="label-mono text-ok">Setup complete</p>
       <h2 className="mt-1 text-xl font-semibold tracking-tight">You&apos;re set up</h2>
       <p className="mt-1 text-sm text-muted">Here&apos;s where everything lives.</p>
+      {firstCheck === 'started' && (
+        <p role="status" data-testid="setup-first-check" className="mt-3 text-sm text-ok">
+          Ari started the first full check of this repository.{' '}
+          {firstCheckId && <Link className="font-semibold text-brand" href={`${base}/assessments/${firstCheckId}?${repoQuery}`}>Watch it run</Link>}
+        </p>
+      )}
+      {firstCheck === 'failed' && (
+        <p role="status" data-testid="setup-first-check" className="mt-3 text-sm text-warn">
+          The first full check did not start. Start it from{' '}
+          <Link className="font-semibold text-brand" href={`${base}/commits?${repoQuery}#start-assessment`}>Commits</Link>.
+        </p>
+      )}
+      <LiveSiteOnboarding projectId={projectId} />
       <div className="mt-5 divide-y divide-line border-y border-line">
         {WORKSPACE_LINKS.map(([label, route, description]) => (
           <div key={label} className="py-3">

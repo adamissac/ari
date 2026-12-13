@@ -1,4 +1,0 @@
-{
-  "type": "route",
-  "value": "GET /payments/{payment_id}"
-}

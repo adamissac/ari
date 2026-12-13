@@ -148,7 +148,7 @@ deps installed as `rl.yml` does: `-e ../standards -e ../shared -e ".[dev]"`):
 - **Held-out evaluation + baselines, honest metrics:** protocol-v1, 5 training seeds × 100
   episodes × 3 held-out configs, against random, noop and threshold_rules, with bootstrap CIs
   and Holm-corrected tests, including the regression (false disruption 75%).
-  [`rl-defense/results/protocol-v1/COMPARISON.md`](../rl-defense/results/protocol-v1/COMPARISON.md);
+  `rl-defense/results/protocol-v1/COMPARISON.md` (removed in the safety-net phase; see git history);
   independently recomputed from the raw episodes.
 - **Counts:** `cd rl-defense && .venv/bin/python -m pytest -q` → **91 passed**; gate subset 31 passed.
   CI `rl.yml` green on main.

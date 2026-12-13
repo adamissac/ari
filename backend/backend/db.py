@@ -214,6 +214,53 @@ agent_runs = sa.Table(
     _created(),
 )
 
+# One per project whose Supabase project is checked daily, read-only (migration 0024).
+supabase_watches = sa.Table(
+    "supabase_watches",
+    metadata,
+    sa.Column("project_id", sa.String(80), sa.ForeignKey("projects.id"), primary_key=True),
+    sa.Column("project_ref", sa.String(40), nullable=False),
+    sa.Column("observation", JSONB),
+    sa.Column("observed_at", TS),
+    sa.Column("last_status", sa.String(40), nullable=False, server_default="never_checked"),
+    sa.Column("last_detail", sa.String(500), nullable=False, server_default=""),
+    _created(),
+)
+
+live_sites = sa.Table(
+    "live_sites",
+    metadata,
+    sa.Column("project_id", sa.String(80), sa.ForeignKey("projects.id"), primary_key=True),
+    sa.Column("site_url", sa.String(500), nullable=False),
+    sa.Column("origin", sa.String(300), nullable=False),
+    sa.Column("token", sa.String(80), nullable=False),
+    sa.Column("verified_at", TS),
+    sa.Column("verified_by", sa.String(80)),
+    sa.Column("test_email", sa.String(320)),
+    sa.Column("test_confirmed_by", sa.String(80)),
+    _created(),
+)
+
+live_checks = sa.Table(
+    "live_checks",
+    metadata,
+    _id(),
+    sa.Column(
+        "project_id", sa.String(80), sa.ForeignKey("projects.id"), nullable=False, index=True
+    ),
+    sa.Column("state", sa.String(20), nullable=False, server_default="queued"),
+    sa.Column("requested_by", sa.String(80), nullable=False),
+    sa.Column("origin", sa.String(300), nullable=False),
+    sa.Column("try_writes", sa.Boolean, nullable=False, server_default=sa.false()),
+    sa.Column("test_email", sa.String(320)),
+    # Fernet ciphertext of the test account's password; wiped as soon as the worker reads it.
+    sa.Column("test_secret", sa.LargeBinary),
+    sa.Column("report", JSONB),
+    sa.Column("error", sa.String(500), nullable=False, server_default=""),
+    sa.Column("finished_at", TS),
+    _created(),
+)
+
 findings = sa.Table(
     "findings",
     metadata,

@@ -29,7 +29,7 @@ The target's own test suite passes on the buggy code: neither defect is tested.
 - **Security agents (Alan):** Scout should raise the ownership hypothesis on
   `GET /payments/{payment_id}`; Probe validates it with an `access_control.ownership` check
   using the two fixture identities; the negatives should be refuted.
-- **RL (Adam):** [`rl-defense/configs/topology/payments_lite.yaml`](../../rl-defense/configs/topology/payments_lite.yaml)
+- **RL (Adam):** `rl-defense/configs/topology/payments_lite.yaml` (removed in the safety-net phase; see git history)
   maps these routes onto the simulator's nodes.
 
 ## Commands

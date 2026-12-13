@@ -30,13 +30,9 @@ it('shows the primary tabs and repo-scoped More destinations', () => {
   expect(more.querySelector('svg')).not.toBeNull();
   fireEvent.click(more);
   expect([...nav.querySelectorAll('.project-more-link')].map(a => [a.textContent, a.getAttribute('href')])).toEqual([
-    ['Live Defense', '/projects/p1/live-defense?repo=r1'],
-    ['Incidents', '/projects/p1/incidents?repo=r1'],
     ['Monitoring', '/projects/p1/monitoring?repo=r1'],
     ['Authorized scopes', '/projects/p1/scopes?repo=r1'],
     ['Expectations', '/projects/p1/expectations?repo=r1'],
-    ['Simulate', '/projects/p1/simulate?repo=r1'],
-    ['Onboarding', '/projects/p1/onboarding?repo=r1'],
     ['Setup', '/projects/p1/setup?repo=r1'],
   ]);
 });
@@ -71,8 +67,8 @@ it('locks every destination except Setup before onboarding is complete', () => {
   expect(nav.querySelectorAll('.project-tab-scroll [aria-disabled="true"]')).toHaveLength(5);
   expect(nav.querySelectorAll('.project-tab-scroll .project-lock-icon').length).toBe(5);
   fireEvent.click(screen.getByRole('button', { name: 'More' }));
-  expect(nav.querySelectorAll('.project-more-menu a')).toHaveLength(3);
+  expect(nav.querySelectorAll('.project-more-menu a')).toHaveLength(1);
   expect(screen.getByRole('link', { name: 'Setup' }).getAttribute('href')).toBe('/projects/p1/setup?repo=r1');
-  expect(nav.querySelectorAll('.project-more-menu [aria-disabled="true"]')).toHaveLength(5);
-  expect(nav.querySelectorAll('.project-more-menu .project-lock-icon').length).toBe(5);
+  expect(nav.querySelectorAll('.project-more-menu [aria-disabled="true"]')).toHaveLength(3);
+  expect(nav.querySelectorAll('.project-more-menu .project-lock-icon').length).toBe(3);
 });

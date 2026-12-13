@@ -30,7 +30,7 @@ const ENTERPRISE_ADDS = [
   'SARIF and rules-of-engagement reports',
   'Findings mapped to CWE, CVSS, OWASP LLM Top 10, ATT&CK, D3FEND',
   'Scope and rules of engagement agreed in writing',
-  'Two-person approval for containment and incident closure',
+  'Two-person approval for scopes and fixes',
   'Persisted audit trail of every approval and decision',
 ];
 

@@ -211,7 +211,6 @@ def main() -> int:
             "WORKER_LEASE_S": HARNESS_JOB_LEASE_S,
             "WORKER_POLL_INTERVAL_S": "0.2",
             "EVIDENCE_REPO_DIR": str(repo),
-            "RL_CHECKPOINT_PATH": "",
         }
         worker_env = base_env
         os.environ.update({k: v for k, v in base_env.items() if k != "PATH"})

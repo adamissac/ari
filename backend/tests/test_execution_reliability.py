@@ -16,7 +16,6 @@ from backend import execution, jobs, worker
 from backend.db import job_events, transaction, worker_registry
 from backend.db import jobs as jobs_t
 from backend.jobs import InvalidTransition, JobStatus, RetryPolicy
-from backend.live_defense import modes
 from backend.worker import EffectNotApplied, JobContext, handler
 
 CALLS: list[str] = []
@@ -295,7 +294,6 @@ def test_high_queue_pressure_applies_backpressure_per_project(settings_override)
         _enqueue("rel_ok", project="prj_a")
     assert exc.value.pending == 5 and exc.value.limit == 5
     _enqueue("rel_ok", project="prj_b")  # independent project unaffected
-    _enqueue("live_defense_emergency_stop", project="prj_a")  # controls are never refused
     with transaction() as conn:  # dedupe hits return the existing job, not 429
         jid, _ = jobs.enqueue(conn, "rel_ok", {"project_id": "prj_b"}, dedupe_key="d1")
         again, created = jobs.enqueue(conn, "rel_ok", {"project_id": "prj_b"}, dedupe_key="d1")
@@ -639,70 +637,10 @@ def test_queue_wait_and_duration_metrics() -> None:
 
 # --- Codex independent-review regressions (F2-F5) ---------------------------------------
 
-EMERGENCY_KINDS = (
-    "live_defense_emergency_stop",
-    "live_defense_rollback",
-    "live_defense_expire",
-)
-
 
 def _claim(name: str, kinds: list[str] | None = None):
     with transaction() as conn:
         return jobs.claim(conn, name, 60, kinds)
-
-
-def test_emergency_jobs_claimable_when_project_and_global_caps_saturated(settings_override):
-    """F2: emergency-stop/rollback/expiry must bypass ordinary saturated capacity."""
-    settings_override(
-        job_max_running_per_project="1", job_max_running_global="1", job_max_running_emergency="3"
-    )
-    _enqueue("rel_ok", priority=100)
-    assert _claim("busy-worker", ["rel_ok"]) is not None
-    for kind in EMERGENCY_KINDS:
-        jid = _enqueue(kind, priority=0)
-        claim = _claim("stop-worker-" + kind.rsplit("_", 1)[-1], [kind])
-        assert claim is not None and claim.id == jid, f"{kind} must bypass full ordinary slots"
-
-
-def test_emergency_capacity_is_bounded(settings_override):
-    """F2: the exemption is reserved capacity, not unlimited emergency concurrency."""
-    settings_override(job_max_running_emergency="1")
-    _enqueue("live_defense_emergency_stop", priority=0)
-    assert _claim("stop-1", ["live_defense_emergency_stop"]) is not None
-    _enqueue("live_defense_emergency_stop", priority=0)
-    assert _claim("stop-2", ["live_defense_emergency_stop"]) is None
-
-
-def test_emergency_jobs_do_not_eat_ordinary_capacity(settings_override):
-    """F2: emergency claims don't consume a project's ordinary running slots."""
-    settings_override(job_max_running_per_project="1")
-    _enqueue("live_defense_emergency_stop", priority=0)
-    assert _claim("stop-w", ["live_defense_emergency_stop"]) is not None
-    _enqueue("rel_ok")
-    assert _claim("work-w", ["rel_ok"]) is not None
-
-
-def test_new_apply_operations_stay_under_ordinary_limits(settings_override):
-    """F2: new apply/verify operations must not bypass limits."""
-    settings_override(job_max_running_per_project="1")
-    _enqueue("rel_ok")
-    assert _claim("busy-worker", ["rel_ok"]) is not None
-    _enqueue("live_defense_execute", priority=0)
-    assert _claim("apply-worker", ["live_defense_execute"]) is None
-    _enqueue("live_defense_verify", priority=0)
-    assert _claim("verify-worker", ["live_defense_verify"]) is None
-
-
-def test_emergency_cleanup_bounded_latency_under_queue_saturation(settings_override):
-    """F2: emergency jobs are claimable ahead of saturated ordinary backlog."""
-    settings_override(job_max_running_per_project="1", job_max_running_emergency="1")
-    _enqueue("rel_ok")
-    assert _claim("busy", ["rel_ok"]) is not None
-    for _ in range(5):
-        _enqueue("rel_ok")  # ordinary backlog
-    stop = _enqueue("live_defense_emergency_stop", priority=0)
-    claim = _claim("stop", ["rel_ok", "live_defense_emergency_stop"])
-    assert claim is not None and claim.id == stop
 
 
 def test_complete_rejects_expired_lease_without_waiting_for_reconciler():
@@ -812,7 +750,7 @@ def test_deferral_onto_prerequisite_parks_in_waiting():
     """F4: durable depends_on deferral; prerequisite completion re-queues the job."""
     dep = _enqueue("rel_ok")
     jid = _enqueue("rel_ok", priority=90)
-    assert _claim("w", ["rel_ok", "live_defense_emergency_stop"]) is not None
+    assert _claim("w", ["rel_ok"]) is not None
     with transaction() as conn:
         assert jobs.defer(conn, jid, "w", depends_on=dep) == "waiting"
         assert jobs.defer(conn, dep, "nobody", depends_on=jid) is None  # wrong owner
@@ -834,51 +772,6 @@ def test_enqueue_propagates_an_absolute_deadline():
     # deadline_s still works and a redelivery never extends deadline_at.
     worker.drain(kinds=["rel_ok"])
     assert _job(jid)["deadline_at"] == deadline
-
-
-def test_off_sweep_cancels_waiting_and_preserves_recovery_evidence():
-    """F5: OFF marks waiting FR jobs cancelled; recovery_required keeps evidence."""
-    pid = "prj_off"
-    parent = _enqueue("rel_ok", project=pid)  # non-FR prerequisite, not swept by OFF
-    child = _enqueue("live_defense_agent_step", project=pid, depends_on=parent)
-    assert _job(child)["status"] == "waiting"
-    unrecoverable = _enqueue("live_defense_agent_step", project=pid, priority=90)
-    stop = _enqueue("live_defense_emergency_stop", project=pid)
-    other = _enqueue("live_defense_agent_step", project="prj_other")
-
-    assert _claim("w", ["live_defense_agent_step"]) is not None
-    _expire(unrecoverable, effect_state="in_flight", effect_key="provider:x")
-    with transaction() as conn:
-        execution.reconcile(conn)
-    assert _job(unrecoverable)["status"] == "recovery_required"
-    with transaction() as conn:
-        n = modes.cancel_first_responder_jobs(conn, pid)
-    assert n == 2
-    # Waiting child cancelled with the flag; parent running with flag; recovery job
-    # keeps its status and effect evidence but can never be retried.
-    assert _job(child)["status"] == "cancelled" and _job(child)["cancel_requested"]
-    assert _job(unrecoverable)["status"] == "recovery_required"
-    assert _job(unrecoverable)["cancel_requested"] and _job(unrecoverable)["effect_state"]
-    # Independently authorized control jobs and other projects are untouched.
-    assert _job(stop)["status"] == "queued" and not _job(stop)["cancel_requested"]
-    assert _job(other)["status"] in ("queued", "running")
-    # Retry resolution after OFF cancellation is refused.
-    with transaction() as conn, pytest.raises(execution.RecoveryError):
-        execution.resolve_recovery(
-            conn, unrecoverable, resolution="retry", actor_id="u", note="after OFF"
-        )
-
-
-def test_off_then_dependency_completion_does_not_revive_cancelled_work():
-    """F5: a cancelled waiting job stays cancelled when its prerequisite settles."""
-    pid = "prj_off_dep"
-    parent = _enqueue("rel_ok", project=pid)
-    child = _enqueue("live_defense_agent_step", project=pid, depends_on=parent)
-    with transaction() as conn:
-        modes.cancel_first_responder_jobs(conn, pid)
-    worker.drain(kinds=["rel_ok"])
-    assert _job(parent)["status"] == "succeeded"
-    assert _job(child)["status"] == "cancelled"
 
 
 def test_deadline_compatibility_with_database_clock():

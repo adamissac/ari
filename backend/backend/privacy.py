@@ -58,8 +58,10 @@ from backend.db import (
     index_snapshots,
     ingest_tokens,
     jobs,
+    live_checks,
     live_controls,
     live_policy_decisions,
+    live_sites,
     monitoring_events,
     patch_candidates,
     projects,
@@ -68,6 +70,7 @@ from backend.db import (
     rl_evaluations,
     runtime_windows,
     snapshots,
+    supabase_watches,
     verification_results,
     webhook_deliveries,
 )
@@ -282,6 +285,9 @@ def purge_project(
             "idempotency_keys",
         )
 
+        delete(supabase_watches, supabase_watches.c.project_id == project_id, "supabase_watches")
+        delete(live_checks, live_checks.c.project_id == project_id, "live_checks")
+        delete(live_sites, live_sites.c.project_id == project_id, "live_sites")
         delete(repositories, repositories.c.project_id == project_id, "repositories")
         delete(projects, projects.c.id == project_id, "projects")
 

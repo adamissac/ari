@@ -1,7 +1,7 @@
 """Two-tenant adversarial isolation tests.
 
 Alice+Bob own tenant A (a project with a connected repo, an approved scope, an
-assessment, a finding, artifacts, jobs, ingest tokens, an incident and a ready
+assessment, a finding, artifacts, jobs and a ready
 snapshot). Eve owns a *different* org (tenant B) and knows every tenant-A ID.
 Every lookup, mutation, stream, storage accessor and forged claim must fail
 closed: 404 for non-members (no existence leak), never a 200, never data.
@@ -159,8 +159,6 @@ def test_outsider_cannot_read_any_project_surface(two_tenants) -> None:
         f"/api/v1/projects/{pid}/findings",
         f"/api/v1/projects/{pid}/approvals",
         f"/api/v1/projects/{pid}/reassessments",
-        f"/api/v1/projects/{pid}/ingest-tokens",
-        f"/api/v1/projects/{pid}/incidents",
         f"/api/v1/projects/{pid}/events",
         f"/api/v1/repositories/{rid}",
         f"/api/v1/repositories/{rid}/commits",
@@ -210,8 +208,6 @@ def test_outsider_cannot_mutate_any_project_surface(two_tenants) -> None:
     )
     assert eve.post(f"/api/v1/scopes/{sid}/approve").status_code == 404
     assert eve.post(f"/api/v1/scopes/{sid}/revoke").status_code == 404
-    assert eve.post(f"/api/v1/projects/{pid}/ingest-tokens").status_code == 404
-    assert eve.post(f"/api/v1/projects/{pid}/incidents", json={"title": "x"}).status_code == 404
 
 
 def test_outsider_gets_no_sse_stream(two_tenants) -> None:
@@ -305,19 +301,6 @@ def test_cannot_connect_repo_without_recorded_access(two_tenants) -> None:
     assert r.status_code == 403
 
 
-def test_ingest_token_is_bound_to_its_project(two_tenants) -> None:
-    """A bearer token minted for tenant B cannot write into tenant A's stream."""
-    eve = two_tenants["eve"]
-    eve_pid = eve.get("/api/v1/projects").json()["items"][0]["id"]
-    token = eve.post(f"/api/v1/projects/{eve_pid}/ingest-tokens").json()["token"]
-    r = eve.post(
-        f"/api/v1/ingest/runtime/{two_tenants['project']}",
-        content=b'{"route":"/","signals":[]}',
-        headers={"authorization": f"Bearer {token}", "content-type": "application/json"},
-    )
-    assert r.status_code in (401, 403, 404)
-
-
 def test_context_pack_requires_exact_matching_snapshot(two_tenants) -> None:
     """Forging project_id inside a SnapshotRef must not unlock the context pack."""
     eve = two_tenants["eve"]
@@ -358,7 +341,6 @@ def test_viewer_role_boundary(two_tenants, client_factory) -> None:
         == 403
     )
     assert carol.post(f"/api/v1/scopes/{sid}/revoke").status_code == 403
-    assert carol.post(f"/api/v1/projects/{pid}/ingest-tokens").status_code == 403
     assert carol.get("/api/v1/audit", params={"project_id": pid}).status_code == 403
 
 

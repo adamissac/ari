@@ -119,4 +119,28 @@ def test_a_js_repo_with_nothing_testable_is_unsupported(client_factory, github) 
     _connect(client_factory("alice"))
     worker.drain(kinds=["propose_build_recipe"])
     assert FakeApp.prs == []
-    assert "no Node app" in _audit("recipe.unsupported")[0]["reason"]
+    event = _audit("recipe.unsupported")[0]
+    assert "no Node app" in event["reason"]
+    assert event["code"] == "no_runnable_app"  # the console words this for the owner
+    assert event.get("stack") is None
+
+
+def test_a_vite_supabase_app_is_unsupported_with_a_stable_code(client_factory, github) -> None:  # noqa: F811
+    # The shape a Lovable or Bolt export usually has: a browser-only React app talking to
+    # Supabase. Ari cannot run it in the sandbox yet; the owner must be told so plainly.
+    github(
+        {
+            "package.json": json.dumps(
+                {"dependencies": {"@supabase/supabase-js": "^2", "react": "^18", "vite": "^5"}}
+            ),
+            "package-lock.json": "{}",
+            "src/main.tsx": "import { createClient } from '@supabase/supabase-js'\n",
+            "supabase/migrations/0001_init.sql": "create table notes (id uuid primary key);\n",
+        }
+    )
+    _connect(client_factory("alice"))
+    worker.drain(kinds=["propose_build_recipe"])
+    assert FakeApp.prs == []
+    event = _audit("recipe.unsupported")[0]
+    assert event["code"] == "no_runnable_app"
+    assert event["stack"] == "supabase"  # the console says the Supabase checks still run

@@ -114,7 +114,7 @@ never offering a rate-limit or isolate on an isolated node; `noop` always valid.
 
 ## Finding 8: cause, experiment, result
 
-Full report: [`rl-defense/results/reward-v1/REPORT.md`](../rl-defense/results/reward-v1/REPORT.md).
+Full report: `rl-defense/results/reward-v1/REPORT.md` (removed in the safety-net phase; see git history).
 
 - **Cause.** On the pinned protocol-v1 checkpoint, 95% of benign disruptions are on the two
   internet-exposed nodes and 84% are rate-limits of gateway or api, at a median target anomaly
@@ -142,7 +142,7 @@ Full report: [`rl-defense/results/reward-v1/REPORT.md`](../rl-defense/results/re
 
 ### Follow-up with the trade-off fixed (owner decision, c = 0.25)
 
-[`rl-defense/results/evidence-policy/REPORT.md`](../rl-defense/results/evidence-policy/REPORT.md).
+`rl-defense/results/evidence-policy/REPORT.md` (removed in the safety-net phase; see git history).
 A deterministic evidence-driven rule (`MonitorIsolatePolicy`: monitor exposed nodes, isolate
 only on an anomaly signal) and a DDQN whose early exploration follows that rule
 (`train(guide=...)`). Held-out, 5 seeds x 300k steps:
@@ -177,7 +177,7 @@ executes nothing; the deterministic rules are the authority. The separate "RL-ga
 gate was blocked because no owner had set thresholds. Alan (RL owner, with Adam) approved
 `configs/live/promotion.yaml` plus a 0.85 delegated-access floor, and the gate was run once
 on four new frozen scenarios, pre-registered in `b851b88d`:
-[`rl-defense/results/pilot-gate/REPORT.md`](../rl-defense/results/pilot-gate/REPORT.md).
+`rl-defense/results/pilot-gate/REPORT.md` (removed in the safety-net phase; see git history).
 
 **v6 failed: 8 of 9 checks pass, but it trails the rules on one scenario** (three attackers
 rotating tokens: -4.63 against -4.12). Pooled it halves the rules' compromise rate (0.090
@@ -192,7 +192,7 @@ episodes) was stopped at its first step because the teacher did not change. The 
 `pilot_gate_v2` scenarios are unexposed. On validation the fixed `always_block_principal_long`
 rule (-5.83) beats v6 (-7.35), the rules (-8.59) and v11 (-8.86), and on the first gate's
 saved episodes it meets all nine checks (post hoc, not a gate pass). Details:
-[`rl-defense/results/live-retrain-v11/REPORT.md`](../rl-defense/results/live-retrain-v11/REPORT.md).
+`rl-defense/results/live-retrain-v11/REPORT.md` (removed in the safety-net phase; see git history).
 
 **Gate v2, deterministic rule (owner decision).** `always_block_principal_long` was run
 once on the four `pilot_gate_v2` scenarios and **failed 5 of 9 checks** (availability 0.831,
@@ -200,7 +200,7 @@ delegated success 0.711, does not beat the re-tuned rules, -4.31 on one scenario
 on validation did not generalise. The deciding case is an insider who is also a legitimate
 delegate: a principal-wide block stops the attack and the authorized reads together. That is
 a limit of the available control; the next step is a grant-scoped control, not another
-candidate. [`rl-defense/results/pilot-gate-v2/REPORT.md`](../rl-defense/results/pilot-gate-v2/REPORT.md).
+candidate. `rl-defense/results/pilot-gate-v2/REPORT.md` (removed in the safety-net phase; see git history).
 Both gate scenario sets are now exposed.
 
 **Grant-scoped block.** `DefenseControls.block_scope="ungranted"` (off by default) refuses a
@@ -209,7 +209,7 @@ exposed gate sets (diagnostic, not a gate) every policy's availability and deleg
 become 1.000 with compromise unchanged, and the long-block rule is ahead of the rules on
 every scenario. Limits: the lab's grant table is perfect, and with a free block there is
 nothing left for a learned policy to decide.
-[`rl-defense/results/grant-scoped-block/REPORT.md`](../rl-defense/results/grant-scoped-block/REPORT.md).
+`rl-defense/results/grant-scoped-block/REPORT.md` (removed in the safety-net phase; see git history).
 
 **Gate v3, long-block rule under the grant-scoped block (owner decision).** Fresh scenarios,
 two of four with a grant missing from the operator's table; incumbent rules under the same
@@ -220,7 +220,7 @@ against the rules' 0.15 to 0.51. With a missing grant the delegate is flagged an
 delegated reads, and every policy that acts on the flag fails the same checks: the limit is
 the detector reading "no grant on file" as an attack. No pilot control is validated; RL
 readiness is unchanged.
-[`rl-defense/results/pilot-gate-v3/REPORT.md`](../rl-defense/results/pilot-gate-v3/REPORT.md).
+`rl-defense/results/pilot-gate-v3/REPORT.md` (removed in the safety-net phase; see git history).
 
 **Hold for owner confirmation.** `block_scope="confirm"` (off by default, lab only) refuses
 the same requests as the scoped block but asks the object's owner once per pair and lets a
@@ -229,7 +229,7 @@ long-block rule goes from delegated success 0.693 to 0.969 and attack-free block
 0.069 with compromise unchanged at 0.098, when every owner answers after 2 windows; at half
 of owners answering it is 0.862 and 0.304. The owner is simulated and never wrongly confirms
 an attacker, so the unchanged compromise rate is not evidence about that risk.
-[`rl-defense/results/confirm-hold/REPORT.md`](../rl-defense/results/confirm-hold/REPORT.md).
+`rl-defense/results/confirm-hold/REPORT.md` (removed in the safety-net phase; see git history).
 
 **Gate v4, long-block rule with the hold (owner decision).** Fresh scenarios, two of four
 with missing grants; simulated owners answer after 4 windows, 75% answer, 10% of answers
@@ -237,7 +237,7 @@ wrong (assumed values, fixed before the run); thresholds unchanged. **Failed 1 o
 checks**: delegated success 0.777 against 0.85. Wrong confirmations raised compromise from
 0.055 (principal-wide block) to 0.100. No pilot control is validated; the outcome depends on
 owner behaviour the lab can only assume. RL readiness is unchanged.
-[`rl-defense/results/pilot-gate-v4/REPORT.md`](../rl-defense/results/pilot-gate-v4/REPORT.md).
+`rl-defense/results/pilot-gate-v4/REPORT.md` (removed in the safety-net phase; see git history).
 
 ## Finding 7: analysis
 

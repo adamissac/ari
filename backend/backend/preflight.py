@@ -104,13 +104,6 @@ def validate_config(s: Settings, *, worker: bool = False) -> PreflightResult:
     if env == "staging":
         _staging_isolation(s, r)
 
-    if worker:
-        if not s.rl_checkpoint_path:
-            r.errors.append("RL_CHECKPOINT_PATH is required for workers outside dev/test")
-        if not _secret_value(s.rl_checkpoint_sha256):
-            r.errors.append("RL_CHECKPOINT_SHA256 is required for workers outside dev/test")
-        if not s.rl_topology_path:
-            r.errors.append("RL_TOPOLOGY_PATH is required for workers outside dev/test")
     return r
 
 

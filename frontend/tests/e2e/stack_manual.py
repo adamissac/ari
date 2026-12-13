@@ -122,8 +122,7 @@ def main(argv: list[str]) -> int:
     with admin.connect() as c:
         c.execute(sa.text(f'CREATE DATABASE "{name}"'))
     tmp = Path(tempfile.mkdtemp(prefix="hackatl-e2e-"))
-    server = thread = worker_thread = next_proc = helper = None
-    fixture_stop: list[Any] = []
+    server = thread = worker_thread = next_proc = None
     stop = threading.Event()
     try:
         repo, sha = _owned_repo(tmp)
@@ -225,7 +224,6 @@ def main(argv: list[str]) -> int:
         import httpx
 
         from backend.db import (
-            defense_recommendations,
             github_repo_access,
             memberships,
             repositories,
@@ -341,9 +339,7 @@ def main(argv: list[str]) -> int:
 
             # TEST-ONLY: lets GET /api/v1/github/commit answer 200 for the seeded
             # access rows instead of reaching a real GitHub App installation.
-            def commit(
-                self, installation_id: int, full_name: str, sha: str
-            ) -> dict[str, Any]:
+            def commit(self, installation_id: int, full_name: str, sha: str) -> dict[str, Any]:
                 return {
                     "sha": sha,
                     "html_url": f"https://github.com/{full_name}/commit/{sha}",
@@ -373,88 +369,6 @@ def main(argv: list[str]) -> int:
         checkouts.ensure_checkout = lambda *a, **k: None  # type: ignore[assignment]
         alice.close()
 
-        # Stored simulation-derived recommendation for Live Defense e2e (no live RL
-        # inference in this stack). Same persistence path the worker uses; labelled
-        # simulation_derived. Not mixed with layout-preview fixtures.
-        from shared import examples
-        from shared.ids import IdPrefix, new_id
-        from shared.rl import FeatureContribution, RLExplanation
-
-        rec0 = examples.build()["DefenseRecommendation"].model_dump(mode="json")
-        rec_id = new_id(IdPrefix.rec)
-        node_name = (
-            rec0.get("node")
-            if rec0.get("node") in ("gateway", "api", "auth", "payments", "db")
-            else None
-        )
-        explanation = RLExplanation(
-            recommendation_id=rec_id,
-            action=str(rec0["action"]),
-            runner_up="noop",
-            margin=float(rec0["q_margin"]),
-            method="occlusion",
-            top_contributions=[
-                FeatureContribution(
-                    node=node_name,
-                    feature="auth_failures",
-                    value=0.81,
-                    delta_margin=0.31,
-                    kind="signal",
-                )
-            ],
-            caveat="Occlusion of simulation-trained features; not real-world causality.",
-        ).model_dump(mode="json")
-        with transaction() as conn:
-            conn.execute(
-                sa.insert(defense_recommendations).values(
-                    id=rec_id,
-                    project_id=pid,
-                    doc={**rec0, "id": rec_id, "project_id": pid},
-                    explanation=explanation,
-                )
-            )
-
-        owned_test_port = _port()
-        helper_port = _port()
-
-        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-        class OwnedTestHelper(BaseHTTPRequestHandler):
-            def do_POST(self) -> None:  # noqa: N802
-                if self.path != "/start":
-                    self.send_response(404)
-                    self.end_headers()
-                    return
-                length = int(self.headers.get("Content-Length", "0"))
-                body = json.loads(self.rfile.read(length) or b"{}")
-                secret = str(body.get("secret") or "")
-                if not secret.startswith("hkt_ctl_"):
-                    self.send_response(400)
-                    self.end_headers()
-                    return
-                from backend.live_defense.owned_test_app import create_app, serve_in_thread
-
-                while fixture_stop:
-                    fixture_stop.pop()()
-                _app = create_app(secret)
-                bound, stop = serve_in_thread(_app, port=owned_test_port)
-                fixture_stop.append(stop)
-                payload = json.dumps(
-                    {"port": bound, "environment": "OWNED TEST ENVIRONMENT"}
-                ).encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
-
-            def log_message(self, format: str, *args: Any) -> None:  # noqa: A003
-                return
-
-        helper = ThreadingHTTPServer(("127.0.0.1", helper_port), OwnedTestHelper)
-        helper_thread = threading.Thread(target=helper.serve_forever, daemon=True)
-        helper_thread.start()
-
         web_port = _port()
         os.environ.setdefault(
             "DEMO_ACCESS_CODE", "e2e-demo-access-code"
@@ -483,7 +397,6 @@ def main(argv: list[str]) -> int:
             f"[manual stack] project: {workspace_pid} repo: {workspace_rid} ({workspace_name})",
             flush=True,
         )
-        print(f"[manual stack] rec_id:  {rec_id}", flush=True)
         print("[manual stack] dev login: e2e-alice (or e2e-bob)", flush=True)
         try:
             while True:
@@ -493,10 +406,6 @@ def main(argv: list[str]) -> int:
         return 0
     finally:
         stop.set()
-        if helper is not None:
-            helper.shutdown()
-        while fixture_stop:
-            fixture_stop.pop()()
         if next_proc:
             next_proc.terminate()
             try:

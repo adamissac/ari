@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from helpers import setup_project
 
 from backend import audit
-from backend.db import defense_recommendations, monitoring_events, transaction
+from backend.db import monitoring_events, transaction
 from shared import examples
 from shared.audit import ActorType
 
@@ -28,13 +28,12 @@ def _walk(client, url, params, cursor_key="cursor"):
         assert pages < 50
 
 
-def test_monitoring_feed_and_recommendations_page_through_everything(client_factory) -> None:
+def test_monitoring_feed_pages_through_everything(client_factory) -> None:
     alice, bob = client_factory("alice"), client_factory("bob")
     ids = setup_project(alice, bob)
     pid = ids["project"]
     ex = examples.build()
     ev0 = ex["MonitoringEvent"].model_dump(mode="json")
-    rec0 = ex["DefenseRecommendation"].model_dump(mode="json")
     with transaction() as conn:  # one transaction: identical created_at, id breaks the tie
         for i in range(7):
             eid = f"evt_cursor{i:04d}"
@@ -48,17 +47,9 @@ def test_monitoring_feed_and_recommendations_page_through_everything(client_fact
                     doc={**ev0, "id": eid, "project_id": pid, "repo_id": ids["repo"]},
                 )
             )
-            rid = f"rec_cursor{i:04d}"
-            conn.execute(
-                sa.insert(defense_recommendations).values(
-                    id=rid, project_id=pid, doc={**rec0, "id": rid, "project_id": pid}
-                )
-            )
     events, pages = _walk(alice, f"/api/v1/projects/{pid}/events", {"limit": 3})
     assert sorted(events) == [f"evt_cursor{i:04d}" for i in range(7)] and len(set(events)) == 7
     assert pages == 3
-    recs, _ = _walk(alice, f"/api/v1/projects/{pid}/defense-recommendations", {"limit": 3})
-    assert sorted(recs) == [f"rec_cursor{i:04d}" for i in range(7)] and len(set(recs)) == 7
     for bad in ("nonsense", "2026-10-17T00:00:00", "|rec_x"):
         r = alice.get(f"/api/v1/projects/{pid}/events", params={"cursor": bad})
         assert r.status_code == 422, (bad, r.text)
