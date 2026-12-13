@@ -188,13 +188,15 @@ def _observe(cur: Any, table: str, owner: str, alice: str, bob: str) -> dict[str
     out["anon_reads"] = cur.fetchone()[0]
     cur.execute(f"update public.{table} set {owner} = {owner}")
     out["anon_updates"] = cur.rowcount
-    as_role("authenticated", alice)
-    cur.execute(f"select {owner}::text from public.{table}")
-    out["alice_reads_owners"] = sorted("alice" if r[0] == alice else "bob" for r in cur.fetchall())
-    cur.execute(f"update public.{table} set {owner} = {owner} where {owner} = %s", (bob,))
-    out["alice_updates_bobs_rows"] = cur.rowcount
-    cur.execute(f"update public.{table} set {owner} = {owner} where {owner} = %s", (alice,))
-    out["alice_updates_own_rows"] = cur.rowcount
+    labels = {alice: "alice", bob: "bob"}
+    for user, other in ((alice, bob), (bob, alice)):
+        name = labels[user]
+        as_role("authenticated", user)
+        cur.execute(f"select {owner}::text from public.{table}")
+        out[f"{name}_reads_owners"] = sorted(labels.get(row[0], "other") for row in cur.fetchall())
+        for target, label in ((other, labels[other] + "s"), (user, "own")):
+            cur.execute(f"update public.{table} set {owner} = {owner} where {owner} = %s", (target,))
+            out[f"{name}_updates_{label}_rows"] = cur.rowcount
     cur.execute("reset role")
     return out
 
@@ -275,12 +277,18 @@ def prove_rls_fix(dsn: str, root: Path, fix: RlsFix) -> RlsProof:
         proof.problems.append("after the fix anon can still read rows")
     if proof.after.get("alice_reads_owners") != ["alice"]:
         proof.problems.append("after the fix a user does not see exactly their own rows")
+    if proof.after.get("bob_reads_owners") != ["bob"]:
+        proof.problems.append("after the fix the second user does not see exactly their own rows")
     _check_writes(proof)
     proof.proven = not proof.problems
     return proof
 
 
 def _check_writes(proof: RlsProof) -> None:
+    if proof.after.get("bob_updates_alices_rows") != 0:
+        proof.problems.append("the second user can change another user's rows")
+    if proof.after.get("bob_updates_own_rows") != 1:
+        proof.problems.append("the second user cannot update their own row")
     if proof.after.get("alice_updates_bobs_rows") != 0:
         proof.problems.append("after the fix a user can change another user's rows")
     if proof.after.get("anon_updates") != 0:
@@ -384,6 +392,9 @@ def prove_policy_fix(dsn: str, root: Path, fix: PolicyFix) -> RlsProof:
         proof.problems.append(
             "before the fix nobody could change another user's row: the exposure did not reproduce"
         )
+    for key in ("anon_reads", "alice_reads_owners", "bob_reads_owners"):
+        if proof.before[key] != proof.after[key]:
+            proof.problems.append(f"the write-only fix changed read access ({key})")
     _check_writes(proof)
     proof.proven = not proof.problems
     return proof
