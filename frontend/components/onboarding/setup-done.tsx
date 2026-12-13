@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { LiveSiteOnboarding } from '@/components/live-check';
 import { Button } from '@/components/ui';
 
 const WORKSPACE_LINKS = [
@@ -37,6 +38,7 @@ export function SetupDone({ projectId, repoId, onBack, firstCheck = null, firstC
           <Link className="font-semibold text-brand" href={`${base}/commits?${repoQuery}#start-assessment`}>Commits</Link>.
         </p>
       )}
+      <LiveSiteOnboarding projectId={projectId} />
       <div className="mt-5 divide-y divide-line border-y border-line">
         {WORKSPACE_LINKS.map(([label, route, description]) => (
           <div key={label} className="py-3">

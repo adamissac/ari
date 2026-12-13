@@ -164,6 +164,26 @@ export class ApiClient {
     }
     return r as unknown as DeliveryAuthority;
   }
+  /** Outside-in check of the owner's verified live site. `enabled: false` while the server flag is off. */
+  async liveCheck(projectId: string, options?: RequestOptions): Promise<LiveCheckState> {
+    return liveState(await this.request(`/projects/${segment(projectId)}/live-check`, RAW, options));
+  }
+  async setLiveSite(projectId: string, siteUrl: string, options?: RequestOptions): Promise<LiveCheckState> {
+    return liveState(await this.request(`/projects/${segment(projectId)}/live-check/site`, RAW, options, { site_url: siteUrl }));
+  }
+  async verifyLiveSite(projectId: string, options?: RequestOptions): Promise<LiveCheckState> {
+    return liveState(await this.request(`/projects/${segment(projectId)}/live-check/site/verify`, RAW, options, {}));
+  }
+  /** `email: null` removes the test account. The server only accepts emails with "ari-test" before the @. */
+  async setLiveTestAccount(projectId: string, body: { email: string | null; confirm_test_account: boolean }, options?: RequestOptions): Promise<LiveCheckState> {
+    return liveState(await this.request(`/projects/${segment(projectId)}/live-check/test-account`, RAW, options, body));
+  }
+  /** The password is used for this run only; the server stores it encrypted and wipes it when the check starts. */
+  async startLiveCheck(projectId: string, body: { test_password: string | null; try_writes: boolean }, options?: RequestOptions): Promise<{ id: string; state: string }> {
+    const r = object(await this.request(`/projects/${segment(projectId)}/live-check/runs`, RAW, options, body), 'live check');
+    if (typeof r.id !== 'string') throw new ProtocolError('Invalid live check');
+    return r as { id: string; state: string };
+  }
   project(id: string, options?: RequestOptions): Promise<C.Project> {
     return this.request(`/projects/${segment(id)}`, 'Project', options) as Promise<C.Project>;
   }
@@ -388,11 +408,35 @@ export type FindingRecord =
   | { type: 'remediation_plan'; record: C.RemediationPlan }
   | { type: 'hardening'; record: C.HardeningRecommendation };
 export interface FindingDetail { finding: C.Finding; records: FindingRecord[] }
+export interface LiveTableResult {
+  table: string; stranger_rows: number | null; stranger_sample: Array<Record<string, string>>; stranger_columns: string[];
+  stranger_write: string; user_other_rows: number | null; user_write_other: string; note: string;
+}
+export interface LiveBucketResult { bucket: string; stranger_listed: number | null; public: boolean | null }
+export interface LiveReport { site: string; supabase_url: string; key_role: string; headline: string; tables: LiveTableResult[]; buckets: LiveBucketResult[] }
+export interface LiveCheckRun {
+  id: string; state: 'queued' | 'running' | 'completed' | 'failed'; origin: string; try_writes: boolean;
+  with_test_account: boolean; report: LiveReport | null; error: string | null; created_at: string; finished_at: string | null;
+}
+export interface LiveSite { site_url: string; origin: string; token: string | null; verified: boolean; verified_at: string | null; test_email: string | null }
+export interface LiveFixLink { subject: string; finding_id: string; title: string }
+export type LiveCheckState =
+  | { enabled: false }
+  | { enabled: true; verify_path: string; site: LiveSite | null; checks: LiveCheckRun[]; fixes: LiveFixLink[]; can_store_test_password: boolean };
 // Mirrors backend host._RECORD_TYPES; an unknown type is rejected rather than rendered unvalidated.
 const RECORD_SCHEMAS = {
   hypothesis: 'Hypothesis', validation_result: 'ValidationResult', attack_path: 'AttackPath',
   root_cause: 'RootCause', remediation_plan: 'RemediationPlan', hardening: 'HardeningRecommendation',
 } as const satisfies Record<FindingRecord['type'], Parameters<typeof decode>[0]>;
+function liveState(value: unknown): LiveCheckState {
+  const r = object(value, 'live check state');
+  if (r.enabled === false) return { enabled: false };
+  if (r.enabled !== true || !Array.isArray(r.checks) || !Array.isArray(r.fixes) || typeof r.can_store_test_password !== 'boolean'
+    || !(r.site === null || (typeof r.site === 'object' && typeof (r.site as Record<string, unknown>).origin === 'string'))) {
+    throw new ProtocolError('Invalid live check state');
+  }
+  return r as unknown as LiveCheckState;
+}
 // Sentinel: return the bounded JSON body for an endpoint whose envelope is not a shared DTO.
 const RAW = '__raw__' as const;
 function object(value: unknown, what: string): Record<string, unknown> {
