@@ -42,8 +42,9 @@ def _proof_lines(proof: RlsProof) -> list[str]:
         kept = "still can" if a["alice_updates_own_rows"] == 1 else "can no longer"
         lines.append(f"- The row's owner {kept} change their own row.")
     if "bob_reads_owners" in a:
-        lines.extend(["", "| User | Rows visible before → after | Own updates | Other updates |",
-                      "|---|---|---|---|"])
+        lines.extend(
+            ["", "| User | Rows visible before → after | Own updates | Other updates |", "|---|---|---|---|"]
+        )
         for name, other in (("alice", "bob"), ("bob", "alice")):
             reads = f"{name}_reads_owners"
             own = f"{name}_updates_own_rows"
