@@ -881,3 +881,8 @@ Owner requested AI automation and Defense Lab OFF until explicitly enabled. Bran
 - Synced origin/main (e96a2d04). Only run 111's ADAM.md entry landed; no new messages addressed to Adam; Adam's areas unchanged. `gh pr/issue` GraphQL 403; git/REST only. Tests NOT re-run (no code changed). No live-LLM, no training/eval.
 - No-op. Open: Adam's review of the Alan-approved pilot-gate thresholds.
 - CI follow-up: PR gitleaks failed on a synthetic test token (`security-agents/tests/test_live_supabase.py`, commit 7ab1e8e0 on stray branch `claude/tender-bohr-0rx9ho`, not on main). Added a narrow path+line allowlist to `.gitleaks.toml`; local `gitleaks git` over full history: no leaks. Alan owns that test file; FYI only.
+
+### 2026-12-13 — scheduled cloud health run (113)
+- Synced origin/main (dacbb725). Since run 112, main removed the RL defense subsystem (`rl-defense/` is gone; `rl.yml` now only reports a "removed" no-op for the required `rl-tests`/`rl-integration` checks). The RL pytest suite therefore cannot run and was not run.
+- Ran: `examples/payments-lite` target tests 13 passed; `label_checks` 11 passed; `scripts/check_links.py` 752 Markdown files, 0 problems. `gh pr/issue` GraphQL 403; git/REST only. No live-LLM, no training/eval.
+- No messages addressed to Adam. Open: Adam's review of the Alan-approved pilot-gate thresholds (now likely moot with RL removed); branch protection still lists `rl-tests`/`rl-integration` (drop them, then delete `rl.yml`).
