@@ -16,7 +16,12 @@ Boundaries, enforced here and not left to a prompt:
 * **HTTPS only**, except loopback when ``allow_loopback`` is set (tests and the local demo).
 * **Bounded:** at most ``MAX_TABLES`` tables and ``SAMPLE_ROWS`` sample rows per question; row
   counts come from ``Content-Range`` with ``Prefer: count=exact``.
-* **Writes are no-ops on one row.** A write is tried only on a row the same caller could already
+* **Egress is fenced in code:** :class:`GuardedTransport` sends only to the verified site's host
+  and the one Supabase host found in its JavaScript, only to public addresses, with a request
+  cap and a response-size cap. Use :func:`guarded_client`.
+* **Test accounts only.** Signing in requires an email whose local part contains ``ari-test``
+  (:func:`is_test_account`), and the project must sign us in as exactly that account.
+* **Writes are no-ops on one row, and optional** (``try_writes``). A write is tried only on a row the same caller could already
   read, by setting one column to the value it already has, filtered to that row's key. If no row
   is visible, the write is reported as not tried. A trigger such as ``updated_at`` may still
   fire; that is the only change a probe can make.
@@ -25,8 +30,10 @@ Boundaries, enforced here and not left to a prompt:
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import re
+import socket
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
@@ -46,10 +53,103 @@ _PUBLISHABLE = re.compile(r"sb_publishable_[A-Za-z0-9_-]{10,}")
 _FROM = re.compile(r"""\.from\(\s*["']([A-Za-z_][A-Za-z0-9_]{0,62})["']\s*\)""")
 _STORAGE_FROM = re.compile(r"""\.storage\s*\.from\(\s*["']([A-Za-z0-9_.-]{1,63})["']\s*\)""")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+TEST_ACCOUNT_MARK = "ari-test"  # a test account's email must carry this in its local part
+MAX_REQUESTS = 200
+MAX_RESPONSE_BYTES = 2_000_000
+
+
+def is_test_account(email: str) -> bool:
+    """Only accounts named for Ari are ever signed in to, e.g. ``you+ari-test@yourapp.com``."""
+    local, at, domain = email.strip().partition("@")
+    return bool(at and domain and TEST_ACCOUNT_MARK in local.lower() and _EMAIL.match(email.strip()))
 
 
 class NotVerified(Exception):
     """The site did not prove the owner connected it to Ari; nothing is probed."""
+
+
+class EgressDenied(Exception):
+    """A request the live check is not allowed to make; it was never sent."""
+
+
+def _addresses(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise EgressDenied(f"{host} does not resolve") from exc
+    return [ipaddress.ip_address(str(info[4][0]).split("%", 1)[0]) for info in infos]
+
+
+class GuardedTransport(httpx.BaseTransport):
+    """The only way out for a live check, enforced per request:
+
+    * only hosts on the allowlist (the verified site, then its Supabase project once found);
+    * https only; plain http only to loopback when ``allow_loopback`` (tests, local demo);
+    * every address the host resolves to must be public, so a DNS name cannot point the check
+      at an internal service (loopback again only with ``allow_loopback``);
+    * at most ``max_requests`` requests and ``max_bytes`` per response; redirects are never
+      followed because every call here passes ``follow_redirects=False``.
+    """
+
+    def __init__(
+        self,
+        hosts: Iterable[str],
+        *,
+        allow_loopback: bool = False,
+        max_requests: int = MAX_REQUESTS,
+        max_bytes: int = MAX_RESPONSE_BYTES,
+        inner: httpx.BaseTransport | None = None,
+    ) -> None:
+        self.hosts = {h.lower() for h in hosts}
+        self.allow_loopback = allow_loopback
+        self.max_requests, self.max_bytes = max_requests, max_bytes
+        self.sent = 0
+        self.inner = inner or httpx.HTTPTransport(retries=0)
+
+    def allow(self, url: str) -> None:
+        host = urlparse(url).hostname
+        if host:
+            self.hosts.add(host.lower())
+
+    def _check(self, request: httpx.Request) -> None:
+        host = (request.url.host or "").lower()
+        if host not in self.hosts:
+            raise EgressDenied(f"{host or 'no host'} is not the verified site or its project")
+        addrs = _addresses(host)
+        loopback = bool(addrs) and all(a.is_loopback for a in addrs)
+        if loopback and self.allow_loopback:
+            if request.url.scheme not in ("http", "https"):
+                raise EgressDenied(f"{request.url.scheme} is not allowed")
+            return
+        if request.url.scheme != "https":
+            raise EgressDenied(f"{request.url} is not https")
+        if not addrs or not all(a.is_global for a in addrs):
+            raise EgressDenied(f"{host} resolves to a private or reserved address")
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        if self.sent >= self.max_requests:
+            raise EgressDenied(f"request cap of {self.max_requests} reached")
+        self._check(request)
+        self.sent += 1
+        response = self.inner.handle_request(request)
+        body = bytearray()
+        try:
+            for chunk in response.stream:  # type: ignore[union-attr]
+                body += chunk
+                if len(body) > self.max_bytes:
+                    raise EgressDenied(f"response from {request.url.host} is over {self.max_bytes} bytes")
+        finally:
+            response.close()
+        return httpx.Response(
+            response.status_code, headers=response.headers, content=bytes(body), request=request
+        )
+
+
+def guarded_client(site_origin: str, *, allow_loopback: bool = False, timeout: float = 10.0) -> httpx.Client:
+    """An httpx client whose transport only reaches ``site_origin`` (and, later, its project)."""
+    host = urlparse(site_origin).hostname or ""
+    transport = GuardedTransport([host], allow_loopback=allow_loopback)
+    return httpx.Client(transport=transport, timeout=timeout, follow_redirects=False)
 
 
 @dataclass(frozen=True)
@@ -130,6 +230,9 @@ def discover(client: httpx.Client, site: VerifiedSite, *, allow_loopback: bool =
     if key is None or url is None:
         raise LookupError("no Supabase URL and public key found in the site's JavaScript")
     _check_origin(url, allow_loopback)
+    transport = getattr(client, "_transport", None)
+    if isinstance(transport, GuardedTransport):
+        transport.allow(url)  # the one extra host a live check may reach
     tables = tuple(dict.fromkeys(_FROM.findall(text)))
     buckets = tuple(dict.fromkeys(_STORAGE_FROM.findall(text)))
     tables = tuple(t for t in tables if t not in buckets)
@@ -182,6 +285,12 @@ class LiveReport:
     key_role: str
     tables: list[TableResult] = field(default_factory=list)
     buckets: list[BucketResult] = field(default_factory=list)
+
+    def to_json(self) -> dict[str, Any]:
+        """Plain data for storage and the API; samples are already redacted."""
+        from dataclasses import asdict
+
+        return {**asdict(self), "headline": self.headline()}
 
     def headline(self) -> str:
         """One sentence for the top of the report; personal data outranks row count."""
@@ -265,7 +374,9 @@ class _Caller:
 
 
 def sign_in(client: httpx.Client, cfg: SupabaseConfig, email: str, password: str) -> tuple[str, str]:
-    """(access token, user id) for an owner-provided test account."""
+    """(access token, user id) for an owner-provided test account, and only a test account."""
+    if not is_test_account(email):
+        raise NotVerified(f"test accounts must have '{TEST_ACCOUNT_MARK}' in the email's local part")
     r = client.post(
         f"{cfg.url}/auth/v1/token",
         params={"grant_type": "password"},
@@ -274,6 +385,9 @@ def sign_in(client: httpx.Client, cfg: SupabaseConfig, email: str, password: str
     )
     r.raise_for_status()
     body = r.json()
+    signed_in_as = str(body.get("user", {}).get("email") or email)
+    if signed_in_as.lower() != email.strip().lower():
+        raise NotVerified("the project signed us in as a different account than the test account")
     return body["access_token"], body["user"]["id"]
 
 
@@ -290,6 +404,7 @@ def probe(
     cfg: SupabaseConfig,
     *,
     test_user: tuple[str, str] | None = None,
+    try_writes: bool = True,
     extra_tables: Iterable[str] = (),
     progress: Callable[[str], None] = lambda _: None,
 ) -> LiveReport:
@@ -313,10 +428,11 @@ def probe(
         if rows:
             t.stranger_columns = sorted(rows[0])
             t.stranger_sample = [{k: redact(v) for k, v in r.items()} for r in rows]
-            t.stranger_write = stranger.noop_write(table, rows[0])
+            if try_writes:
+                t.stranger_write = stranger.noop_write(table, rows[0])
         if user is not None:
             t.user_other_rows, others = user.read_others(table, user_id)
-            if others:
+            if others and try_writes:
                 t.user_write_other = user.noop_write(table, others[0])
         report.tables.append(t)
     for bucket in cfg.buckets:

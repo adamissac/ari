@@ -149,6 +149,18 @@ def test_a_lovable_style_app_from_connect_to_proven_fix_pr(
     ], titles
     assert all(f["status"] == "hypothesis" for f in findings)  # flagged, never "confirmed"
 
+    # The live result links each exposed table or bucket to the finding with Ari's drafted fix.
+    from backend import live_check
+    from backend.db import transaction
+
+    with transaction() as conn:
+        links = live_check.fix_links(conn, pid, live_before.to_json())
+    assert {link["subject"]: link["title"] for link in links} == {
+        "public.notes": "Row-level security is off for public.notes",
+        "public.profiles": "A policy lets any user change rows in public.profiles",
+        "invoices": "Storage bucket 'invoices' looks public",
+    }
+
     # 3. Draft and prove each database fix on a throwaway copy.
     fixes = []
     for kind, table, draft, prove in (

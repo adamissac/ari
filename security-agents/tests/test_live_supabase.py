@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
+
 from security_agents.checks.live_supabase import (
     NotVerified,
     VerifiedSite,
@@ -152,7 +153,7 @@ def test_stranger_reads_are_counted_and_redacted() -> None:
     fake = FakeProject()
     with _client(fake) as c:
         site = verify_ownership(c, SITE, TOKEN)
-        rep = probe(c, site, discover(c, site), test_user=("alice@example.com", "pw"))
+        rep = probe(c, site, discover(c, site), test_user=("alice+ari-test@example.com", "pw"))
     by = {t.table: t for t in rep.tables}
     assert by["notes"].stranger_rows == 4 and by["profiles"].stranger_rows == 2
     assert by["notes"].stranger_write == "changed"
@@ -180,7 +181,7 @@ def test_locked_down_project_reports_nothing_exposed() -> None:
     fake = FakeProject(rls=True, bucket_public=False)
     with _client(fake) as c:
         site = verify_ownership(c, SITE, TOKEN)
-        rep = probe(c, site, discover(c, site), test_user=("alice@example.com", "pw"))
+        rep = probe(c, site, discover(c, site), test_user=("alice+ari-test@example.com", "pw"))
     for t in rep.tables:
         assert t.stranger_rows == 0 and t.stranger_write == "not tried"
         assert t.user_other_rows == 0
@@ -200,3 +201,115 @@ def test_redact() -> None:
     assert redact("maya@example.com") == "m•••@e•••"
     assert redact(ALICE) == "11111111-…"
     assert redact("hello") == "he…" and redact(42) == "•" and redact(None) == "null"
+
+
+# --------------------------------------------------------------------------- egress guard
+import ipaddress  # noqa: E402
+
+from security_agents.checks import live_supabase as ls  # noqa: E402
+
+
+def _guarded(monkeypatch, resolve: dict[str, str], **kw) -> tuple[httpx.Client, list[str]]:
+    seen: list[str] = []
+
+    def inner(req: httpx.Request) -> httpx.Response:
+        seen.append(str(req.url))
+        return httpx.Response(200, content=b"ok")
+
+    monkeypatch.setattr(
+        ls, "_addresses", lambda host: [ipaddress.ip_address(resolve[host])] if host in resolve else []
+    )
+    transport = ls.GuardedTransport(["notes.example.com"], inner=httpx.MockTransport(inner), **kw)
+    return httpx.Client(transport=transport), seen
+
+
+def test_guard_only_reaches_the_allowed_hosts(monkeypatch) -> None:
+    c, seen = _guarded(monkeypatch, {"notes.example.com": "93.184.216.34", "evil.example": "93.184.216.35"})
+    assert c.get("https://notes.example.com/").status_code == 200
+    with pytest.raises(ls.EgressDenied):
+        c.get("https://evil.example/")
+    with pytest.raises(ls.EgressDenied):
+        c.get("http://notes.example.com/")  # not https
+    c._transport.allow("https://abcd1234.supabase.co")  # type: ignore[attr-defined]
+    monkeypatch.setattr(ls, "_addresses", lambda host: [ipaddress.ip_address("93.184.216.36")])
+    assert c.get("https://abcd1234.supabase.co/rest/v1/x").status_code == 200
+    assert seen == ["https://notes.example.com/", "https://abcd1234.supabase.co/rest/v1/x"]
+
+
+@pytest.mark.parametrize("address", ["10.0.0.5", "169.254.169.254", "127.0.0.1", "::1", "192.168.1.1"])
+def test_guard_refuses_internal_addresses(monkeypatch, address: str) -> None:
+    c, seen = _guarded(monkeypatch, {"notes.example.com": address})
+    with pytest.raises(ls.EgressDenied):
+        c.get("https://notes.example.com/")
+    assert seen == []
+
+
+def test_guard_allows_loopback_only_with_the_flag(monkeypatch) -> None:
+    c, seen = _guarded(monkeypatch, {"notes.example.com": "127.0.0.1"}, allow_loopback=True)
+    assert c.get("http://notes.example.com/").status_code == 200 and len(seen) == 1
+
+
+def test_guard_caps_requests_and_response_size(monkeypatch) -> None:
+    c, _ = _guarded(monkeypatch, {"notes.example.com": "93.184.216.34"}, max_requests=2)
+    c.get("https://notes.example.com/a")
+    c.get("https://notes.example.com/b")
+    with pytest.raises(ls.EgressDenied, match="cap"):
+        c.get("https://notes.example.com/c")
+    monkeypatch.setattr(ls, "_addresses", lambda host: [ipaddress.ip_address("93.184.216.34")])
+    big = ls.GuardedTransport(
+        ["notes.example.com"],
+        max_bytes=100,
+        inner=httpx.MockTransport(lambda req: httpx.Response(200, content=b"x" * 500)),
+    )
+    with httpx.Client(transport=big) as c2, pytest.raises(ls.EgressDenied, match="bytes"):
+        c2.get("https://notes.example.com/")
+
+
+def test_discovery_opens_the_guard_to_the_project_host_only(monkeypatch) -> None:
+    monkeypatch.setattr(ls, "_addresses", lambda host: [ipaddress.ip_address("93.184.216.34")])
+    fake = FakeProject()
+    transport = ls.GuardedTransport(["notes.example.com"], inner=httpx.MockTransport(fake))
+    with httpx.Client(transport=transport) as c:
+        site = verify_ownership(c, SITE, TOKEN)
+        cfg = discover(c, site)
+        assert transport.hosts == {"notes.example.com", "abcd1234.supabase.co"}
+        probe(c, site, cfg)  # every call stays inside the two hosts
+
+
+# --------------------------------------------------------------------------- test accounts, writes
+
+
+@pytest.mark.parametrize(
+    ("email", "ok"),
+    [
+        ("alice+ari-test@example.com", True),
+        ("ari-test-1@myapp.io", True),
+        ("alice@example.com", False),
+        ("alice@ari-test.com", False),  # the mark must be in the local part
+        ("ari-test", False),
+    ],
+)
+def test_only_ari_test_accounts(email: str, ok: bool) -> None:
+    assert ls.is_test_account(email) is ok
+
+
+def test_a_real_user_account_is_never_signed_in_to() -> None:
+    fake = FakeProject()
+    with _client(fake) as c:
+        site = verify_ownership(c, SITE, TOKEN)
+        cfg = discover(c, site)
+        with pytest.raises(NotVerified):
+            probe(c, site, cfg, test_user=("alice@example.com", "pw"))
+    assert not any(r.url.path == "/auth/v1/token" for r in fake.calls)
+
+
+def test_writes_can_be_switched_off() -> None:
+    fake = FakeProject()
+    with _client(fake) as c:
+        site = verify_ownership(c, SITE, TOKEN)
+        rep = probe(
+            c, site, discover(c, site), test_user=("alice+ari-test@example.com", "pw"), try_writes=False
+        )
+    assert not [r for r in fake.calls if r.method != "GET" and r.url.path.startswith("/rest/")]
+    assert all(t.stranger_write == "not tried" and t.user_write_other == "not tried" for t in rep.tables)
+    assert rep.to_json()["headline"] == rep.headline()

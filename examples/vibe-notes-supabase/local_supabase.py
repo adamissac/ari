@@ -63,7 +63,8 @@ class Person:
 
 
 PEOPLE = [
-    Person("maya.chen@example.com", "demo-pass-1"),
+    # The owner's own test account: the live check only ever signs in to an "ari-test" account.
+    Person("maya.chen+ari-test@example.com", "demo-pass-1"),
     Person("omar.haddad@example.com", "demo-pass-2"),
     Person("lena.fischer@example.com", "demo-pass-3"),
 ]
@@ -137,7 +138,7 @@ def _where(params: dict[str, list[str]]) -> tuple[str, list[str]]:
     return (" where " + " and ".join(clauses)) if clauses else "", values
 
 
-def make_handler(project: Project, site_html: str, bundle: str, token: str):
+def make_handler(project: Project, site_html: str, bundle: str, token: dict[str, str | None]):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args: Any) -> None:  # quiet
             pass
@@ -165,8 +166,8 @@ def make_handler(project: Project, site_html: str, bundle: str, token: str):
                 self._send(200, site_html, {"Content-Type": "text/html"})
             elif path == "/assets/index-3f9a1c.js":
                 self._send(200, bundle, {"Content-Type": "application/javascript"})
-            elif path == "/.well-known/ari-verification.txt":
-                self._send(200, token, {"Content-Type": "text/plain"})
+            elif path == "/.well-known/ari-verification.txt" and token["value"]:
+                self._send(200, token["value"], {"Content-Type": "text/plain"})
             else:
                 return False
             return True
@@ -241,7 +242,7 @@ def make_handler(project: Project, site_html: str, bundle: str, token: str):
                 if person is None:
                     return self._send(400, {"error": "invalid_grant"})
                 jwt = sign({"role": "authenticated", "sub": person.id}, project.secret)
-                return self._send(200, {"access_token": jwt, "user": {"id": person.id}})
+                return self._send(200, {"access_token": jwt, "user": {"id": person.id, "email": person.email}})
             m = re.match(r"^/storage/v1/object/list/([^/]+)$", url.path)
             if m:
                 with project.as_caller(self._hdrs()) as cur:
@@ -264,6 +265,11 @@ class Running:
     token: str
     anon_key: str
     servers: list[ThreadingHTTPServer]
+    served: dict[str, str | None]
+
+    def serve_token(self, token: str | None) -> None:
+        """What the site serves at /.well-known/ari-verification.txt (None: nothing, a 404)."""
+        self.served["value"] = token
 
     def stop(self) -> None:
         for s in self.servers:
@@ -277,7 +283,8 @@ def start(dsn: str, app: Path) -> Running:
     secret = secrets.token_bytes(32)
     project = Project(dsn, secret)
     token = "ari-verify-" + secrets.token_hex(16)
-    api = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(project, "", "", token))
+    served: dict[str, str | None] = {"value": token}
+    api = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(project, "", "", served))
     supabase_url = f"http://127.0.0.1:{api.server_address[1]}"
     # What `vite build` leaves in the bundle: env values inlined as string literals.
     bundle = (
@@ -287,7 +294,7 @@ def start(dsn: str, app: Path) -> Running:
         'sb.storage.from("invoices").upload(p,f);'
     )
     html = '<!doctype html><html><head><script type="module" src="/assets/index-3f9a1c.js"></script></head><body><div id="root"></div></body></html>'
-    site = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(project, html, bundle, token))
+    site = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(project, html, bundle, served))
     for s in (api, site):
         threading.Thread(target=s.serve_forever, daemon=True).start()
-    return Running(f"http://127.0.0.1:{site.server_address[1]}", supabase_url, token, project.anon_key, [api, site])
+    return Running(f"http://127.0.0.1:{site.server_address[1]}", supabase_url, token, project.anon_key, [api, site], served)

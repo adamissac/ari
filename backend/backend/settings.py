@@ -149,6 +149,9 @@ class Settings(BaseSettings):
     # outside the code (a bucket made public, RLS switched off in the dashboard). Off until
     # customers can grant read access; see docs/planning/ONGOING_SCANNING.md.
     supabase_watch_enabled: bool = False
+    # Live check (FEATURE_FLAGS=live_check): plain-http loopback sites are allowed only when this
+    # is true AND app_env is development or test (the local demo and the browser tests).
+    live_check_allow_loopback: bool = False
     # True by default: the loop reports what it WOULD delete without deleting until an
     # operator reviews a report and sets RETENTION_DRY_RUN=false (or runs --apply).
     retention_dry_run: bool = True

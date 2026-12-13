@@ -20,6 +20,9 @@ from backend.api import (
     webhooks,
 )
 from backend.api import (
+    live_check as live_check_api,
+)
+from backend.api import (
     ops as ops_api,
 )
 from backend.api.deps import ApiError, require_user
@@ -173,6 +176,7 @@ def create_app() -> FastAPI:
         webhooks.router,
         intelligence.router,
         execution.router,
+        live_check_api.router,
         ops_api.router,
     ):
         app.include_router(r, prefix="/api/v1")
