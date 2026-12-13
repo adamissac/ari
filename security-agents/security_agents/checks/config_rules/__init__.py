@@ -49,6 +49,23 @@ def check(project: str, file: str, config: Config) -> list[Finding]:
     results = []
     for rule in catalog():
         if rule.file == file and rule.detects(config):
-            key = json.dumps([project, file, rule.id]).encode()
-            results.append(Finding(hashlib.sha256(key).hexdigest(), rule))
+            results.append(Finding(_identity(project, file, rule), rule))
     return results
+
+
+def _identity(project: str, file: str, rule: Rule) -> str:
+    key = json.dumps([project, file, rule.id]).encode()
+    return hashlib.sha256(key).hexdigest()
+
+
+def recheck(previous: Finding, project: str, file: str, config: Config) -> str:
+    """An omitted setting or retired rule cannot prove a repair."""
+    for rule in catalog():
+        if rule.id == previous.rule.id and file == rule.file:
+            if previous.id != _identity(project, file, rule):
+                raise ValueError("different project or file")
+            if rule.detects(config):
+                return "still open"
+            if rule.proof(config):
+                return "fixed"
+    return "unknown"

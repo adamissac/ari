@@ -14,6 +14,7 @@ once that effect may have happened; it becomes ``recovery_required`` instead.
 
 from __future__ import annotations
 
+import logging
 import random
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -210,6 +211,24 @@ def record_event(
             reason=(redact_text(reason or "")[:2000] or None),
             details=redact(details),
         )
+    )
+    # The transaction may still roll back. Never log payload, reason or details.
+    logging.getLogger(__name__).info(
+        "Queue job %s entering %s (attempt %s)",
+        row["id"],
+        to_status,
+        row["attempts"],
+        extra={
+            "event": "queue.transition_pending",
+            "fields": {
+                "job_id": str(row["id"]),
+                "kind": row["kind"],
+                "attempt": row["attempts"],
+                "from": from_status if from_status is not None else row["status"],
+                "to": to_status,
+                "category": category,
+            },
+        },
     )
 
 

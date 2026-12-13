@@ -41,3 +41,18 @@ def test_command(tmp_path, monkeypatch, capsys):
     assert "omitted" not in capsys.readouterr().out
     path.write_text("invalid")
     assert main("p") == 2
+
+
+def test_recheck_requires_positive_evidence() -> None:
+    import pytest
+
+    from security_agents.checks.config_rules import recheck
+
+    path = "firebase.json"
+    config = {"firestore": {}}
+    (finding,) = check("a", path, config)
+    assert recheck(finding, "a", path, config) == "still open"
+    assert recheck(finding, "a", path, {}) == "unknown"
+    assert recheck(finding, "a", path, {"firestore": {"rules": "rules"}}) == "fixed"
+    with pytest.raises(ValueError):
+        recheck(finding, "b", path, config)
