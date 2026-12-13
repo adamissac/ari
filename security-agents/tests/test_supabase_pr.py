@@ -47,3 +47,14 @@ def test_only_proven_fixes_go_in_and_unproven_ones_are_named() -> None:
 
 def test_nothing_proven_means_no_pull_request() -> None:
     assert render_fix_pr([(_fix("notes"), _proof("notes", False))], head_sha="a" * 40) is None
+
+
+def test_no_owner_update_claim_when_updates_were_never_enabled() -> None:
+    proof = _proof("notes", True)
+    for state in (proof.before, proof.after):
+        state["alice_updates_own_rows"] = 0
+        state["alice_updates_bobs_rows"] = 0
+    pr = render_fix_pr([(_fix("notes"), proof)], head_sha="b" * 40)
+    assert pr is not None
+    assert "can no longer" not in pr.body
+    assert "changed another user's row" not in pr.body

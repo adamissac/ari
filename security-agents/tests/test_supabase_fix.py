@@ -85,6 +85,16 @@ def test_the_fix_is_proven_on_a_real_database(tmp_path: Path, dsn: str) -> None:
     assert proof.before == {
         "anon_reads": 2,
         "anon_updates": 2,
+        "anon_inserts": 2,
+        "anon_deletes": 2,
+        "alice_inserts_own_rows": 1,
+        "alice_inserts_bobs_rows": 1,
+        "alice_deletes_own_rows": 1,
+        "alice_deletes_bobs_rows": 1,
+        "bob_inserts_own_rows": 1,
+        "bob_inserts_alices_rows": 1,
+        "bob_deletes_own_rows": 1,
+        "bob_deletes_alices_rows": 1,
         "alice_reads_owners": ["alice", "bob"],
         "alice_updates_bobs_rows": 1,
         "bob_reads_owners": ["alice", "bob"],
@@ -96,6 +106,16 @@ def test_the_fix_is_proven_on_a_real_database(tmp_path: Path, dsn: str) -> None:
     assert proof.after == {
         "anon_reads": 0,
         "anon_updates": 0,
+        "anon_inserts": 0,
+        "anon_deletes": 0,
+        "alice_inserts_own_rows": 1,
+        "alice_inserts_bobs_rows": 0,
+        "alice_deletes_own_rows": 1,
+        "alice_deletes_bobs_rows": 0,
+        "bob_inserts_own_rows": 1,
+        "bob_inserts_alices_rows": 0,
+        "bob_deletes_own_rows": 1,
+        "bob_deletes_alices_rows": 0,
         "alice_reads_owners": ["alice"],
         "alice_updates_bobs_rows": 0,
         "bob_reads_owners": ["bob"],
@@ -107,6 +127,8 @@ def test_the_fix_is_proven_on_a_real_database(tmp_path: Path, dsn: str) -> None:
 
     pr = render_fix_pr([(fix, proof)], head_sha="a" * 40)
     assert pr and "| bob | alice, bob → bob | 1 → 1 | 1 → 0 |" in pr.body
+    assert "| Stranger | 2 → 0 | 2 → 0 |" in pr.body
+    assert "| Bob, own row | 1 → 1 | 1 → 1 |" in pr.body
     # The new migration really sorts last, so Supabase would apply it after the table exists.
     (root / fix.path).write_text(fix.sql, encoding="utf-8")
     assert scan(root).exposures == []
@@ -129,7 +151,7 @@ def test_a_wrong_fix_is_not_proven(tmp_path: Path, dsn: str) -> None:
     proof = prove_rls_fix(dsn, root, broken)
     assert not proof.proven
     assert "after the fix a user does not see exactly their own rows" in proof.problems
-    assert "after the fix a user can change another user's rows" in proof.problems
+    assert "after the fix someone can still update another user's row" in proof.problems
 
 
 LOVABLE = (
@@ -196,3 +218,35 @@ def test_an_open_write_policy_without_an_owner_is_left_to_a_person(tmp_path: Pat
     )
     result = draft_policy_fix(root, "settings")
     assert isinstance(result, NoFix) and "a person must decide" in result.reason
+
+
+@pytest.mark.parametrize(("command", "condition"), [("insert", "with check"), ("delete", "using")])
+def test_single_action_preserves_other_restrictions(
+    tmp_path: Path, dsn: str, command: str, condition: str
+) -> None:
+    sql = PROFILES.replace("for update using", f"for {command} {condition}")
+    root = _repo(tmp_path, {"1.sql": sql})
+    fix = draft_policy_fix(root, "profiles")
+    assert isinstance(fix, PolicyFix)
+    proof = prove_policy_fix(dsn, root, fix)
+    assert proof.proven, proof.problems
+    assert proof.before[f"anon_{command}s"] == 2
+    assert proof.after[f"anon_{command}s"] == 0
+    for user in ("alice", "bob"):
+        assert proof.after[f"{user}_{command}s_own_rows"] == 1
+        assert proof.after[f"{user}_updates_own_rows"] == 0
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("select count(*) from public.profiles").fetchone() == (2,)
+
+
+@pytest.mark.parametrize("command", ["insert", "delete"])
+def test_proof_rejects_lost_owner_access(tmp_path: Path, dsn: str, command: str) -> None:
+    from dataclasses import replace
+
+    root = _repo(tmp_path, {"1.sql": NOTES})
+    fix = draft_rls_fix(root, "notes")
+    assert isinstance(fix, RlsFix)
+    broken = replace(fix, sql=fix.sql + f'drop policy "notes: owners {command}" on public.notes;')
+    proof = prove_rls_fix(dsn, root, broken)
+    assert not proof.proven
+    assert f"bob: unexpected {command} access to their own row" in proof.problems

@@ -26,19 +26,19 @@ def _proof_lines(proof: RlsProof) -> list[str]:
     lines = []
     if "anon_reads" in b:
         lines.append(
-            f"- Someone with only your public key read **{b['anon_reads']}** rows before, "
+            f"- A visitor without an account read **{b['anon_reads']}** rows before, "
             f"**{a.get('anon_reads')}** after."
         )
     if "anon_updates" in b:
         lines.append(
-            f"- They changed **{b['anon_updates']}** rows before, **{a.get('anon_updates')}** after."
+            f"- They updated **{b['anon_updates']}** rows before, **{a.get('anon_updates')}** after."
         )
     if b.get("alice_updates_bobs_rows"):
         lines.append(
             "- A signed-in user changed another user's row before "
             f"({b['alice_updates_bobs_rows']}), not after ({a.get('alice_updates_bobs_rows')})."
         )
-    if "alice_updates_own_rows" in a:
+    if b.get("alice_updates_own_rows"):
         kept = "still can" if a["alice_updates_own_rows"] == 1 else "can no longer"
         lines.append(f"- The row's owner {kept} change their own row.")
     if "bob_reads_owners" in a:
@@ -53,6 +53,26 @@ def _proof_lines(proof: RlsProof) -> list[str]:
                 f"| {name} | {', '.join(b[reads]) or 'none'} → {', '.join(a[reads]) or 'none'} "
                 f"| {b[own]} → {a[own]} | {b[cross]} → {a[cross]} |"
             )
+        lines.append("")
+    if "anon_inserts" in a:
+        lines.extend(
+            [
+                "Rows created and deleted in separate tests (before → after). Each test was rolled back.",
+                "",
+                "| Who | Created | Deleted |",
+                "|---|---|---|",
+            ]
+        )
+        for label, name, suffix in (
+            ("Stranger", "anon", ""),
+            ("Alice, own row", "alice", "_own_rows"),
+            ("Alice, Bob's row", "alice", "_bobs_rows"),
+            ("Bob, own row", "bob", "_own_rows"),
+            ("Bob, Alice's row", "bob", "_alices_rows"),
+        ):
+            created = f"{name}_inserts{suffix}"
+            deleted = f"{name}_deletes{suffix}"
+            lines.append(f"| {label} | {b[created]} → {a[created]} | {b[deleted]} → {a[deleted]} |")
         lines.append("")
     return lines
 
