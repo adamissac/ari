@@ -33,14 +33,14 @@ def main(project: str) -> int:
             rule = finding.rule
             print(
                 json.dumps(
-                    dict(
-                        id=finding.id,
-                        rule=rule.id,
-                        file=name,
-                        severity=rule.severity,
-                        explanation=rule.explanation,
-                        suggestion=rule.fix_template,
-                    )
+                    {
+                        "id": finding.id,
+                        "rule": rule.id,
+                        "file": name,
+                        "severity": rule.severity,
+                        "explanation": rule.explanation,
+                        "suggestion": rule.fix_template,
+                    }
                 )
             )
             status = max(status, 1)
