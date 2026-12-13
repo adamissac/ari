@@ -33,7 +33,7 @@ def _proof_lines(proof: RlsProof) -> list[str]:
         lines.append(
             f"- They changed **{b['anon_updates']}** rows before, **{a.get('anon_updates')}** after."
         )
-    if "alice_updates_bobs_rows" in b:
+    if b.get("alice_updates_bobs_rows"):
         lines.append(
             "- A signed-in user changed another user's row before "
             f"({b['alice_updates_bobs_rows']}), not after ({a.get('alice_updates_bobs_rows')})."
@@ -41,6 +41,19 @@ def _proof_lines(proof: RlsProof) -> list[str]:
     if "alice_updates_own_rows" in a:
         kept = "still can" if a["alice_updates_own_rows"] == 1 else "can no longer"
         lines.append(f"- The row's owner {kept} change their own row.")
+    if "bob_reads_owners" in a:
+        lines.extend(
+            ["", "| User | Rows visible before → after | Own updates | Other updates |", "|---|---|---|---|"]
+        )
+        for name, other in (("alice", "bob"), ("bob", "alice")):
+            reads = f"{name}_reads_owners"
+            own = f"{name}_updates_own_rows"
+            cross = f"{name}_updates_{other}s_rows"
+            lines.append(
+                f"| {name} | {', '.join(b[reads]) or 'none'} → {', '.join(a[reads]) or 'none'} "
+                f"| {b[own]} → {a[own]} | {b[cross]} → {a[cross]} |"
+            )
+        lines.append("")
     return lines
 
 

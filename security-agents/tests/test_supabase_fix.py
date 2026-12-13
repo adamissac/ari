@@ -87,6 +87,9 @@ def test_the_fix_is_proven_on_a_real_database(tmp_path: Path, dsn: str) -> None:
         "anon_updates": 2,
         "alice_reads_owners": ["alice", "bob"],
         "alice_updates_bobs_rows": 1,
+        "bob_reads_owners": ["alice", "bob"],
+        "bob_updates_alices_rows": 1,
+        "bob_updates_own_rows": 1,
         "alice_updates_own_rows": 1,
     }
     # Strangers lose access; the owner keeps reading and changing their own row.
@@ -95,8 +98,15 @@ def test_the_fix_is_proven_on_a_real_database(tmp_path: Path, dsn: str) -> None:
         "anon_updates": 0,
         "alice_reads_owners": ["alice"],
         "alice_updates_bobs_rows": 0,
+        "bob_reads_owners": ["bob"],
+        "bob_updates_alices_rows": 0,
+        "bob_updates_own_rows": 1,
         "alice_updates_own_rows": 1,
     }
+    from security_agents.checks.supabase_pr import render_fix_pr
+
+    pr = render_fix_pr([(fix, proof)], head_sha="a" * 40)
+    assert pr and "| bob | alice, bob → bob | 1 → 1 | 1 → 0 |" in pr.body
     # The new migration really sorts last, so Supabase would apply it after the table exists.
     (root / fix.path).write_text(fix.sql, encoding="utf-8")
     assert scan(root).exposures == []
