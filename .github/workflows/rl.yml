@@ -1,0 +1,34 @@
+name: rl-defense
+
+# The RL defense subsystem was removed in the AI-built-app pivot (see
+# docs/planning/SESSION_HANDOFF.md). Branch protection on main still lists
+# `rl-tests` and `rl-integration` as required checks, so these jobs keep reporting
+# and say plainly that there is nothing left to test. Drop both checks from the
+# branch protection settings, then delete this file.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rl-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: RL defense removed
+        run: |
+          echo "RL defense was removed from the repository; no RL code remains to test." | tee -a "$GITHUB_STEP_SUMMARY"
+          test ! -d rl-defense || { echo "rl-defense/ exists again; restore the real suite"; exit 1; }
+  rl-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: RL defense removed
+        run: |
+          echo "RL defense was removed from the repository; no RL integration remains to test." | tee -a "$GITHUB_STEP_SUMMARY"
+          test ! -d rl-defense || { echo "rl-defense/ exists again; restore the real suite"; exit 1; }

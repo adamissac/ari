@@ -44,7 +44,7 @@ export default function FindingsPage() {
   const counts = findings.status === 'ready' ? collapse(findings.data.items).reduce<Record<Tab, number>>((n, g) => { n[tabOf(g.status)]++; return n; }, { confirmed: 0, fixed: 0, unconfirmed: 0, dismissed: 0 }) : null;
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <PageTitle title="Findings" subtitle={selectedRepo?.full_name ?? 'No repository connected'} />
+      <PageTitle title="Problems" subtitle={selectedRepo?.full_name ?? 'No repository connected'} />
       {!selectedRepo && <Empty>No repository connected. <Link className="text-brand hover:underline" href={`/projects/${project.id}/settings#connect-repo`}>Connect a repository</Link>.</Empty>}
       {selectedRepo && waiting > 0 && (
         <div role="status" data-testid="findings-approval-banner" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
@@ -55,7 +55,7 @@ export default function FindingsPage() {
           </span>
         </div>
       )}
-      {selectedRepo && <Panel title="Findings">
+      {selectedRepo && <Panel title="Everything Ari found">
       <div role="tablist" aria-label="Finding groups" className="mb-3 flex flex-wrap gap-1">
         {TABS.map(([t, label]) => (
           <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)}

@@ -33,18 +33,27 @@ export async function completeSetup(
   await expect(step.or(done)).toBeVisible();
   // Setup already finished (by this or another user): it is shown as complete, never asked again.
   if (await done.isVisible()) return;
-  const start = Number((await step.getAttribute('data-testid'))!.slice('setup-step-'.length));
-  for (let question = start; question < 8; question += 1) {
-    if (question === 6) {
+  await answerSetupSteps(page);
+  await page.getByRole('button', { name: 'Finish setup', exact: true }).click();
+  await expect(page.getByTestId('setup-done')).toBeVisible();
+}
+
+/** Answer the four setup steps (repository, check every push, allow safe testing) up to Start. */
+export async function answerSetupSteps(page: Page): Promise<void> {
+  const step = page.locator('[data-testid^="setup-step-"]');
+  for (let guard = 0; guard < 4; guard += 1) {
+    await expect(step).toBeVisible();
+    const id = await step.getAttribute('data-testid');
+    if (id === 'setup-step-8') return;
+    if (id === 'setup-step-6') {
       const approve = page.getByRole('button', { name: /Approve sandbox testing/ });
       if (await approve.isVisible().catch(() => false)) await approve.click();
       await expect(page.getByText(/Testing authorized/)).toBeVisible();
     }
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await expect(page.getByTestId(`setup-step-${question + 1}`)).toBeVisible();
+    await expect(step).not.toHaveAttribute('data-testid', id!);
   }
-  await page.getByRole('button', { name: 'Finish setup', exact: true }).click();
-  await expect(page.getByTestId('setup-done')).toBeVisible();
+  await expect(page.getByTestId('setup-step-8')).toBeVisible();
 }
 
 /** Full-page screenshot of real executed test data (never fixtures), kept with the test results. */

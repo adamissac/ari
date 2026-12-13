@@ -87,3 +87,13 @@ regexes = [
   '''eyJhbGciOiJIUzI1NiIs\.eyJzdWIiOiIxMjM0NTY3\.OeFghijKlmNopqrS''',
 ]
 
+
+# security-agents/tests/test_live_supabase.py defines a synthetic placeholder TOKEN
+# ("ari-verify-0123456789...") for an offline unit test; the generic API-key rule
+# mistakes it for a credential. Match only that file and only that assignment shape.
+[[allowlists]]
+description = "Synthetic ownership-verification token fixture in the live Supabase check test"
+condition = "AND"
+paths = ['''^security-agents/tests/test_live_supabase\.py$''']
+regexTarget = "line"
+regexes = ['''TOKEN\s*=\s*"ari-verify-0123456789[A-Za-z0-9]*"''']

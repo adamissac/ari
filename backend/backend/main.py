@@ -20,6 +20,9 @@ from backend.api import (
     webhooks,
 )
 from backend.api import (
+    fixes as fixes_api,
+)
+from backend.api import (
     live_check as live_check_api,
 )
 from backend.api import (
@@ -177,6 +180,7 @@ def create_app() -> FastAPI:
         intelligence.router,
         execution.router,
         live_check_api.router,
+        fixes_api.router,
         ops_api.router,
     ):
         app.include_router(r, prefix="/api/v1")

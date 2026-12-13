@@ -16,7 +16,7 @@ gaps with care. Ari's column is from running it on
 | **Service-role key shipped to the browser** | ~ "keys and passwords" checks; blocks pasted private keys; deeper with the paid Wiz connector | ✗ looks at the database only | ✗ database only | ~ | ✓ if you paste the file that reads it | ✓ by variable name or the key's role |
 | **Public storage bucket** | ? | ~ only when the bucket also allows listing | ? | ? | ~ only if it was made in SQL you paste | ~ in code: only when made in a migration; live: ✓ lists and downloads |
 | **Personal data in a table that is public on purpose** (`select using (true)` on `profiles`, which holds emails) | ? | ✗ SELECT policies are excluded from the always-true check | ✗ | ? | ~ may spot it if you paste both the table and the policy, and ask | ✓ live check reads the rows and names the columns |
-| **What is actually exposed on the live site, with counts** | ✗ | ✗ lints settings, never reads your data as a stranger | ✗ | ✗ | ✗ cannot call your project; it guesses from code | ✓ outside-in check, owner-verified sites only (built and in the demo; not yet in the product) |
+| **What is actually exposed on the live site, with counts** | ✗ | ✗ lints settings, never reads your data as a stranger | ✗ | ✗ | ✗ cannot call your project; it guesses from code | ✓ outside-in check, owner-verified sites only (in onboarding behind a flag that is off by default, pending security review) |
 | **Change made in the dashboard, not in code** | ~ scans the connected project | ✓ reads the live database | ✓ | ✗ | ✗ never sees the dashboard | ~ the live check sees the effect for every table the site's JavaScript uses; the daily read-access check is built but off |
 | **Drafts a fix** | ✓ AI "try to fix" | ✗ links to docs | ✓ "Ask Bolt to fix" | ✓ suggestions / autofix | ✓ | ✓ a migration file |
 | **Proves the fix: strangers lose access, owners keep theirs** | ✗ | ✗ | ✗ | ✗ | ✗ says it works; runs nothing | ✓ on a throwaway database with two test users, then again on the live site |
@@ -71,8 +71,8 @@ actually got, fixes it in a pull request with proof, and checks again on every p
   in the browser, which database-only advisors cannot see.
 - **Third edge (new): the live answer.** The outside-in check reports what a stranger actually
   read from the deployed site, with counts. Nobody in the table does this for vibe-coders, and
-  it is the one result a chat model cannot produce. It is built and runs in the demo; it is not
-  yet in the product (needs the verification step in onboarding and an egress review).
+  it is the one result a chat model cannot produce. It is in onboarding behind a flag that is off
+  by default, pending a security review.
 - **No edge yet:**
   - dashboard-made exposures on tables the site's JavaScript never names;
   - opening the PR on GitHub, which is still to be wired;
