@@ -32,15 +32,15 @@ test('a missing assessment shows the real backend error rather than completed re
 });
 
 
-test('project navigation leads with Analytics and Commits and keeps More tools reachable', async ({ browser }) => {
+test('project navigation leads with Overview and Problems and keeps More tools reachable', async ({ browser }) => {
   test.setTimeout(60_000);
   const page = await newUser(browser, 'e2e-alice');
   const base = `/projects/${env('E2E_PROJECT_ID')}`;
   await completeSetup(page);
   await page.goto(base);
   const nav = page.getByRole('navigation', { name: 'Project', exact: true });
-  await expect(nav.getByRole('link')).toHaveCount(5);
-  await expect(nav.getByRole('link', { name: 'Analytics', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link')).toHaveCount(4);
+  await expect(nav.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('pillar-loop')).toBeHidden();
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -53,12 +53,13 @@ test('project navigation leads with Analytics and Commits and keeps More tools r
   await moreButton.click();
   await expect(moreButton).toHaveAttribute('aria-expanded', 'true');
   await expect(nav.getByRole('link', { name: 'Approvals', exact: true })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Authorized scopes', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Test permissions', exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
-  await nav.getByRole('link', { name: 'Authorized scopes', exact: true }).click();
+  await nav.getByRole('link', { name: 'Test permissions', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${base}/scopes(?:\\?repo=[^&]+)?`));
   await expect(moreButton).toHaveAttribute('aria-current', 'page');
-  await nav.getByRole('link', { name: 'Commits', exact: true }).click();
+  await moreButton.click();
+  await nav.getByRole('link', { name: 'Checked commits', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${base}/commits(?:\\?repo=[^&]+)?`));
   await expect(page.getByRole('heading', { name: 'Commits', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'History', exact: true })).toBeVisible();

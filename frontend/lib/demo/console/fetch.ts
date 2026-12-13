@@ -59,6 +59,37 @@ function fixtureKey(pathname: string, search: string): string | undefined {
   return undefined;
 }
 
+type DemoFinding = { id: string; title: string; status: string; repo_id?: string; commit_sha?: string; assessment_id?: string; severity?: { level: string } | null };
+const FIXED = new Set(['fixed', 'verified', 'closed']);
+
+/** The demo account has no problems endpoint recorded: read the same story from its findings. */
+function demoProblems(path: string, search: string, fixture: (key: string) => unknown): unknown {
+  const one = /^\/findings\/([^/]+)\/problem$/.exec(path);
+  if (one) {
+    const detail = fixture(`GET /findings/${one[1]}`) as { finding?: DemoFinding } | undefined;
+    if (!detail?.finding) return undefined;
+    return toProblem(detail.finding, '');
+  }
+  const match = /^\/projects\/([^/]+)\/problems$/.exec(path);
+  if (!match) return undefined;
+  const repo = new URLSearchParams(search).get('repo_id');
+  const page = (fixture(`GET /projects/${match[1]}/findings${repo ? `?repo_id=${repo}` : ''}`)
+    ?? fixture(`GET /projects/${match[1]}/findings`)) as { items?: DemoFinding[] } | undefined;
+  const items = (page?.items ?? []).map(f => toProblem(f, repo ?? ''));
+  return { items, open: items.filter(p => p.state === 'open').length, fixed: items.filter(p => p.state === 'fixed').length };
+}
+
+function toProblem(f: DemoFinding, repo: string) {
+  return {
+    key: f.id, finding_id: f.id, repo_id: f.repo_id ?? repo, title: f.title, kind: null,
+    severity: f.severity?.level ?? null, what: f.title,
+    why: 'Sample data from the demo account. Open it to see the evidence and the fix.',
+    state: FIXED.has(f.status) ? 'fixed' : 'open',
+    fixed_in: FIXED.has(f.status) && f.commit_sha && f.assessment_id ? { assessment_id: f.assessment_id, commit_sha: f.commit_sha } : null,
+    fixable: false, fix: null,
+  };
+}
+
 async function sha256(text: string): Promise<string> {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('');
@@ -83,6 +114,9 @@ export const demoFetch: Fetch = async (input, init) => {
   }
   const simulated = simulate(method, path, url.searchParams, body, fixture, init?.signal ?? request?.signal);
   if (simulated) return simulated;
+
+  const problems = demoProblems(path, url.search, fixture);
+  if (problems) return new Response(JSON.stringify(problems), { status: 200, headers: { 'content-type': 'application/json' } });
 
   if (method !== 'GET') {
     return new Response(JSON.stringify(READ_ONLY), {

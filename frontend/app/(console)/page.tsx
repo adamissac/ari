@@ -4,7 +4,6 @@ import { LandingFooter } from '@/components/landing-footer';
 
 import Link from 'next/link';
 import { useState, type CSSProperties } from 'react';
-import { BRAND_NAME } from '@/components/brand';
 import { HowItWorks, ProblemScene, ProofStats, Walkthrough } from '@/components/story';
 import { HeroStage } from '@/components/hero';
 import { IntroLoader } from '@/components/intro-loader';
@@ -13,7 +12,7 @@ import { DEMO_ONLY } from '@/lib/deployment';
 import { RollText } from '@/components/ui';
 
 // A demo-only build has no backend, so the calls to action open the access-code sign-in.
-const START = DEMO_ONLY ? { href: '/access', hero: 'Sign in' } : { href: '/projects', hero: 'Go to projects' };
+const START = DEMO_ONLY ? { href: '/access', hero: 'Sign in' } : { href: '/connect', hero: 'Check my app' };
 
 const i = (n: number) => ({ '--i': n }) as CSSProperties;
 
@@ -25,15 +24,18 @@ export default function HomePage() {
       <IntroLoader onReveal={() => setRevealed(true)} />
       <HeroStage className="hero-full px-6 pb-14 pt-36 md:px-12 md:pt-28" labelledBy="hero-title" play={revealed} liquid>
         <div className="hero-center mx-auto w-full max-w-6xl text-center">
-          <h1 id="hero-title" className="hero-headline hero-ari display font-bold hero-in" style={i(0)}>
-            <span data-glow={BRAND_NAME} className="hero-line">{BRAND_NAME}</span>
+          <h1 id="hero-title" className="hero-plain display hero-in" style={i(0)}>
+            See what a stranger can see in your app.
           </h1>
-          <div className="hero-in mt-10 flex flex-wrap justify-center gap-3" style={i(1)}>
+          <p className="hero-plain-sub hero-in" style={i(1)}>
+            For apps built with Lovable, Cursor or Claude Code. Ari tests your app the way an attacker would, shows what leaks in plain words, opens a pull request with the fix, and proves it worked.
+          </p>
+          <div className="hero-in mt-10 flex flex-wrap justify-center gap-3" style={i(2)}>
             <Link href={START.href} className="group label-mono inline-flex h-11 items-center rounded-md bg-white px-4 text-night transition-colors duration-[250ms] hover:bg-brand hover:text-on-brand">
               <RollText>{START.hero}</RollText>
             </Link>
             <a href="#how" className="group label-mono inline-flex h-11 items-center rounded-md bg-white/10 px-4 text-white transition-colors duration-[250ms] hover:bg-white/20">
-              <RollText>How It Works</RollText>
+              <RollText>How it works</RollText>
             </a>
           </div>
         </div>

@@ -81,7 +81,7 @@ function LiveCheck({ projectId, state, onChange, reload }: {
                   </li>
                 ))}
               </ul>
-              <p className="mt-1 text-xs text-muted">Merge the fix, then run the live check again to see the after.</p>
+              <p className="mt-1 text-xs text-muted">Merge the fix, then run the live check again: the previous and latest checks show side by side.</p>
             </div>
           )}
         </section>
@@ -90,9 +90,9 @@ function LiveCheck({ projectId, state, onChange, reload }: {
       {latest?.report && (
         <div className={`grid min-w-0 gap-6 ${previous?.report ? 'xl:grid-cols-2' : ''}`}>
           {previous?.report && (
-            <Panel title={<>Before · <Time iso={previous.finished_at} /></>}><LiveResultTable report={previous.report} label="before" /></Panel>
+            <Panel title={<>Previous check · <Time iso={previous.finished_at} /></>}><LiveResultTable report={previous.report} label="before" /></Panel>
           )}
-          <Panel title={<>{previous?.report ? 'After' : 'Now'} · <Time iso={latest.finished_at} /></>}><LiveResultTable report={latest.report} label="latest" /></Panel>
+          <Panel title={<>Latest check · <Time iso={latest.finished_at} /></>}><LiveResultTable report={latest.report} label="latest" /></Panel>
         </div>
       )}
 
