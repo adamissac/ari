@@ -128,19 +128,21 @@ def test_public_view_without_security_invoker_is_flagged(tmp_path: Path) -> None
     assert _kinds(scan(root)) == [("view_bypasses_rls", "public.leaky")]
 
 
-def test_public_bucket_is_low_confidence(tmp_path: Path) -> None:
+def test_public_bucket_confidence_follows_its_name(tmp_path: Path) -> None:
     root = _repo(
         tmp_path,
         {
             "package.json": PKG,
             "supabase/migrations/1.sql": (
+                "insert into storage.buckets (id, name, public) values ('avatars', 'avatars', true);\n"
                 "insert into storage.buckets (id, name, public) values ('invoices', 'invoices', true);\n"
                 "insert into storage.buckets (id, name, public) values ('private', 'private', false);\n"
             ),
         },
     )
-    [bucket] = scan(root).exposures
-    assert (bucket.kind, bucket.subject, bucket.confidence) == ("public_bucket", "storage:invoices", "low")
+    got = sorted((e.subject, e.confidence) for e in scan(root).exposures)
+    # Public avatars are often intended; public invoices are likely a mistake.
+    assert got == [("storage:avatars", "low"), ("storage:invoices", "medium")]
 
 
 def test_service_role_and_secrets_with_browser_prefixes_are_flagged(tmp_path: Path) -> None:
@@ -208,3 +210,32 @@ def test_every_cwe_used_is_accepted_by_the_hypothesis_contract(cwe: str) -> None
 
     entry = check_cwe(cwe)
     assert entry.status == "active" and entry.detail.get("kind", "").lower() == "weakness"
+
+
+def test_a_later_migration_that_drops_an_open_policy_clears_it(tmp_path: Path) -> None:
+    table = (
+        "create table public.profiles (id uuid primary key);\n"
+        "alter table public.profiles enable row level security;\n"
+        'create policy "edit" on public.profiles for update using (true);\n'
+    )
+    fixed = _repo(
+        tmp_path / "fixed",
+        {
+            "package.json": PKG,
+            "supabase/migrations/1_init.sql": table,
+            "supabase/migrations/2_fix.sql": 'drop policy "edit" on public.profiles;\n'
+            'create policy "edit" on public.profiles for update using (auth.uid() = id);\n',
+        },
+    )
+    assert scan(fixed).exposures == []
+    reopened = _repo(
+        tmp_path / "reopened",
+        {
+            "package.json": PKG,
+            "supabase/migrations/1_init.sql": table,
+            "supabase/migrations/2_fix.sql": 'drop policy if exists "edit" on public.profiles;\n'
+            'create policy "edit" on public.profiles for update using (true);\n',
+        },
+    )
+    [again] = scan(reopened).exposures
+    assert again.kind == "policy_allows_all" and again.path == "supabase/migrations/2_fix.sql"

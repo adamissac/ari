@@ -8,8 +8,8 @@ app out of its own table, so the choice is left to a person and the reason is re
 `prove_rls_fix` applies the repository's migrations and then the fix to an empty Postgres
 database with Supabase's `anon` / `authenticated` roles and `auth.uid()`, inserts one row for
 each of two users, and records what each role can do before and after. A fix is proven only
-when, after it, `anon` reads nothing, each user reads only their own row and cannot change the
-other's, and before it `anon` could read both rows.
+when, after it, `anon` reads and changes nothing, each user reads and changes only their own
+row, and before it `anon` could read both rows.
 
 Running migrations executes repository SQL. The caller must point `prove_rls_fix` at a
 throwaway database inside the assessment sandbox, never at a shared or customer database.
@@ -77,7 +77,7 @@ def _table_columns(root: Path, table: str) -> dict[str, str]:
     return {}
 
 
-def _next_migration_name(root: Path, table: str) -> str:
+def _next_migration_name(root: Path, table: str, action: str = "enable_rls") -> str:
     """A name that sorts after every existing migration (Supabase applies them by name)."""
     folder = root / "supabase" / "migrations"
     stamps = [
@@ -87,7 +87,7 @@ def _next_migration_name(root: Path, table: str) -> str:
     ]
     stamp = max(stamps, default=20250101000000)
     stamp = int(str(stamp).ljust(14, "0")) + 1
-    return f"supabase/migrations/{stamp}_ari_enable_rls_{table}.sql"
+    return f"supabase/migrations/{stamp}_ari_{action}_{table}.sql"
 
 
 def draft_rls_fix(root: Path, table: str) -> RlsFix | NoFix:
@@ -133,11 +133,34 @@ do $$ begin
   if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
 end $$;
 create schema if not exists auth;
-create table if not exists auth.users (id uuid primary key);
+create table if not exists auth.users (
+  id uuid primary key, email text, raw_user_meta_data jsonb default '{}'::jsonb,
+  created_at timestamptz default now()
+);
 create or replace function auth.uid() returns uuid language sql stable as
   $f$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $f$;
+create or replace function auth.role() returns text language sql stable as
+  $f$ select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), current_user) $f$;
+create or replace function auth.jwt() returns jsonb language sql stable as
+  $f$ select jsonb_build_object('sub', auth.uid(), 'role', auth.role()) $f$;
 grant usage on schema auth to anon, authenticated;
-grant execute on function auth.uid() to anon, authenticated;
+grant execute on function auth.uid(), auth.role(), auth.jwt() to anon, authenticated;
+-- Storage, as app migrations use it: buckets created by insert, policies on objects.
+create schema if not exists storage;
+create table if not exists storage.buckets (
+  id text primary key, name text not null, owner uuid, public boolean default false,
+  file_size_limit bigint, allowed_mime_types text[],
+  created_at timestamptz default now(), updated_at timestamptz default now()
+);
+create table if not exists storage.objects (
+  id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets (id),
+  name text, owner uuid, metadata jsonb, created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+alter table storage.objects enable row level security;
+create or replace function storage.foldername(name text) returns text[] language sql immutable as
+  $f$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $f$;
+grant usage on schema storage to anon, authenticated;
 grant usage on schema public to anon, authenticated;
 alter default privileges in schema public grant all on tables to anon, authenticated;
 """
@@ -162,13 +185,72 @@ def _observe(cur: Any, table: str, owner: str, alice: str, bob: str) -> dict[str
     as_role("anon", None)
     cur.execute(f"select count(*) from public.{table}")
     out["anon_reads"] = cur.fetchone()[0]
+    cur.execute(f"update public.{table} set {owner} = {owner}")
+    out["anon_updates"] = cur.rowcount
     as_role("authenticated", alice)
     cur.execute(f"select {owner}::text from public.{table}")
     out["alice_reads_owners"] = sorted("alice" if r[0] == alice else "bob" for r in cur.fetchall())
     cur.execute(f"update public.{table} set {owner} = {owner} where {owner} = %s", (bob,))
     out["alice_updates_bobs_rows"] = cur.rowcount
+    cur.execute(f"update public.{table} set {owner} = {owner} where {owner} = %s", (alice,))
+    out["alice_updates_own_rows"] = cur.rowcount
     cur.execute("reset role")
     return out
+
+
+_SAMPLES = (
+    (("text", "varchar", "character varying", "citext"), "'sample'"),
+    (("uuid",), "gen_random_uuid()"),
+    (("int", "integer", "bigint", "smallint", "numeric", "decimal", "real", "double"), "0"),
+    (("bool", "boolean"), "false"),
+    (("timestamptz", "timestamp", "date"), "now()"),
+    (("jsonb", "json"), "'{}'"),
+)
+
+
+def _sample_value(decl: str) -> str | None:
+    """A SQL literal of the column's type for a test row, or None for types we cannot fill
+    (enums, domains, arrays): the proof then says which column stopped it."""
+    first = decl.split()[0].lower() if decl.split() else ""
+    base = first.split("(")[0]
+    for names, literal in _SAMPLES:
+        if base in names:
+            return literal
+    return None
+
+
+def _seed(cur: Any, root: Path, table: str, owner: str) -> tuple[str, str] | str:
+    """Supabase shim + the repository's migrations + one row per test user in ``table``.
+    Returns (alice, bob), or the reason test rows could not be made."""
+    alice, bob = str(uuid.uuid4()), str(uuid.uuid4())
+    files, _ = _walk(root)
+    cur.execute(SUPABASE_SHIM)
+    for path in _sql_files(root, files):
+        cur.execute(path.read_text(encoding="utf-8", errors="replace"))
+    cur.execute("insert into auth.users (id) values (%s), (%s)", (alice, bob))
+    columns = _table_columns(root, table)
+    required = [
+        c
+        for c, d in columns.items()
+        if c not in (owner, "id")
+        and ("not null" in d or "primary key" in d)
+        and "default" not in d
+        and not d.startswith(("serial", "bigserial", "smallserial"))
+        and "generated" not in d
+    ]
+    fillers = {c: _sample_value(columns[c]) for c in required}
+    unknown = [c for c, v in fillers.items() if v is None]
+    if unknown:
+        return f"fixture rows need values for: {', '.join(unknown)}"
+    cols, vals = [owner], ["%s"]
+    if "id" in columns and owner != "id":
+        cols.insert(0, "id")
+        vals.insert(0, "gen_random_uuid()" if columns["id"].startswith("uuid") else "default")
+    cols += required
+    vals += [str(fillers[c]) for c in required]
+    for user in (alice, bob):
+        cur.execute(f"insert into public.{table} ({', '.join(cols)}) values ({', '.join(vals)})", (user,))
+    return alice, bob
 
 
 def prove_rls_fix(dsn: str, root: Path, fix: RlsFix) -> RlsProof:
@@ -177,34 +259,12 @@ def prove_rls_fix(dsn: str, root: Path, fix: RlsFix) -> RlsProof:
     import psycopg
 
     proof = RlsProof(proven=False, table=fix.table)
-    alice, bob = str(uuid.uuid4()), str(uuid.uuid4())
-    files, _ = _walk(root)
     with psycopg.connect(dsn, autocommit=True) as conn, conn.cursor() as cur:
-        cur.execute(SUPABASE_SHIM)
-        for path in _sql_files(root, files):
-            cur.execute(path.read_text(encoding="utf-8", errors="replace"))
-        cur.execute("insert into auth.users (id) values (%s), (%s)", (alice, bob))
-        columns = _table_columns(root, fix.table)
-        required = [
-            c
-            for c, d in columns.items()
-            if c not in (fix.owner_column, "id")
-            and ("not null" in d or "primary key" in d)
-            and "default" not in d
-            and not d.startswith(("serial", "bigserial", "smallserial"))
-            and "generated" not in d
-        ]
-        if required:
-            proof.problems.append(f"fixture rows need values for: {', '.join(required)}")
+        seeded = _seed(cur, root, fix.table, fix.owner_column)
+        if isinstance(seeded, str):
+            proof.problems.append(seeded)
             return proof
-        id_value = "gen_random_uuid()" if columns.get("id", "").startswith("uuid") else "default"
-        cols = (["id"] if "id" in columns else []) + [fix.owner_column]
-        vals = ([id_value] if "id" in columns else []) + ["%s"]
-        for user in (alice, bob):
-            cur.execute(
-                f"insert into public.{fix.table} ({', '.join(cols)}) values ({', '.join(vals)})",
-                (user,),
-            )
+        alice, bob = seeded
         proof.before = _observe(cur, fix.table, fix.owner_column, alice, bob)
         cur.execute(fix.sql)
         proof.after = _observe(cur, fix.table, fix.owner_column, alice, bob)
@@ -214,7 +274,115 @@ def prove_rls_fix(dsn: str, root: Path, fix: RlsFix) -> RlsProof:
         proof.problems.append("after the fix anon can still read rows")
     if proof.after.get("alice_reads_owners") != ["alice"]:
         proof.problems.append("after the fix a user does not see exactly their own rows")
+    _check_writes(proof)
+    proof.proven = not proof.problems
+    return proof
+
+
+def _check_writes(proof: RlsProof) -> None:
     if proof.after.get("alice_updates_bobs_rows") != 0:
         proof.problems.append("after the fix a user can change another user's rows")
+    if proof.after.get("anon_updates") != 0:
+        proof.problems.append("after the fix anon can still change rows")
+    if proof.after.get("alice_updates_own_rows") != 1:
+        proof.problems.append("after the fix a user can no longer change their own rows")
+
+
+# --------------------------------------------------------------------------- open write policy
+
+
+@dataclass(frozen=True)
+class PolicyFix:
+    table: str
+    owner_column: str
+    policies: tuple[str, ...]  # names of the always-true policies replaced
+    path: str
+    sql: str
+
+
+def _owner_column(columns: dict[str, str]) -> str | None:
+    owner = next((c for c in OWNER_COLUMNS if columns.get(c, "").startswith("uuid")), None)
+    if owner is None and "references auth.users" in columns.get("id", "").replace('"', ""):
+        return "id"  # a profiles-style table: the row's id is the user's id
+    return owner
+
+
+def draft_policy_fix(root: Path, table: str) -> PolicyFix | NoFix:
+    """Replace every always-true INSERT/UPDATE/DELETE/ALL policy on ``table`` with one that
+    compares the row's owner with the signed-in user. SELECT policies are left alone: a public
+    read can be intended."""
+    from .supabase_static import _POLICY
+
+    table = table.removeprefix("public.")
+    if not _SAFE_IDENT.match(table):
+        return NoFix(table, "the table name needs quoting; a person should write this migration")
+    columns = _table_columns(root, table)
+    owner = _owner_column(columns)
+    if owner is None:
+        return NoFix(
+            table,
+            f"public.{table} has no uuid owner column ({', '.join(OWNER_COLUMNS)}, or an id that "
+            "references auth.users); a person must decide who may change each row",
+        )
+    files, _ = _walk(root)
+    found: list[tuple[str, str]] = []
+    for path in _sql_files(root, files):
+        text = _strip_sql_comments(path.read_text(encoding="utf-8", errors="replace"))
+        for m in _POLICY.finditer(text):
+            if _table_name(m.group(2), m.group(3)) != ("public", table):
+                continue
+            body = m.group(4)
+            command = re.search(r"\bfor\s+(all|select|insert|update|delete)\b", body, re.I)
+            cmd = command.group(1).lower() if command else "all"
+            if cmd == "select" or not re.search(r"\b(using|with\s+check)\s*\(\s*true\s*\)", body, re.I):
+                continue
+            if re.search(r"\bto\s+service_role\b", body, re.I):
+                continue
+            found.append((m.group(1).strip('"').strip("'"), cmd))
+    if not found:
+        return NoFix(table, f"no always-true write policy found on public.{table}")
+    who = f"(select auth.uid()) = {owner}"
+    lines = [
+        f"-- Added by Ari: these policies on public.{table} allowed the change for every row,",
+        f"-- so any user could edit anyone's data. Each now applies only to rows whose {owner}",
+        "-- is the signed-in user's id.",
+    ]
+    for name, cmd in found:
+        quoted = name.replace('"', '""')
+        lines.append(f'drop policy "{quoted}" on public.{table};')
+        clause = {
+            "insert": f"with check ({who})",
+            "delete": f"using ({who})",
+        }.get(cmd, f"using ({who}) with check ({who})")
+        lines.append(f'create policy "{quoted}" on public.{table}\n  for {cmd} to authenticated {clause};')
+    return PolicyFix(
+        table=table,
+        owner_column=owner,
+        policies=tuple(n for n, _ in found),
+        path=_next_migration_name(root, table, "owner_policies"),
+        sql="\n".join(lines) + "\n",
+    )
+
+
+def prove_policy_fix(dsn: str, root: Path, fix: PolicyFix) -> RlsProof:
+    """Like `prove_rls_fix`, for writes: before the fix a stranger or another user could change
+    a row they do not own; after it nobody but the owner can, and the owner still can."""
+    import psycopg
+
+    proof = RlsProof(proven=False, table=fix.table)
+    with psycopg.connect(dsn, autocommit=True) as conn, conn.cursor() as cur:
+        seeded = _seed(cur, root, fix.table, fix.owner_column)
+        if isinstance(seeded, str):
+            proof.problems.append(seeded)
+            return proof
+        alice, bob = seeded
+        proof.before = _observe(cur, fix.table, fix.owner_column, alice, bob)
+        cur.execute(fix.sql)
+        proof.after = _observe(cur, fix.table, fix.owner_column, alice, bob)
+    if not (proof.before.get("anon_updates") or proof.before.get("alice_updates_bobs_rows")):
+        proof.problems.append(
+            "before the fix nobody could change another user's row: the exposure did not reproduce"
+        )
+    _check_writes(proof)
     proof.proven = not proof.problems
     return proof

@@ -80,6 +80,15 @@ _CREATE_VIEW = re.compile(
     rf"\bcreate\s+(?:or\s+replace\s+)?(?:materialized\s+)?view\s+(?:if\s+not\s+exists\s+)?{_QUALIFIED}([^;]*)",
     re.I,
 )
+_PRIVATE_BUCKET = re.compile(
+    r"invoice|receipt|document|doc|private|upload|attachment|contract|statement|kyc|"
+    r"passport|identity|medical|health|payslip|tax|backup|export",
+    re.I,
+)
+_DROP_POLICY = re.compile(
+    rf"\bdrop\s+policy\s+(?:if\s+exists\s+)?({_IDENT}|'[^']*')\s+on\s+{_QUALIFIED}",
+    re.I,
+)
 _POLICY = re.compile(
     rf"\bcreate\s+policy\s+({_IDENT}|'[^']*')\s+on\s+{_QUALIFIED}([^;]*)",
     re.I,
@@ -200,6 +209,8 @@ def _scan_sql(root: Path, sql_files: list[Path]) -> list[Exposure]:
     created: dict[tuple[str, str], tuple[str, int, int]] = {}
     rls: dict[tuple[str, str], bool] = {}
     disabled_at: dict[tuple[str, str], tuple[str, int, int]] = {}
+    # (schema, table, policy name) -> its exposure, while that always-true policy still stands
+    open_policies: dict[tuple[str, str, str], Exposure] = {}
     out: list[Exposure] = []
     for path in sql_files:
         raw = _read(path)
@@ -255,8 +266,20 @@ def _scan_sql(root: Path, sql_files: list[Path]) -> list[Exposure]:
                 )
             )
 
-        for m in _POLICY.finditer(text):
+        # Creates and drops in statement order: a later migration that drops or replaces an
+        # always-true policy (for example Ari's own fix) clears it.
+        events = sorted(
+            [(m.start(), "create", m) for m in _POLICY.finditer(text)]
+            + [(m.start(), "drop", m) for m in _DROP_POLICY.finditer(text)],
+            key=lambda e: e[0],
+        )
+        for _, what, m in events:
             schema, table = _table_name(m.group(2), m.group(3))
+            key = (schema, table, m.group(1).strip('"').strip("'"))
+            if what == "drop":
+                open_policies.pop(key, None)
+                continue
+            open_policies.pop(key, None)
             body = m.group(4)
             command = re.search(r"\bfor\s+(all|select|insert|update|delete)\b", body, re.I)
             cmd = command.group(1).lower() if command else "all"
@@ -267,24 +290,22 @@ def _scan_sql(root: Path, sql_files: list[Path]) -> list[Exposure]:
             if re.search(r"\bto\s+service_role\b", body, re.I):
                 continue
             line = _line_at(text, m.start())
-            out.append(
-                Exposure(
-                    kind="policy_allows_all",
-                    cwe="CWE-863",
-                    check_category="access_control.ownership",
-                    confidence="high" if re.search(r"\bto\s+(anon|public)\b", body, re.I) else "medium",
-                    path=rel,
-                    line=line,
-                    end_line=_statement_end(text, m.start()),
-                    subject=f"{schema}.{table}",
-                    title=f"A policy lets any user {'change' if cmd != 'insert' else 'add'} rows in {schema}.{table}",
-                    explanation=(
-                        f"The policy's condition is `true`, so it allows {cmd.upper()} on every row "
-                        f"of {schema}.{table} for anyone it applies to, not only the row's owner."
-                    ),
-                    fix="Compare the row's owner column with the signed-in user, for example "
-                    "`using (auth.uid() = user_id) with check (auth.uid() = user_id)`.",
-                )
+            open_policies[key] = Exposure(
+                kind="policy_allows_all",
+                cwe="CWE-863",
+                check_category="access_control.ownership",
+                confidence="high" if re.search(r"\bto\s+(anon|public)\b", body, re.I) else "medium",
+                path=rel,
+                line=line,
+                end_line=_statement_end(text, m.start()),
+                subject=f"{schema}.{table}",
+                title=f"A policy lets any user {'change' if cmd != 'insert' else 'add'} rows in {schema}.{table}",
+                explanation=(
+                    f"The policy's condition is `true`, so it allows {cmd.upper()} on every row "
+                    f"of {schema}.{table} for anyone it applies to, not only the row's owner."
+                ),
+                fix="Compare the row's owner column with the signed-in user, for example "
+                "`using (auth.uid() = user_id) with check (auth.uid() = user_id)`.",
             )
 
         for m in _BUCKET_SQL.finditer(text):
@@ -293,12 +314,15 @@ def _scan_sql(root: Path, sql_files: list[Path]) -> list[Exposure]:
             ids = re.findall(r"'([^']{1,63})'", m.group(1))
             bucket = ids[0] if ids else "a bucket"
             line = _line_at(text, m.start())
+            private_name = bool(_PRIVATE_BUCKET.search(bucket))
             out.append(
                 Exposure(
                     kind="public_bucket",
                     cwe="CWE-552",
                     check_category="access_control.authentication",
-                    confidence="low",
+                    # Public can be intended (avatars, product images); a name that says the
+                    # files are private makes it likelier a mistake.
+                    confidence="medium" if private_name else "low",
                     path=rel,
                     line=line,
                     end_line=_statement_end(text, m.start()),
@@ -314,6 +338,7 @@ def _scan_sql(root: Path, sql_files: list[Path]) -> list[Exposure]:
                 )
             )
 
+    out += open_policies.values()
     for key, on in sorted(rls.items()):
         schema, table = key
         if on or schema != "public" or key not in created:
