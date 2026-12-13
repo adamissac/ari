@@ -213,3 +213,40 @@ def test_a_push_coalesced_behind_a_running_assessment_runs_when_it_ends(client_f
     after = rrqs()
     assert after["f"]["status"] == "started" and after["f"]["assessment_id"]  # newest runs
     assert after["e"]["status"] == "skipped" and "superseded" in after["e"]["reason"]
+
+
+def test_a_pushed_migration_gets_a_full_recheck_inside_the_coalescing_window(
+    client_factory,
+) -> None:
+    from backend.db import assessments
+
+    alice, bob = client_factory("alice"), client_factory("bob")
+    ids = setup_project(alice, bob)
+    post_webhook(alice, push_payload(["app/invoices.py"]))
+    _process()
+    migration = "supabase/migrations/20250102000000_notes.sql"
+
+    def newest(head: str) -> dict:
+        rrqs = alice.get(f"/api/v1/projects/{ids['project']}/reassessments").json()["items"]
+        return next(r for r in rrqs if r["head_sha"] == head)
+
+    # While the first run is open, the migration push waits behind it as a full re-check.
+    post_webhook(alice, push_payload([migration], head="c" * 40, base=HEAD))
+    _process()
+    queued = newest("c" * 40)
+    assert queued["status"] == "coalesced" and queued["scope"] == "full"
+    assert "security-sensitive files changed" in queued["reason"] and migration in queued["reason"]
+
+    # Once nothing is running, a migration seconds later does not wait out the 600 s window,
+    # while an ordinary code push in the same window still does.
+    with transaction() as conn:
+        conn.execute(sa.update(assessments).values(state="FAILED"))
+    post_webhook(alice, push_payload(["app/users.py"], head="d" * 40, base="c" * 40))
+    _process()
+    assert newest("d" * 40)["status"] == "coalesced"
+    post_webhook(alice, push_payload([migration], head="e" * 40, base="d" * 40))
+    _process()
+    started = newest("e" * 40)
+    assert started["status"] == "started" and started["scope"] == "full"
+    asm = alice.get(f"/api/v1/assessments/{started['assessment_id']}").json()["assessment"]
+    assert asm["trigger"] == "monitoring" and asm["commit_sha"] == "e" * 40

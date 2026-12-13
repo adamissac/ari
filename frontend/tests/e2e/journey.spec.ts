@@ -120,6 +120,8 @@ test('one real assessment from scope approval to verified patch', async ({ brows
   const security = alice.locator('li').filter({ has: alice.getByText('security', { exact: true }) }).locator('a[href*="/findings/"]').first();
   await security.click();
   await alice.waitForURL(/\/findings\/fnd_/);
+  // The plain card comes first; the evidence chain sits under Technical details.
+  await alice.getByTestId('technical-details').locator('summary').first().click();
   await expect(alice.getByRole('heading', { name: 'Evidence chain' })).toBeVisible();
   await expect(alice.getByText('Confirmed by Probe')).toBeVisible();
   await expect(alice.getByText('Verify: accepted').first()).toBeVisible();
@@ -145,6 +147,7 @@ test('one real assessment from scope approval to verified patch', async ({ brows
 
   // The overview connects the three pillars with this project's real records.
   await alice.goto(`/projects/${project()}`);
+  await alice.getByTestId('activity').locator('summary').first().click();
   await alice.getByText('Project progress', { exact: true }).click();
   const loop = alice.getByTestId('pillar-loop');
   await expect(loop.getByTestId('loop-review')).toContainText('Review the change');
@@ -167,7 +170,7 @@ test('one real assessment from scope approval to verified patch', async ({ brows
     for (const url of [asmUrl, `/projects/${project()}`, '/projects', '/']) {
       await alice.goto(url);
       if (url === asmUrl) await expect(alice.getByTestId('agent-relay')).toBeVisible();
-      else if (url.startsWith('/projects/')) await expect(alice.getByRole('heading', { name: 'Analytics', exact: true })).toBeVisible();
+      else if (url.startsWith('/projects/')) await expect(alice.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
       else await alice.waitForLoadState('networkidle');
       await expectNoSideScroll(alice);
     }
@@ -206,7 +209,6 @@ test('signed GitHub push appears in the monitoring feed', async ({ browser, requ
   await expect(feed).toContainText('push');
   await expect(feed).toContainText('refs/heads/main');
   await evidenceShot(page, 'monitoring');
-  await expect(page.getByTestId('rl-caveat')).toHaveText('Recommendation from a policy trained in an isolated test environment. Not applied automatically.');
 });
 
 test('connect a repository to a project through the UI', async ({ browser }) => {
@@ -238,21 +240,11 @@ test('connect a repository to a project through the UI', async ({ browser }) => 
   // Connected by name (no App installation): commits are explicitly unavailable, never invented.
   await expect(page.getByTestId('repo-commits-unavailable')).toBeVisible();
 
-  // A repository that cannot be attacked live gets a labelled simulated attack and defense.
-  await page.getByTestId(`simulate-${repoName}`).click();
-  await expect(page.getByTestId('simulated-attack-note')).toContainText(repoName);
-  await expect(page.getByTestId('simulated-attack-note').getByTestId('demo-marker')).toBeVisible();
-  await page.getByTestId('demo-skip').click();
-  await expect(page.getByTestId('demo-commit-message')).toHaveText(`Simulated attack on ${repoName}`);
-
-  // Continuous defense: an attack drill goes through the real detection pipeline, labelled simulated.
-  await page.goto(page.url().replace(/\/simulate.*$/, '/monitoring'));
-  await page.getByTestId('attack-drill-start').click();
-  const report = page.getByTestId('attack-drill-report');
-  await expect(report).toBeVisible({ timeout: 30_000 });
-  await expect(report).toContainText('Detected');
-  await expect(report).toContainText('recommended, not executed');
-  await expect(page.getByTestId('monitoring-feed')).toContainText('log anomaly', { timeout: 15_000 });
+  // Pages removed for the safety-net phase redirect to the project instead of a 404.
+  for (const gone of ['simulate', 'live-defense', 'incidents', 'onboarding']) {
+    await page.goto(`/projects/${seeded.id}/${gone}`);
+    await expect(page).toHaveURL(new RegExp(`/projects/${seeded.id}(/setup)?(\\?|$)`));
+  }
 
   // GitHub onboarding remains available whether or not this account already has repositories.
   await page.goto('/connect');

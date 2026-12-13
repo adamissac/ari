@@ -1,11 +1,10 @@
-"""Actual hosted assessment -> persisted Fortify source archive -> incident closure."""
+"""Actual hosted assessment -> persisted, redacted Fortify regression-test archive."""
 
 import hashlib
 import json
 
 import sqlalchemy as sa
 
-from backend import audit
 from backend.artifacts import ArtifactStore
 from backend.db import (
     finding_records,
@@ -17,15 +16,14 @@ from backend.db import (
 from shared.findings import HardeningRecommendation
 
 
-def test_hosted_fortify_archive_unlocks_real_incident_closure(
+def test_hosted_fortify_archive_is_persisted_redacted_and_linked(
     client_factory, settings_override, monkeypatch, tmp_path
 ):
     from pathlib import Path
 
-    from test_incidents import _action, _approve
     from test_security_agents_host_mode import test_host_mode_full_flow_against_real_backend
 
-    # Redaction changes the stored source bytes; incident evidence must use stored hash.
+    # Redaction changes the stored source bytes; the archive records the original hash.
     import security_agents
 
     tests_dir = Path(security_agents.__file__).resolve().parents[1]
@@ -38,12 +36,11 @@ def test_hosted_fortify_archive_unlocks_real_incident_closure(
     test_host_mode_full_flow_against_real_backend(
         client_factory, settings_override, monkeypatch, tmp_path
     )
-    alice, bob = client_factory("alice"), client_factory("bob")
     with transaction() as conn:
         row = (
             conn.execute(sa.select(findings).where(findings.c.kind == "security")).mappings().one()
         )
-        fid, pid = row["id"], row["project_id"]
+        fid = row["id"]
         records = (
             conn.execute(
                 sa.select(finding_records.c.doc).where(
@@ -100,73 +97,3 @@ def test_hosted_fortify_archive_unlocks_real_incident_closure(
             bundle["tests"][0]["original_verified_source_sha256"]
             == hashlib.sha256((original + "\n# " + marker + "\n").encode()).hexdigest()
         )
-    incident = alice.post(
-        f"/api/v1/projects/{pid}/incidents",
-        json={"title": "Verified demo incident closure", "finding_ids": [fid], "simulated": True},
-    ).json()
-    url = f"/api/v1/incidents/{incident['id']}"
-    assert _action(alice, url, "link", verification_ids=[accepted["id"]]).status_code == 200
-    assert _action(alice, url, "assign_owner", owner=alice.me["user"]["id"]).status_code == 200
-    assert (
-        _action(
-            alice,
-            url,
-            "triage",
-            triage_decision="confirmed_incident",
-            category="authorization",
-            note="Sandbox evidence",
-        ).status_code
-        == 200
-    )
-    assert _action(alice, url, "transition", target_state="analysis").status_code == 200
-    evidence = [
-        {
-            "kind": "artifact",
-            "artifact_id": artifact_id,
-            "sha256": meta["sha256"],
-            "provenance": "agent:fortify",
-        }
-    ]
-    assert (
-        _action(
-            alice,
-            url,
-            "add_closure_criterion",
-            criterion_key="regression-retained",
-            note="Retain verified regression sources",
-        ).status_code
-        == 200
-    )
-    assert (
-        _action(
-            alice,
-            url,
-            "satisfy_closure_criterion",
-            criterion_key="regression-retained",
-            evidence=evidence,
-        ).status_code
-        == 200
-    )
-    result = _action(
-        alice,
-        url,
-        "record_lessons_learned",
-        note="Retain owner-boundary regression sources",
-        evidence=evidence,
-    )
-    assert result.status_code == 200, result.text
-    for target, gate in [
-        ("containment", "containment"),
-        ("eradication", "eradication"),
-        ("recovery", "recovery"),
-        ("closed", "closure"),
-    ]:
-        _approve(alice, bob, url, gate)
-        result = _action(alice, url, "transition", target_state=target)
-        assert result.status_code == 200, result.text
-    assert result.json()["closed_at"]
-    assert alice.get(url).json()["incident"]["state"] == "closed"
-    with transaction() as conn:
-        from backend.services import project_org
-
-        assert audit.verify_chain(conn, project_org(conn, pid))[0]

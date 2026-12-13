@@ -1,4 +1,4 @@
-"""Invariants of the 0.7.0 standards and incident contracts."""
+"""Invariants of the 0.7.0 security standards contracts."""
 
 from __future__ import annotations
 
@@ -8,16 +8,6 @@ import pytest
 from pydantic import ValidationError
 
 from shared.evidence import EvidenceKind, EvidenceRef, SourceSpan
-from shared.incident import (
-    GATED_TRANSITIONS,
-    INCIDENT_TERMINAL,
-    INCIDENT_TRANSITIONS,
-    STATE_CSF,
-    ClosureCriterion,
-    IncidentApproval,
-    IncidentState,
-    can_transition_incident,
-)
 from shared.standards import (
     CVSSAssessment,
     CVSSMetricValue,
@@ -131,33 +121,3 @@ def test_finding_standards_attack_list_only_attack() -> None:
                 classified_at=T,
             )
         )
-
-
-def test_incident_transition_table_is_closed_and_mapped() -> None:
-    assert set(INCIDENT_TRANSITIONS) == set(IncidentState)
-    assert set(STATE_CSF) == set(IncidentState)
-    for state in INCIDENT_TERMINAL:
-        assert INCIDENT_TRANSITIONS[state] == frozenset()
-    assert not can_transition_incident(IncidentState.reported, IncidentState.containment)
-    assert not can_transition_incident(IncidentState.closed, IncidentState.reported)
-    assert set(GATED_TRANSITIONS) == {
-        IncidentState.containment,
-        IncidentState.eradication,
-        IncidentState.recovery,
-        IncidentState.closed,
-    }
-
-
-def test_approval_two_person_rule_and_closure_evidence() -> None:
-    with pytest.raises(ValidationError, match="requester"):
-        IncidentApproval(
-            gate="containment",
-            status="approved",
-            action_summary="block route",
-            requested_by="usr_aaaaaaaa",
-            requested_at=T,
-            decided_by="usr_aaaaaaaa",
-            decided_at=T,
-        )
-    with pytest.raises(ValidationError, match="evidence"):
-        ClosureCriterion(key="k", description="d", satisfied=True, satisfied_by="usr_aaaaaaaa")

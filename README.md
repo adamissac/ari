@@ -10,7 +10,11 @@ HackATL and intended to grow into a real product.
 
 **The one-line concept:** an AI engineering team that understands your software,
 makes sure it works correctly, challenges its security, repairs verified problems,
-and keeps defending it after deployment.
+and re-checks it on every change.
+
+> **Current direction (2026-12):** a safety net for apps built with AI tools (Lovable, Cursor,
+> Claude Code). RL defense, Live Defense and incident handling were removed on the
+> `claude/tender-bohr-0rx9ho` branch; see [the plan](docs/planning/PIVOT_AI_BUILT_APPS.md).
 
 ## The three pillars
 
@@ -18,7 +22,7 @@ and keeps defending it after deployment.
 |---|---|---|
 | 1. Code intelligence, review & repair | *Does the software actually work the way it is supposed to?* | [05](docs/05_CODE_INTELLIGENCE_ENGINE.md), [06](docs/06_CODE_REVIEW_AND_REPAIR.md) |
 | 2. Seven-agent cybersecurity team | *Even if it works, can an attacker exploit it?* | [07](docs/07_SEVEN_AGENT_CYBERTEAM.md), [08](docs/08_AGENT_ORCHESTRATION.md), [agents/](docs/agents/AGENT_CONTRACT.md) |
-| 3. Continuous monitoring & RL defense | *As the software changes and runs, how do we keep it secure?* | [09](docs/09_RL_DEFENSE_SYSTEM.md), [10](docs/10_CONTINUOUS_MONITORING.md), [17](docs/17_RL_EVALUATION_PROTOCOL.md) |
+| 3. Continuous monitoring | *As the software changes, how do we keep it secure?* Each push is re-checked. | [10](docs/10_CONTINUOUS_MONITORING.md) |
 
 The pillars are **not** three products in one dashboard. They share one
 version-aware **Unified Intelligence Layer** ([11](docs/11_SHARED_CONTEXT_AND_MEMORY.md))
@@ -83,10 +87,10 @@ Vercel (frontend) · Railway (backend + PostgreSQL).
 | Area | Status |
 |---|---|
 | Repository skeleton, docs, shared contracts (Pydantic + generated JSON Schema/TS) | ✅ |
-| Backend (FastAPI + PostgreSQL), worker, monitoring ingestion, incidents API | ✅ implemented, tested locally and in CI |
+| Backend (FastAPI + PostgreSQL), worker, GitHub push monitoring | ✅ implemented, tested locally and in CI |
 | Code intelligence, functional reviewer, seven runtime security agents | ✅ implemented; live-model runs are opt-in |
-| RL defense (simulation-only DDQN, evaluation bundles) | ✅ implemented; recommendations are never applied automatically |
-| Frontend console (assessments, findings, approvals, scopes, expectations, monitoring, incidents, settings, Defense Lab) | ✅ implemented; browser e2e against the real local stack with scripted (non-live) model transports |
+| Supabase checks (row-level security, exposed keys, public buckets) for apps Ari cannot run | ✅ implemented; findings stay suspected until a sandbox proof runs |
+| Frontend console (setup, assessments, findings, approvals, scopes, expectations, monitoring, settings) | ✅ implemented; browser e2e against the real local stack with scripted (non-live) model transports |
 | Functional remediation pause/resume, hardened Docker sandbox proof, unified M7 demo | 🚧 in progress (see [coordination/MILESTONES.md](coordination/MILESTONES.md)) |
 | CI | ✅ GitHub Actions workflows in [.github/workflows](.github/workflows) |
 | Infrastructure / deployment | ✅ Hosted pilot: frontend on Vercel, backend and PostgreSQL on Railway ([runbook](docs/deploy/RAILWAY_AND_GITHUB_APP.md)) |
@@ -101,4 +105,4 @@ and [SECURITY.md](SECURITY.md). This project builds offensive-security tooling;
 
 ## Standards alignment
 
-Versioned ATT&CK/D3FEND/CWE catalogs, deterministic CVSS 4.0, persisted incident handling aligned to NIST SP 800-61r3, and OWASP LLM Top 10 2025/2026 platform self-assessments are implemented on this branch. See [standards](standards/README.md), [incident handling](docs/security/NIST_INCIDENT_HANDLING.md), and [OWASP coverage](docs/security/OWASP_LLM_TOP10_COVERAGE.md). Controls have explicit gaps; these are not certification or comprehensive detection claims. The frontend renders the incident lifecycle, approval gates and simulated-drill labels. No production containment is executed.
+Versioned ATT&CK/D3FEND/CWE catalogs, deterministic CVSS 4.0 and OWASP LLM Top 10 2025/2026 platform self-assessments are implemented. See [standards](standards/README.md) and [OWASP coverage](docs/security/OWASP_LLM_TOP10_COVERAGE.md). Controls have explicit gaps; these are not certification or comprehensive detection claims. Incident handling was removed for the safety-net phase.

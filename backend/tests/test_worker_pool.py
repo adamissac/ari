@@ -13,8 +13,6 @@ from backend.db import transaction
 from backend.ops import readiness
 from backend.settings import get_settings
 
-STOP = "live_defense_emergency_stop"
-
 
 class FakeProc:
     def __init__(self, pid: int) -> None:
@@ -62,18 +60,15 @@ def _claimable() -> int:
         return jobs.claimable_count(conn)
 
 
-def test_claimable_count_applies_the_global_cap_and_the_emergency_reserve(settings_override):
-    settings_override(job_max_running_global="2", job_max_running_emergency="1")
+def test_claimable_count_applies_the_global_cap(settings_override):
+    settings_override(job_max_running_global="2")
     for _ in range(3):
         _enqueue()
     assert _claimable() == 2
     _claim(1)
     assert _claimable() == 1
     _claim(2)
-    assert _claimable() == 0  # the third ordinary job waits behind the cap
-    _enqueue(STOP)
-    _enqueue(STOP)
-    assert _claimable() == 1  # one emergency slot, outside the ordinary cap
+    assert _claimable() == 0  # the third job waits behind the cap
 
 
 def test_claimable_count_skips_delayed_and_cancelled_jobs():
@@ -107,12 +102,7 @@ def test_pool_starts_one_worker_per_claimable_job_without_an_idle_worker(setting
     assert pool.tick() == 1  # the only worker is busy
     _claim(started[1].pid)
     _enqueue()
-    assert pool.tick() == 0  # both ordinary slots are taken; a third worker could not claim
-    _enqueue(STOP)
-    assert pool.tick() == 1  # the emergency job gets the last worker
-    _claim(started[2].pid)
-    _enqueue(STOP)
-    assert pool.tick() == 0 and len(started) == 3  # never more than max_workers
+    assert pool.tick() == 0 and len(started) == 2  # both slots taken; a third could not claim
 
 
 def test_pool_forgets_workers_that_left_and_stops_the_rest():

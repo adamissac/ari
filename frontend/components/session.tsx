@@ -129,7 +129,7 @@ function SignIn({ onSignedIn }: { onSignedIn: (me: MeResponse) => void }) {
       title="Sign in to your workspace"
       subtitle="Connect GitHub to pick an organization, a repository and the commits to assess"
       testId="signin"
-      footnote={<><LockIcon /><span>Read-only GitHub access. Sessions are issued by the {BRAND_NAME} control plane; no token is kept in your browser.</span></>}
+      footnote={<><LockIcon /><span>Signing in only reads your GitHub profile. You choose which repositories {BRAND_NAME} can open when you install its GitHub App. No token is kept in your browser.</span></>}
     >
       {/* OAuth must be a full browser navigation to the backend (proxied), not client routing. */}
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}

@@ -53,13 +53,16 @@ from backend.db import (
     first_responder_decisions,
     first_responder_invocations,
     first_responder_modes,
+    fix_requests,
     incidents,
     index_payloads,
     index_snapshots,
     ingest_tokens,
     jobs,
+    live_checks,
     live_controls,
     live_policy_decisions,
+    live_sites,
     monitoring_events,
     patch_candidates,
     projects,
@@ -68,6 +71,7 @@ from backend.db import (
     rl_evaluations,
     runtime_windows,
     snapshots,
+    supabase_watches,
     verification_results,
     webhook_deliveries,
 )
@@ -196,6 +200,7 @@ def purge_project(
         delete(
             finding_records, finding_records.c.finding_id.in_(fnd_ids or [""]), "finding_records"
         )
+        delete(fix_requests, fix_requests.c.project_id == project_id, "fix_requests")
         delete(findings, findings.c.project_id == project_id, "findings")
         delete(agent_runs, agent_runs.c.assessment_id.in_(asm_ids or [""]), "agent_runs")
         delete(
@@ -282,6 +287,9 @@ def purge_project(
             "idempotency_keys",
         )
 
+        delete(supabase_watches, supabase_watches.c.project_id == project_id, "supabase_watches")
+        delete(live_checks, live_checks.c.project_id == project_id, "live_checks")
+        delete(live_sites, live_sites.c.project_id == project_id, "live_sites")
         delete(repositories, repositories.c.project_id == project_id, "repositories")
         delete(projects, projects.c.id == project_id, "projects")
 

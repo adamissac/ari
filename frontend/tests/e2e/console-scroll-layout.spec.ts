@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { completeSetup, env, newUser } from './helpers';
 
-test('console navigation stays in place while Analytics scrolls', async ({ browser }) => {
+test('console navigation stays in place while the overview scrolls', async ({ browser }) => {
   const page = await newUser(browser, 'e2e-alice');
   const projectId = env('E2E_PROJECT_ID');
   const repoId = env('E2E_REPO_ID');
@@ -14,7 +14,9 @@ test('console navigation stays in place while Analytics scrolls', async ({ brows
   for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await page.setViewportSize({ width, height });
     await page.goto(`/projects/${projectId}?repo=${repoId}`);
-    await expect(page.getByRole('heading', { name: 'Analytics', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+    await expect(page.getByTestId('fix-path')).toBeVisible();
+    await page.getByTestId('activity').locator('summary').first().click();
     await expect(page.getByText('Checks run', { exact: true })).toBeVisible();
     await page.waitForTimeout(300);
 
@@ -84,8 +86,8 @@ test('console navigation stays in place while Analytics scrolls', async ({ brows
   }
 
   await page.setViewportSize({ width: 320, height: 700 });
-  await page.goto(`/projects/${projectId}/live-defense?repo=${repoId}`);
-  await expect(page.getByTestId('live-defense')).toBeVisible();
+  await page.goto(`/projects/${projectId}/monitoring?repo=${repoId}`);
+  await expect(page.getByTestId('monitoring-stats')).toBeVisible();
   const overflow = await page.evaluate(() => {
     const width = document.documentElement.clientWidth;
     const elements = [...document.querySelectorAll('body *')].flatMap(element => {
@@ -110,9 +112,9 @@ test('console navigation stays in place while Analytics scrolls', async ({ brows
     }).sort((a, b) => b.rightOverflow - a.rightOverflow || b.scrollOverflow - a.scrollOverflow);
     return { viewport: width, documentWidth: document.documentElement.scrollWidth, elements: elements.slice(0, 20) };
   });
-  console.log(JSON.stringify({ route: 'live-defense', ...overflow }));
+  console.log(JSON.stringify({ route: 'monitoring', ...overflow }));
   expect(overflow.documentWidth).toBeLessThanOrEqual(overflow.viewport);
   if (captureDir) {
-    await page.screenshot({ path: path.join(captureDir, 'live-defense-320.png'), fullPage: false });
+    await page.screenshot({ path: path.join(captureDir, 'monitoring-320.png'), fullPage: false });
   }
 });

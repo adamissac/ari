@@ -2,7 +2,7 @@
 #
 # Build layout (ADR-0001, coordinated in coordination/messages/*-srihith-to-all-contracts-v0.md):
 # every hyphenated top-level directory holds an import-valid Python package with
-# its own pyproject.toml, e.g. `rl-defense/rl_defense`, `security-agents/security_agents`,
+# its own pyproject.toml, e.g. `security-agents/security_agents`,
 # `code-intelligence/code_intelligence`, `code-review/code_review`. Packages owned by
 # other people join the workspace by adding their directory to `members` in their
 # own PR (heavy deps such as torch stay opt-in).
@@ -69,4 +69,4 @@ explicit_package_bases = true
 files = ["shared/shared", "monitoring/monitoring", "standards/standards"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["shared", "standards", "backend", "monitoring", "rl_defense", "security_agents", "code_intelligence", "code_review"]
+known-first-party = ["shared", "standards", "backend", "monitoring", "security_agents", "code_intelligence", "code_review"]

@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { afterSide, beforeSide, splitRows } from '@/lib/before-after';
 import { parseUnifiedDiff } from '@/lib/diff';
 import { GLOSSARY } from '@/lib/glossary';
-import { actionInWords, episodeOutcome, episodeTimeline, policyName, SCORE_METRICS, scoreboard, tradeoffNote } from '@/lib/lab-plain';
-import type { DefenseLabBundle, LabEpisode } from '@/lib/lab-types';
 import { pillarLoop } from '@/lib/pillars';
 import { agentRelay, type RelayTile } from '@/lib/relay';
 
@@ -104,60 +102,8 @@ describe('before / after', () => {
   });
 });
 
-const ci = (mean: number | null, lo: number | null, hi: number | null) => ({ mean, ci95: [lo, hi] as [number | null, number | null] });
-const bundle = {
-  metrics: [
-    { policy: 'ddqn', pooled: { compromise_rate: ci(0.071, 0.05, 0.09), service_uptime: ci(0.944, 0.94, 0.95), false_disruption_rate: ci(0.75, 0.7, 0.8) }, per_scenario: {} },
-    { policy: 'noop', pooled: { compromise_rate: ci(1, 1, 1), service_uptime: ci(1, 1, 1), false_disruption_rate: ci(null, null, null) }, per_scenario: {} },
-  ],
-} as unknown as DefenseLabBundle;
-
-describe('Defense Lab in plain words', () => {
-  it('scores are the bundle values as percentages, with the best marked', () => {
-    const compromise = scoreboard(bundle, SCORE_METRICS.find(m => m.key === 'compromise_rate')!);
-    expect(compromise[0]?.value).toBeCloseTo(7.1);
-    expect(compromise[0]?.lo).toBeCloseTo(5);
-    expect(compromise.map(c => c.best)).toEqual([true, false]);
-    const uptime = scoreboard(bundle, SCORE_METRICS.find(m => m.key === 'service_uptime')!);
-    expect(uptime.map(c => c.best)).toEqual([false, true]);
-    const fd = scoreboard(bundle, SCORE_METRICS.find(m => m.key === 'false_disruption_rate')!);
-    expect(fd[1]?.value).toBeNull();
-  });
-  it('warns, from bundle values, when the best-uptime defender loses most games', () => {
-    expect(tradeoffNote(bundle)).toBe('No single measure tells the whole story: "Does nothing" has the best uptime, but the attacker reached its goal in 100.0% of its evaluation runs.');
-    const fair = { metrics: [bundle.metrics[0]] } as unknown as DefenseLabBundle;
-    expect(tradeoffNote(fair)).toBeNull();
-  });
-  it('policies and actions have plain names, unknown ones stay raw', () => {
-    expect(policyName('ddqn')).toBe('Trained AI defender');
-    expect(policyName('mystery')).toBe('mystery');
-    expect(actionInWords('isolate:db')).toBe('Cut db off from the network');
-    expect(actionInWords('noop')).toBe('Waited and watched');
-    expect(actionInWords('weird:x')).toBe('weird:x');
-  });
-  it('timeline takes the furthest hidden stage per step and marks defender actions', () => {
-    const node = (stage: string) => ({ node: 'n', alert_rate: 0, anomaly_score: 0, monitoring_level: 0, rate_limited: false, isolated: false, reassessment_pending: false, hidden_stage_ground_truth: stage });
-    const ep = { policy: 'ddqn', scenario: 's', episode_seed: 1, training_seed: 0, total_return: 0, compromised: false, impact_nodes: [], steps: [
-      { t: 0, action: 'noop', reward: 0, reward_components: {}, nodes: [node('none'), node('foothold')] },
-      { t: 1, action: 'isolate:api', reward: 0, reward_components: {}, nodes: [node('escalated'), node('none')] },
-    ] } as unknown as LabEpisode;
-    expect(episodeTimeline(ep)).toEqual([{ stage: 'foothold', acted: false, disruptive: false }, { stage: 'escalated', acted: true, disruptive: true }]);
-    expect(episodeOutcome(ep)).toBe('Trained AI defender: the test attacker never reached its goal. The defender acted 1 time in 2 steps.');
-  });
-});
-
 describe('glossary', () => {
   it('defines every term used by the clarity components', () => {
-    for (const t of ['finding', 'scope', 'sandbox', 'patch', 'verification', 'monitoring', 'simulation'] as const) expect(GLOSSARY[t].length).toBeGreaterThan(20);
-  });
-});
-
-describe('lab plain words (redesign)', () => {
-  it('names scenarios and reward parts in plain words with safe fallbacks', async () => {
-    const { rewardWord, scenarioName } = await import('@/lib/lab-plain');
-    expect(scenarioName('eval_stealthy_lowsignal')).toBe('Quiet, stealthy attacker');
-    expect(scenarioName('eval_new_thing')).toBe('new thing');
-    expect(rewardWord('adversary_progress')).toBe('Attacker progress');
-    expect(rewardWord('mystery_part')).toBe('mystery part');
+    for (const t of ['finding', 'scope', 'sandbox', 'patch', 'verification', 'monitoring'] as const) expect(GLOSSARY[t].length).toBeGreaterThan(20);
   });
 });

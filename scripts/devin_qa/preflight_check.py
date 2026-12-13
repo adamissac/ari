@@ -56,7 +56,6 @@ def checks(api_url: str) -> list[Result]:
         "security_agents",
         "code_intelligence",
         "code_review",
-        "rl_defense",
     ):
         results.append(
             Result(

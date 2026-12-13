@@ -3,53 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { describeError } from '@/lib/api';
 import { parseUnifiedDiff } from '@/lib/diff';
 import { duration, githubLink, relativeTime, shortSha } from '@/lib/format';
-import { domain, episodeStory, metricRows, rewardTotals, sampleSize, stepObservation } from '@/lib/lab';
-import type { DefenseLabBundle, LabEpisode } from '@/lib/lab-types';
 import { matchExpectationStatements } from '@/lib/expectations';
 import { findingStory, repoFullNameForEvidence } from '@/lib/finding-story';
 import { latestAssessmentEvent, projectJourney, statesFromLog } from '@/lib/journey';
 import { projectOverview } from '@/lib/overview';
 import { SCOPE_CHECK_CATEGORIES } from '@/lib/scope';
 import { AGENTS, ASSESSMENT_STATE, effectiveScopeStatus, FINDING_STATUS, agentRunSummary, handoffNote, providerLabel, railSteps } from '@/lib/status';
-
-describe('lab episode story', () => {
-  it('uses only the recorded actions and outcome', () => {
-    const episode = {
-      policy: 'ddqn', scenario: 's1', episode_seed: 1, training_seed: 0, total_return: -1,
-      compromised: true, impact_nodes: ['db'],
-      steps: [
-        { t: 0, action: 'isolate:db', reward: -0.2, reward_components: {}, nodes: [] },
-        { t: 1, action: 'noop', reward: -0.1, reward_components: {}, nodes: [] },
-      ],
-    } satisfies LabEpisode;
-    const text = episodeStory(episode);
-    expect(text).toContain('isolate:db');
-    expect(text).toContain('compromised');
-    expect(text).toContain('db');
-    expect(text).toContain('not a live network');
-  });
-});
-
-describe('lab step observation', () => {
-  const node = (name: string, alert: number, hidden: 'none' | 'impact') => ({
-    node: name, alert_rate: alert, anomaly_score: 0, monitoring_level: 0,
-    rate_limited: false, isolated: false, reassessment_pending: false, hidden_stage_ground_truth: hidden,
-  });
-  it('names the highest alert and the recorded action, not the hidden stage', () => {
-    const text = stepObservation({
-      t: 3, action: 'rate_limit:api', reward: 0, reward_components: {},
-      nodes: [node('db', 0.01, 'impact'), node('api', 0.14, 'none'), node('auth', 0.14, 'none')],
-    });
-    expect(text).toContain('0.14 on api, auth');
-    expect(text).toContain('rate-limit api in this test environment');
-    expect(text).not.toContain('impact');
-    expect(text).not.toContain('db');
-  });
-  it('keeps an unknown action as the recorded string', () => {
-    expect(stepObservation({ t: 0, action: 'teleport:db', reward: 0, reward_components: {}, nodes: [] }))
-      .toContain('teleport:db');
-  });
-});
 
 describe('finding expectations', () => {
   it('keeps an id visible when the snapshot has no matching statement', () => {
@@ -391,42 +350,5 @@ describe('error descriptions', () => {
     expect(JSON.stringify(api)).not.toContain('secret');
     expect(describeError(new ProtocolError('Invalid Finding response')).title).toBe('Backend response rejected');
     expect(describeError(new TypeError('Failed to fetch')).title).toBe('Backend unreachable');
-  });
-});
-
-const ci = (mean: number, lo: number, hi: number) => ({ mean, ci95: [lo, hi] as [number, number] });
-const bundle: DefenseLabBundle = {
-  schema_version: '0.1.0', env_id: 'DefenseSimEnv-v0', simulation_only: true, caveat: 'sim', source_run: 'r', git_sha: 'a'.repeat(40),
-  checkpoint_sha256: {}, training_seeds: [0, 1, 2, 3, 4], episodes_per_config_per_seed: 100,
-  scenarios: [{ name: 's1', config_hash: 'h', split: 'eval', horizon: 200, nodes: [], edges: [] }, { name: 's2', config_hash: 'h', split: 'eval', horizon: 200, nodes: [], edges: [] }],
-  metrics: [
-    { policy: 'ddqn', pooled: { return: ci(-29, -32, -26) }, per_scenario: { s1: { return: ci(-10, -12, -8) } } },
-    { policy: 'noop', pooled: { return: ci(-200, -210, -190) }, per_scenario: {} },
-  ],
-  episodes: [],
-};
-
-describe('Defense Lab helpers', () => {
-  it('copies means and CIs verbatim and reports missing values as null', () => {
-    expect(metricRows(bundle, 'return', null)).toEqual([{ policy: 'ddqn', mean: -29, lo: -32, hi: -26 }, { policy: 'noop', mean: -200, lo: -210, hi: -190 }]);
-    expect(metricRows(bundle, 'return', 's1')[1]).toEqual({ policy: 'noop', mean: null, lo: null, hi: null });
-  });
-  it('sample size is seeds × episodes (× scenarios when pooled)', () => {
-    expect(sampleSize(bundle, null)).toBe(1000);
-    expect(sampleSize(bundle, 's1')).toBe(500);
-  });
-  it('domain always contains zero and every CI bound', () => {
-    expect(domain(metricRows(bundle, 'return', null))).toEqual([-210, 0]);
-    expect(domain([])).toEqual([0, 1]);
-  });
-  it('reward totals sum named components up to the current step', () => {
-    const ep: LabEpisode = { policy: 'ddqn', scenario: 's1', episode_seed: 1, training_seed: 0, total_return: -0.5, compromised: false, impact_nodes: [], steps: [
-      { t: 0, action: 'noop', reward: -0.2, reward_components: { action_cost: -0.2, impact: 0 }, nodes: [] },
-      { t: 1, action: 'noop', reward: -0.3, reward_components: { action_cost: -0.1, impact: -0.2 }, nodes: [] },
-    ] };
-    expect(rewardTotals(ep, 1)).toEqual({ action_cost: -0.2, impact: 0 });
-    const all = rewardTotals(ep);
-    expect(all.action_cost).toBeCloseTo(-0.3);
-    expect(all.impact).toBeCloseTo(-0.2);
   });
 });

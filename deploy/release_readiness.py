@@ -312,20 +312,6 @@ def _pg_bin() -> str | None:
         return None
 
 
-def _rl_env(report: Report, t0: float) -> dict[str, str]:
-    ck = REPO / "rl-defense/results/protocol-v1-retrain/checkpoints/ddqn_seed0.pt"
-    topo = REPO / "rl-defense/configs/topology/payments_lite.yaml"
-    if not ck.exists():
-        cands = sorted(REPO.glob("rl-defense/results/**/*.pt"))
-        ck = cands[0] if cands else ck
-    env: dict[str, str] = {}
-    if ck.exists() and topo.exists():
-        env["RL_CHECKPOINT_PATH"] = str(ck)
-        env["RL_CHECKPOINT_SHA256"] = hashlib.sha256(ck.read_bytes()).hexdigest()
-        env["RL_TOPOLOGY_PATH"] = str(topo)
-    return env
-
-
 def _staging_env(tmp: Path, db_url: str, api_port: int, sink_port: int, ops_token: str) -> dict:
     """APP_ENV=staging configuration with present-but-dummy secrets (never live)."""
     env = dict(os.environ)
@@ -411,7 +397,7 @@ def run_local(report: Report, out_dir: Path, keep_db: bool, db_url_override: str
                 "-c",
                 "import sys;from backend.preflight import run;sys.exit(run(['--config','--worker']))",
             ],
-            env={**env, **_rl_env(report, t0)},
+            env=dict(env),
         )
         report.add(
             "preflight.config",
@@ -457,7 +443,7 @@ def run_local(report: Report, out_dir: Path, keep_db: bool, db_url_override: str
         # --- Stage 3: boot API + worker ------------------------------------
         api_port = int(env["API_BASE_URL"].rsplit(":", 1)[1])
         base = f"http://127.0.0.1:{api_port}"
-        api_env = {**env, **_rl_env(report, t0)}
+        api_env = dict(env)
         t0 = time.monotonic()
         api = Proc(
             [
@@ -490,7 +476,7 @@ def run_local(report: Report, out_dir: Path, keep_db: bool, db_url_override: str
         t0 = time.monotonic()
         worker_proc = Proc(
             [sys.executable, "-c", "from backend.cli import worker;worker()"],
-            {**env, **_rl_env(report, t0)},
+            dict(env),
             tmp / "worker-real.log",
         )
         procs.append(worker_proc)
@@ -539,7 +525,7 @@ def run_local(report: Report, out_dir: Path, keep_db: bool, db_url_override: str
         t0 = time.monotonic()
         probe = Proc(
             [sys.executable, "deploy/readiness_worker.py"],
-            {**env, **_rl_env(report, t0)},
+            dict(env),
             tmp / "worker-probe.log",
         )
         procs.append(probe)
@@ -657,7 +643,7 @@ def run_local(report: Report, out_dir: Path, keep_db: bool, db_url_override: str
             time.sleep(7)
             probe2 = Proc(
                 [sys.executable, "deploy/readiness_worker.py"],
-                {**env, **_rl_env(report, t0)},
+                dict(env),
                 tmp / "worker-probe2.log",
             )
             procs.append(probe2)

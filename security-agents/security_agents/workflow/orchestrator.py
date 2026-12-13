@@ -38,6 +38,7 @@ from ..contracts import (
     AuditEvent,
     AuthorizedScope,
     Budget,
+    Confidence,
     ErrorCode,
     EvidenceRef,
     HardeningRecommendation,
@@ -49,6 +50,7 @@ from ..contracts import (
     RemediationPlan,
     RootCause,
     SeverityAssessment,
+    SourceSpan,
     Usage,
     ValidationOutcome,
     ValidationResult,
@@ -570,7 +572,11 @@ class Orchestrator:
             # The functional review still runs on the commit; the security agents have no
             # attack surface they can serve and test, so they are skipped and labelled.
             self._goto(AssessmentState.FUNCTIONAL_REVIEW, "functional review only: " + note)
-            self._goto(AssessmentState.RECON, "skipped: " + note)
+            # A Supabase app has no server Ari can start, but its schema and browser code can
+            # still be read: record what they expose as flagged (never confirmed) findings.
+            flagged = self._supabase_exposures()
+            recon = f"static Supabase checks flagged {flagged}; agents skipped: " if flagged else "skipped: "
+            self._goto(AssessmentState.RECON, recon + note)
             return self._report_or_wait(note)
 
         # ---- FUNCTIONAL_REVIEW is Sai's pillar; we record the baseline it needs.
@@ -725,6 +731,71 @@ class Orchestrator:
                 "recipe to serve them (ADR-0023); security agents skipped"
             )
         return None
+
+    def _supabase_exposures(self) -> int:
+        """Run the deterministic Supabase checks on the snapshot and adopt each exposure as a
+        hypothesis citing the file and line that shows it. Nothing is executed, so every one
+        stays `hypothesis` (flagged); a previously refuted key is not raised again."""
+        from ..checks.supabase_static import scan
+        from ..standards.fields import cwe_entry
+
+        result = scan(self.intel.snapshot.root)
+        if not result.exposures:
+            return 0
+        sha = self.intel.snapshot.commit_sha
+        refuted = set(self.history.refuted_keys())
+        hypotheses: list[Hypothesis] = []
+        for e in result.exposures[: self.config.max_hypotheses_to_validate * 4]:
+            if not self.intel.snapshot.exists(e.path):
+                continue
+            if hypothesis_key(e.cwe, e.path, e.subject) in refuted:
+                continue
+            cwe = cwe_entry(e.cwe)
+            drafted = (
+                self._drafted_fix(e.kind, e.subject)
+                if e.kind in ("rls_disabled", "policy_allows_all")
+                else ""
+            )
+            hypotheses.append(
+                Hypothesis(
+                    weakness_class=e.cwe,
+                    title=e.title,
+                    rationale=(
+                        f"{e.explanation}\n\nHow to fix: {e.fix}\n\n{drafted}"
+                        f"Found by a static check ({e.kind}) that reads the repository; nothing was "
+                        "run against a database, so this is flagged, not confirmed."
+                    ),
+                    cited_spans=[
+                        EvidenceRef(
+                            path=e.path,
+                            sha=sha,
+                            span=SourceSpan(start_line=e.line, end_line=max(e.line, e.end_line)),
+                            symbol=e.subject,
+                            provenance="static_analysis",
+                        )
+                    ],
+                    confidence=Confidence(e.confidence),
+                    suggested_check_category=e.check_category,
+                    cwe_name=cwe.name,
+                    cwe_mapping_usage=str(cwe.detail.get("mapping_usage", "")),
+                    cwe_catalog_version=cwe.catalog_version,
+                )
+            )
+        self._adopt(hypotheses, "supabase_static")
+        return len(hypotheses)
+
+    def _drafted_fix(self, kind: str, table: str) -> str:
+        """The migration Ari would add for a table with row-level security off, or with a
+        write policy that allows every row, drafted from the repository's SQL text only.
+        Nothing is applied or run here: the text is shown so a person can review it, and it is
+        labelled as not yet proven."""
+        from ..checks.supabase_fix import NoFix, draft_policy_fix, draft_rls_fix
+
+        root = self.intel.snapshot.root
+        fix = draft_rls_fix(root, table) if kind == "rls_disabled" else draft_policy_fix(root, table)
+        if isinstance(fix, NoFix):
+            return f"No fix drafted: {fix.reason}.\n\n"
+        return f"Drafted fix (not yet applied or proven) as a new migration, {fix.path}:\n\n{fix.sql}\n"
 
     def _recipe(self) -> dict[str, Any]:
         path = self.intel.snapshot.root / "build_recipe.json"

@@ -1,7 +1,10 @@
 name: rl-defense
 
-# Release gate: runs on every PR and push to main so `rl-tests` always reports;
-# unrelated diffs are marked SKIPPED in the job summary.
+# The RL defense subsystem was removed in the AI-built-app pivot (see
+# docs/planning/SESSION_HANDOFF.md). Branch protection on main still lists
+# `rl-tests` and `rl-integration` as required checks, so these jobs keep reporting
+# and say plainly that there is nothing left to test. Drop both checks from the
+# branch protection settings, then delete this file.
 on:
   pull_request:
   push:
@@ -13,43 +16,19 @@ permissions:
 jobs:
   rl-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: rl-defense
-    env:
-      GATE_GLOBS: "standards/**,rl-defense/**,shared/shared/rl.py,shared/shared/ids.py,shared/shared/base.py,.github/workflows/rl.yml"
+    timeout-minutes: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # retained evidence audits resolve the original execution commit
-      - name: Release gate — does this suite apply to the diff?
-        id: gate
-        working-directory: ${{ github.workspace }}
-        run: >-
-          python3 scripts/ci/path_gate.py
-          --base "${{ github.event.pull_request.base.sha || github.event.before }}"
-          --globs "$GATE_GLOBS"
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        if: steps.gate.outputs.run == 'true'
-      - name: Install (CPU-only torch)
-        if: steps.gate.outputs.run == 'true'
+      - name: RL defense removed
         run: |
-          uv venv --python 3.12 .venv
-          uv pip install --python .venv/bin/python --index-url https://download.pytorch.org/whl/cpu torch
-          uv pip install --python .venv/bin/python -e ../standards -e ../shared -e ".[dev]"
-          # frozen duration-screen evidence verifies only against its recorded pins
-          uv pip install --python .venv/bin/python -r results/duration-screen/frozen/requirements.txt
-      - name: Lint
-        if: steps.gate.outputs.run == 'true'
+          echo "RL defense was removed from the repository; no RL code remains to test." | tee -a "$GITHUB_STEP_SUMMARY"
+          test ! -d rl-defense || { echo "rl-defense/ exists again; restore the real suite"; exit 1; }
+  rl-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: RL defense removed
         run: |
-          .venv/bin/ruff check rl_defense tests
-          .venv/bin/ruff format --check rl_defense tests
-      - name: Tests (check_env, determinism, DDQN math, short training + eval)
-        if: steps.gate.outputs.run == 'true'
-        run: .venv/bin/python -m pytest -q
-      - name: Smoke train (20k steps, CPU) and reload checkpoint
-        if: steps.gate.outputs.run == 'true'
-        run: |
-          .venv/bin/python -m rl_defense.train --seed 0 --steps 20000 --run-dir runs/ci --log-every 5000
-          .venv/bin/python -c "from rl_defense.api import load_policy; print(load_policy('runs/ci/ddqn_seed0.pt').policy_version)"
+          echo "RL defense was removed from the repository; no RL integration remains to test." | tee -a "$GITHUB_STEP_SUMMARY"
+          test ! -d rl-defense || { echo "rl-defense/ exists again; restore the real suite"; exit 1; }

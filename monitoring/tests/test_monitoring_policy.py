@@ -1,6 +1,14 @@
 from __future__ import annotations
 
-from monitoring.api import Action, Ignored, decide, matches_any, normalize_github, path_only_impact
+from monitoring.api import (
+    Action,
+    Ignored,
+    decide,
+    matches_any,
+    normalize_github,
+    path_only_impact,
+    sensitive_paths,
+)
 from shared.monitoring import ReassessmentScope
 from shared.tenancy import TriggerPolicy
 
@@ -156,3 +164,25 @@ def test_malformed_nested_fields_do_not_crash() -> None:
     assert (
         not isinstance(change, Ignored) and change.changed_paths == () and not change.paths_complete
     )
+
+
+def test_security_sensitive_changes_get_a_full_recheck_without_waiting() -> None:
+    migration = "supabase/migrations/20250102000000_notes.sql"
+    d = _decide([migration, "src/App.tsx"], seconds_since_last_monitoring_assessment=30)
+    assert d.action is Action.assess and d.scope is ReassessmentScope.full
+    assert d.sensitive_paths == (migration,)
+    assert migration in d.reason and "security-sensitive" in d.reason
+    # A rules file under docs/ is not skipped as documentation.
+    assert _decide(["docs/firestore.rules"]).action is Action.assess
+    # Still never without scope, and an open run still coalesces (its follow-up picks it up).
+    blocked = _decide([migration], has_active_scope=False)
+    assert blocked.action is Action.blocked_no_scope and blocked.sensitive_paths == (migration,)
+    assert _decide([migration], open_monitoring_assessment=True).action is Action.coalesced
+    assert _decide([migration], policy=TriggerPolicy(enabled=False)).action is Action.record_only
+
+
+def test_sensitive_paths() -> None:
+    assert sensitive_paths(
+        ["src/a.ts", ".env.local", "app/next.config.mjs", "firestore.rules", "vercel.json"]
+    ) == (".env.local", "app/next.config.mjs", "firestore.rules", "vercel.json")
+    assert sensitive_paths(["README.md", "src/env.ts", "tests/x.py"]) == ()

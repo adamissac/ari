@@ -4,6 +4,7 @@ import { findingStandards, type FindingDetail, type FindingRecord, type PatchVie
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { BeforeAfter } from '@/components/before-after';
+import { FixAction, fixInProgress } from '@/components/fix-path';
 import { ExpectationLinks } from '@/components/expectation-links';
 import { ArtifactPeek, EvidenceList } from '@/components/evidence';
 import { PatchDeliveryStatus } from '@/components/patch-delivery-status';
@@ -34,6 +35,7 @@ export default function FindingPage() {
   const { project, repos } = useProject();
   const detail = useResource(`finding:${id}`, s => api().finding(id, { signal: s }));
   const patches = useResource(`patches:${id}`, s => api().patches(id, { signal: s }));
+  const problem = useResource(`problem:${id}`, s => api().problem(id, { signal: s }), 3000, p => fixInProgress(p.fix));
   return (
     <Async resource={detail} label="finding">
       {d => {
@@ -60,6 +62,21 @@ export default function FindingPage() {
               {' '}· confidence {(d.finding.confidence * 100).toFixed(0)}%
             </>}
           />
+          <section className="problem-card" aria-label="In plain words" data-testid="problem-card">
+            {problem.status === 'ready' ? (
+              <>
+                <h2 className="problem-card-label">What leaked</h2>
+                <p className="problem-card-what">{problem.data.what}</p>
+                <h2 className="problem-card-label">Why it matters</h2>
+                <p className="problem-card-why">{problem.data.why}</p>
+                <div className="mt-4"><FixAction problem={problem.data} canFix onChange={problem.reload} /></div>
+              </>
+            ) : problem.status === 'error'
+              ? <ErrorState error={problem.error} onRetry={problem.reload} context="Could not load the plain summary" />
+              : <p role="status" className="text-sm text-muted"><span aria-hidden="true" className="loading-dot" />Loading…</p>}
+          </section>
+          <details className="project-detail mt-6" data-testid="technical-details">
+          <summary>Technical details</summary>
           <RunProvenance assessmentId={d.finding.assessment_id} />
           <Panel title="What happened">
             <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="finding-story">
@@ -121,6 +138,7 @@ export default function FindingPage() {
           </div>
           )}
           </RepoScope>
+          </details>
         </>
         );
       }}
@@ -220,7 +238,7 @@ function EvidenceChain({ detail, patches, repo, projectId }: { detail: FindingDe
           {hyps.length > 0 && hyps.map(h => (
             <div key={h.id} className="mb-2">
               <p className="text-xs"><Tag tone="info">{h.weakness_class}</Tag> confidence {(h.confidence * 100).toFixed(0)}% · check category <Mono>{h.suggested_check_category}</Mono></p>
-              <p className="mt-1 text-sm text-muted">{h.rationale}</p>
+              <p className="mt-1 whitespace-pre-line break-words text-sm text-muted">{h.rationale}</p>
               <div className="mt-1"><EvidenceList items={h.cited_spans} repoFullName={repo} /></div>
             </div>
           ))}

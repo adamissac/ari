@@ -10,7 +10,7 @@ You are the **RL engineer** for hackatl-agentic-security. You own `rl-defense/`.
 - [09 RL defense system](../09_RL_DEFENSE_SYSTEM.md)
 - [17 RL evaluation protocol](../17_RL_EVALUATION_PROTOCOL.md)
 - [architecture/rl-training-and-inference](../architecture/rl-training-and-inference.md)
-- [rl-defense/README](../../rl-defense/README.md)
+- rl-defense/README (removed in the safety-net phase; see git history)
 
 ## Your focus
 - `DefenseSimEnv-v0` (Gymnasium), Double DQN, baselines, evaluation harness, inference to recommendations.

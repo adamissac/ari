@@ -96,12 +96,6 @@ def test_two_org_isolation_by_id_substitution(client_factory, reference) -> None
         ("GET", f"/api/v1/projects/{p}/events"),
         ("GET", f"/api/v1/projects/{p}/reassessments"),
         ("GET", f"/api/v1/projects/{p}/approvals"),
-        ("GET", f"/api/v1/projects/{p}/defense-recommendations"),
-        ("GET", f"/api/v1/projects/{p}/defense-health"),
-        ("GET", f"/api/v1/projects/{p}/pilot-report"),
-        ("GET", f"/api/v1/projects/{p}/ingest-tokens"),
-        ("GET", f"/api/v1/projects/{p}/applications"),
-        ("GET", f"/api/v1/projects/{p}/control-grants"),
         ("GET", f"/api/v1/jobs/{uuid.uuid4().hex[:8]}"),
     ]
     for method, url in probes:

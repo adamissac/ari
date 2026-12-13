@@ -147,3 +147,71 @@ def _probe_transcript_calls(client, runs):
     art = client.get(f"/api/v1/artifacts/{probe['transcript_artifact_id']}")
     assert art.status_code == 200
     return _json.loads(art.content)["tool_invocations"]
+
+
+def test_a_supabase_app_gets_static_findings_through_the_real_backend(
+    client_factory, settings_override, monkeypatch, tmp_path
+):
+    """The usual Lovable/Bolt export (Vite + Supabase, no server routes): the seven agents are
+    skipped, but the static Supabase checks reach the database as suspected findings with their
+    own provenance, and no model is called."""
+    app = tmp_path / "app"
+    (app / "supabase" / "migrations").mkdir(parents=True)
+    (app / "supabase" / "migrations" / "20250101000000_init.sql").write_text(
+        "create table public.notes (id uuid primary key, user_id uuid, body text);\n",
+        encoding="utf-8",
+    )
+    (app / "package.json").write_text(
+        '{"dependencies": {"@supabase/supabase-js": "^2", "vite": "^5"}}', encoding="utf-8"
+    )
+    (app / "src").mkdir()
+    (app / "src" / "main.tsx").write_text(
+        "import { createClient } from '@supabase/supabase-js'\n"
+        "export const db = createClient(import.meta.env.VITE_SUPABASE_URL,\n"
+        "  import.meta.env.VITE_SUPABASE_ANON_KEY)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SECURITY_AGENTS_TARGET_DIR", str(app))
+    monkeypatch.setenv("SECURITY_AGENTS_WORKDIR", str(tmp_path / "w"))
+    settings_override(
+        orchestrator_factory="security_agents.api:build_orchestrator", security_sandbox="local-dev"
+    )
+
+    def no_model() -> None:
+        raise AssertionError("no model may be called for a static-only assessment")
+
+    llm.TRANSPORT_OVERRIDE = no_model
+    alice, bob = client_factory("alice"), client_factory("bob")
+    add_member(alice.me["memberships"][0]["organization"]["id"], bob.me["user"]["id"])
+    pid = alice.post("/api/v1/projects", json={"name": "lovable-app"}).json()["id"]
+    rid = alice.post(
+        f"/api/v1/projects/{pid}/repositories", json={"full_name": "acme/lovable-app"}
+    ).json()["id"]
+    sid = alice.post(
+        f"/api/v1/projects/{pid}/scopes",
+        json={
+            "name": "s",
+            "expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+            "targets": [
+                {"kind": "sandbox_build", "repo_id": rid, "build_recipe_ref": "build_recipe.json"}
+            ],
+            "allowed_check_categories": ["access_control.authentication"],
+        },
+    ).json()["id"]
+    assert bob.post(f"/api/v1/scopes/{sid}/approve").status_code == 200
+    asm = alice.post(
+        f"/api/v1/projects/{pid}/assessments",
+        json={"scope_id": sid, "repo_id": rid, "commit_sha": "c" * 40},
+    ).json()["assessment"]["id"]
+
+    worker.drain(kinds=["run_assessment"])
+    detail = alice.get(f"/api/v1/assessments/{asm}").json()
+    assert detail["assessment"]["state"] == "COMPLETED", detail["assessment"]
+    assert detail["agent_runs"] == []
+    [summary] = detail["findings"]
+    finding = alice.get(f"/api/v1/findings/{summary['id']}").json()["finding"]
+    assert finding["status"] == "hypothesis"
+    assert "Row-level security is off for public.notes" in finding["title"]
+    [evidence] = finding["evidence"]
+    assert evidence["path"] == "supabase/migrations/20250101000000_init.sql"
+    assert evidence["provenance"] == "static:supabase"

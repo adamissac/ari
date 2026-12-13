@@ -7,13 +7,6 @@ set -eu
 # Empty = legacy impact-gated monitoring policy; set * or a comma-separated list of GitHub logins for per-commit full runs.
 export GITHUB_AUTO_COMMIT_AUTHORS="${GITHUB_AUTO_COMMIT_AUTHORS-}"
 
-# RL defense policy retrained from results/protocol-v1/candidate.yaml (seed 0); the worker
-# refuses a checkpoint whose sha256 differs from this pin.
-RL_DIR=/app/rl-defense
-export RL_CHECKPOINT_PATH="${RL_CHECKPOINT_PATH-$RL_DIR/results/protocol-v1-retrain/checkpoints/ddqn_seed0.pt}"
-export RL_CHECKPOINT_SHA256="${RL_CHECKPOINT_SHA256-666145e00d4ee3b9a1839179d9d9aca5a245c20fe7a173e2cb960e34e0393fe8}"
-export RL_TOPOLOGY_PATH="${RL_TOPOLOGY_PATH-$RL_DIR/configs/topology/payments_lite.yaml}"
-
 # Product model policy: Haiku 5.5 only, including every agent and fast path.
 export ANTHROPIC_MODEL=claude-haiku-5-5
 export ANTHROPIC_MODEL_FAST=claude-haiku-5-5
@@ -26,9 +19,8 @@ hackatl-preflight --config --worker
 
 hackatl-migrate
 
-# Up to three workers by default. Ordinary jobs may hold all but one of them, so two commits
-# run at once and the rest wait their turn; an emergency stop, rollback or expiry is claimed
-# outside that cap and always finds a free worker. Raise WORKER_PROCESSES to run more at once.
+# Up to three workers by default. Jobs may hold all but one of them, so two commits run at
+# once and the rest wait their turn. Raise WORKER_PROCESSES to run more at once.
 # Jobs are claimed with SKIP LOCKED, so they never run the same job twice.
 # Memory is what the host bills for, so no worker sits idle: the pool starts one when a job
 # is waiting and it exits after WORKER_IDLE_EXIT_S (60) without work. WORKER_ON_DEMAND=false

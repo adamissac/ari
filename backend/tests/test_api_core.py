@@ -292,13 +292,10 @@ def test_placeholder_settings_mean_unconfigured() -> None:
 
     s = Settings(
         _env_file=None,
-        rl_checkpoint_path="",
-        rl_topology_path="  ",
         github_app_id="replace-me",
         github_webhook_secret="replace-me",
         anthropic_api_key="",
         anthropic_model_fast="replace-me",
     )
-    assert s.rl_checkpoint_path is None and s.rl_topology_path is None
     assert s.github_app_id is None and s.github_webhook_secret is None
     assert s.anthropic_api_key is None and s.anthropic_model_fast is None

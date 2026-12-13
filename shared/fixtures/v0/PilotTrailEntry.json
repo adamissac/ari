@@ -1,7 +1,0 @@
-{
-  "action": "ingest_token.created",
-  "at": "2026-10-17T01:00:00Z",
-  "detail": "shown_once",
-  "subject_id": "itk_01JFIXTURE0000000000000ITK",
-  "subject_type": "ingest_token"
-}

@@ -13,7 +13,6 @@ import sqlalchemy as sa
 from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import Field
 
 from backend import audit, jobs
 from backend.api.deps import (
@@ -39,7 +38,6 @@ from backend.db import (
     assessments,
     audit_events,
     authorized_scopes,
-    defense_recommendations,
     deploy_commit_mappings,
     finding_records,
     findings,
@@ -49,7 +47,6 @@ from backend.db import (
     projects,
     reassessment_requests,
     repositories,
-    rl_evaluations,
     snapshots,
     transaction,
     users,
@@ -103,7 +100,7 @@ from shared.assessment import (
     AssessmentTrigger,
 )
 from shared.audit import ActorType, AuditEvent
-from shared.base import ShortText, StrictModel, utcnow
+from shared.base import StrictModel, utcnow
 from shared.errors import ErrorCode
 from shared.events import StreamEvent
 from shared.evidence import ArtifactKind
@@ -111,7 +108,6 @@ from shared.findings import Finding, FindingStatus, PatchCandidate, StatusChange
 from shared.ids import IdPrefix, new_id
 from shared.intelligence import Snapshot, SnapshotRef, SnapshotStatus
 from shared.monitoring import MonitoringEvent, ReassessmentRequest
-from shared.rl import DefenseRecommendation, PlatformFacts, RLEvaluation, RLExplanation
 from shared.scope import (
     Approval,
     ApprovalStatus,
@@ -2181,140 +2177,6 @@ def reassessments(project_id: str, request: Request) -> dict[str, Any]:
         ).scalars()
         return {
             "items": [ReassessmentRequest.model_validate(d).model_dump(mode="json") for d in docs],
-            "next_cursor": None,
-        }
-
-
-@router.get("/projects/{project_id}/defense-recommendations")
-def list_recommendations(
-    project_id: str,
-    request: Request,
-    limit: int = Query(50, ge=1, le=200),
-    cursor: str | None = None,
-) -> dict[str, Any]:
-    """Newest first; ``next_cursor`` is set when older recommendations exist."""
-    t = defense_recommendations
-    with transaction() as conn:
-        require_project(conn, _user(conn, request), project_id)
-        rows = conn.execute(
-            sa.select(t.c.created_at, t.c.id, t.c.doc)
-            .where(t.c.project_id == project_id, *_keyset_where(t, cursor))
-            .order_by(t.c.created_at.desc(), t.c.id.desc())
-            .limit(limit + 1)
-        ).all()
-        docs, nxt = _keyset_page(rows, limit)
-        return {
-            "items": [
-                DefenseRecommendation.model_validate(d).model_dump(mode="json") for d in docs
-            ],
-            "next_cursor": nxt,
-            "label": "simulation-derived decision support; never executed automatically",
-        }
-
-
-@router.get("/defense-recommendations/{rec_id}/explanation", response_model=RLExplanation)
-def recommendation_explanation(rec_id: str, request: Request) -> RLExplanation:
-    with transaction() as conn:
-        user = _user(conn, request)
-        row = (
-            conn.execute(
-                sa.select(defense_recommendations).where(defense_recommendations.c.id == rec_id)
-            )
-            .mappings()
-            .first()
-        )
-        if row is None or row["project_id"] is None:
-            raise not_found("recommendation")
-        require_project(conn, user, row["project_id"])
-        if row["explanation"] is None:
-            raise not_found("explanation")
-        return RLExplanation.model_validate(row["explanation"])
-
-
-class RecommendRequest(StrictModel):
-    facts: PlatformFacts | None = None
-
-
-@router.post("/projects/{project_id}/defense-recommendations", status_code=202)
-def request_recommendation(
-    project_id: str, body: RecommendRequest, request: Request
-) -> dict[str, Any]:
-    with transaction() as conn:
-        user = _user(conn, request)
-        require_project(conn, user, project_id, MemberRole.member)
-        limiter.check(f"rl_recommend:{user.id}", 20, 3600)
-        job_id, _ = jobs.enqueue(
-            conn,
-            "rl_recommend",
-            {
-                "project_id": project_id,
-                "facts": body.facts.model_dump(mode="json") if body.facts else None,
-            },
-        )
-        return {"job_id": job_id}
-
-
-class RLEvaluationImport(StrictModel):
-    protocol_version: ShortText
-    checkpoint_ids: list[str] = Field(default_factory=list)
-    summary: dict[str, Any]
-
-
-@router.post("/projects/{project_id}/rl-evaluations", status_code=201, response_model=RLEvaluation)
-def import_rl_evaluation(
-    project_id: str, body: RLEvaluationImport, request: Request
-) -> RLEvaluation:
-    """Persist a protocol-17 eval_summary.json verbatim (as produced by rl_defense.evaluate)."""
-    with transaction() as conn:
-        user = _user(conn, request)
-        org_id, _ = require_project(conn, user, project_id, MemberRole.owner)
-        if len(json.dumps(body.summary)) > 5_000_000:
-            raise ApiError(ErrorCode.PAYLOAD_TOO_LARGE, "summary too large", 413)
-        ref = ArtifactStore().put_json(
-            conn, body.summary, kind=ArtifactKind.rl_eval_summary, project_id=project_id
-        )
-        ev = RLEvaluation(
-            id=new_id(IdPrefix.rle),
-            protocol_version=body.protocol_version,
-            checkpoint_ids=body.checkpoint_ids,
-            summary_artifact_id=ref.id,
-            summary_sha256=ref.sha256,
-            created_at=utcnow(),
-        )
-        conn.execute(
-            sa.insert(rl_evaluations).values(
-                id=ev.id, doc={**ev.model_dump(mode="json"), "project_id": project_id}
-            )
-        )
-        _audit(
-            conn,
-            org_id,
-            project_id,
-            user,
-            "rl.evaluation_imported",
-            "rl_evaluation",
-            ev.id,
-            sha256=ref.sha256,
-        )
-        return ev
-
-
-@router.get("/projects/{project_id}/rl-evaluations")
-def list_rl_evaluations(project_id: str, request: Request) -> dict[str, Any]:
-    with transaction() as conn:
-        require_project(conn, _user(conn, request), project_id)
-        docs = conn.execute(
-            sa.select(rl_evaluations.c.doc)
-            .where(rl_evaluations.c.doc["project_id"].astext == project_id)
-            .order_by(rl_evaluations.c.created_at.desc())
-        ).scalars()
-        return {
-            "items": [
-                RLEvaluation.model_validate(
-                    {k: v for k, v in d.items() if k != "project_id"}
-                ).model_dump(mode="json")
-                for d in docs
-            ],
             "next_cursor": None,
         }
 

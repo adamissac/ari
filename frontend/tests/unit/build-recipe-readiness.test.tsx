@@ -28,7 +28,7 @@ afterEach(cleanup);
 it.each([
   ['recipe.pr_opened', 'PR opened', 'Ari opened a pull request adding build_recipe.json'],
   ['recipe.skipped', 'Skipped', 'No supported build command'],
-  ['recipe.unsupported', 'Unsupported', 'Language is not supported'],
+  ['recipe.unsupported', "Can't run this app yet", 'Language is not supported'],
   ['recipe.invalid', 'Invalid', 'missing build command'],
   ['recipe.failed', 'Failed', 'Recipe generation failed'],
 ])('maps %s to its readiness status', (action, status, text) => {
@@ -101,19 +101,53 @@ it('marks a no-result search as truncated after four pages and explains the limi
   expect(screen.getByText('No build-recipe result in the 2,000 most recent audit events for this project.')).toBeTruthy();
 });
 
-it('lets the owner retry a failed or invalid recipe, but not an unsupported one', async () => {
+it('lets the owner retry a failed, invalid or unsupported recipe', async () => {
   const reload = vi.fn();
   mocks.retryBuildRecipe.mockResolvedValue({ job_id: 'job_1', queued: true });
   mocks.useResource.mockReturnValue({ status: 'ready', data: { items: [event('recipe.failed', { reason: 'Repository not found' })] }, reload });
   render(<BuildRecipeReadiness projectId="prj_12345678" repo={repo()} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Retry build recipe' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
   expect(await screen.findByText(/Retry queued/)).toBeTruthy();
   expect(mocks.retryBuildRecipe).toHaveBeenCalledWith('rep_12345678');
   expect(reload).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   expect(reload).toHaveBeenCalledTimes(2);
   cleanup();
+  // An app Ari cannot run yet is not a dead end: after adding routes or rules, check again.
   mocks.useResource.mockReturnValue({ status: 'ready', data: { items: [event('recipe.unsupported', { reason: 'Go' })] }, reload });
   render(<BuildRecipeReadiness projectId="prj_12345678" repo={repo()} />);
-  expect(screen.queryByRole('button', { name: 'Retry build recipe' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
+});
+
+it('explains an unsupported app in plain words from its stable code', () => {
+  mocks.useResource.mockReturnValue({
+    status: 'ready',
+    data: { items: [event('recipe.unsupported', { reason: 'no FastAPI app, and no Node app with testable routes or Firestore rules', code: 'no_runnable_app' })] },
+    reload: vi.fn(),
+  });
+  render(<BuildRecipeReadiness projectId="prj_12345678" repo={repo()} />);
+  const box = screen.getByTestId('recipe-unsupported');
+  expect(box.textContent).toMatch(/could not find a part of this app it can start/);
+  expect(box.textContent).toMatch(/still reviews each commit/);
+  expect(box.textContent).toMatch(/unconfirmed until it can run the app/);
+  expect(box.textContent).not.toMatch(/FastAPI app, and no Node app/); // the internal reason is not shown
+  cleanup();
+  mocks.useResource.mockReturnValue({
+    status: 'ready',
+    data: { items: [event('recipe.unsupported', { reason: 'deploy/sandbox_target.py already exists', code: 'harness_exists' })] },
+    reload: vi.fn(),
+  });
+  render(<BuildRecipeReadiness projectId="prj_12345678" repo={repo()} />);
+  expect(screen.getByTestId('recipe-unsupported').textContent).toMatch(/will not write a recipe over it/);
+  cleanup();
+  mocks.useResource.mockReturnValue({
+    status: 'ready',
+    data: { items: [event('recipe.unsupported', { reason: 'no FastAPI app', code: 'no_runnable_app', stack: 'supabase' })] },
+    reload: vi.fn(),
+  });
+  render(<BuildRecipeReadiness projectId="prj_12345678" repo={repo()} />);
+  const supabase = screen.getByTestId('recipe-unsupported').textContent ?? '';
+  expect(supabase).toMatch(/Supabase app/);
+  expect(supabase).toMatch(/row-level security/);
+  expect(supabase).toMatch(/stay unconfirmed/);
 });
