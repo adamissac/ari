@@ -184,6 +184,20 @@ export class ApiClient {
     if (typeof r.id !== 'string') throw new ProtocolError('Invalid live check');
     return r as { id: string; state: string };
   }
+  /** Problems in plain words, one per stable key, with open/fixed and the latest fix request. */
+  async problems(projectId: string, options?: RequestOptions & { repoId?: string }): Promise<ProblemList> {
+    const query = options?.repoId === undefined ? '' : `?repo_id=${segment(options.repoId)}`;
+    const r = object(await this.request(`/projects/${segment(projectId)}/problems${query}`, RAW, options), 'problems');
+    if (!Array.isArray(r.items) || typeof r.open !== 'number' || typeof r.fixed !== 'number') throw new ProtocolError('Invalid problems');
+    return { items: r.items.map(problem), open: r.open, fixed: r.fixed };
+  }
+  async problem(findingId: string, options?: RequestOptions): Promise<Problem> {
+    return problem(await this.request(`/findings/${segment(findingId)}/problem`, RAW, options));
+  }
+  /** "Fix it": write, prove and open one pull request. Asking again returns the same request. */
+  async requestFix(findingId: string, options?: RequestOptions): Promise<FixRequest> {
+    return fixRequest(await this.request(`/findings/${segment(findingId)}/fix`, RAW, options, {}));
+  }
   project(id: string, options?: RequestOptions): Promise<C.Project> {
     return this.request(`/projects/${segment(id)}`, 'Project', options) as Promise<C.Project>;
   }
@@ -423,6 +437,29 @@ export interface LiveFixLink { subject: string; finding_id: string; title: strin
 export type LiveCheckState =
   | { enabled: false }
   | { enabled: true; verify_path: string; site: LiveSite | null; checks: LiveCheckRun[]; fixes: LiveFixLink[]; can_store_test_password: boolean };
+export type FixState = 'queued' | 'drafting' | 'proving' | 'opening_pr' | 'pr_opened' | 'drafted' | 'proven' | 'failed';
+export interface FixRequest {
+  id: string; state: FixState; message: string | null;
+  proof: { proven: boolean; before: Record<string, unknown>; after: Record<string, unknown>; problems: string[] } | null;
+  files: Record<string, string> | null; branch: string | null; pr_url: string | null; created_at: string; updated_at: string;
+}
+export interface Problem {
+  key: string; finding_id: string; repo_id: string; title: string; kind: string | null; severity: string | null;
+  what: string; why: string; state: 'open' | 'fixed'; fixed_in: { assessment_id: string; commit_sha: string } | null;
+  fixable: boolean; fix: FixRequest | null;
+}
+export interface ProblemList { items: Problem[]; open: number; fixed: number }
+function fixRequest(value: unknown): FixRequest {
+  const r = object(value, 'fix request');
+  if (typeof r.id !== 'string' || typeof r.state !== 'string') throw new ProtocolError('Invalid fix request');
+  return r as unknown as FixRequest;
+}
+function problem(value: unknown): Problem {
+  const r = object(value, 'problem');
+  if (typeof r.key !== 'string' || typeof r.finding_id !== 'string' || typeof r.what !== 'string'
+    || (r.state !== 'open' && r.state !== 'fixed') || typeof r.fixable !== 'boolean') throw new ProtocolError('Invalid problem');
+  return { ...(r as unknown as Problem), fix: r.fix === null || r.fix === undefined ? null : fixRequest(r.fix) };
+}
 // Mirrors backend host._RECORD_TYPES; an unknown type is rejected rather than rendered unvalidated.
 const RECORD_SCHEMAS = {
   hypothesis: 'Hypothesis', validation_result: 'ValidationResult', attack_path: 'AttackPath',

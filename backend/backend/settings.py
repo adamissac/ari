@@ -152,6 +152,11 @@ class Settings(BaseSettings):
     # Live check (FEATURE_FLAGS=live_check): plain-http loopback sites are allowed only when this
     # is true AND app_env is development or test (the local demo and the browser tests).
     live_check_allow_loopback: bool = False
+    # "Fix it": an isolated Postgres server used only to prove drafted database fixes. Each
+    # proof makes and drops a throwaway database there and runs the repository's migrations in
+    # it, so it must NOT be Ari's own database server. Unset: fixes are drafted, not proven,
+    # and no pull request is opened.
+    fix_proof_database_url: SecretStr | None = None
     # True by default: the loop reports what it WOULD delete without deleting until an
     # operator reviews a report and sets RETENTION_DRY_RUN=false (or runs --apply).
     retention_dry_run: bool = True
@@ -199,6 +204,7 @@ class Settings(BaseSettings):
         "ops_token",
         "alert_webhook_url",
         "control_secret_key",
+        "fix_proof_database_url",
         "ops_api_token",
         "ops_destructive_token",
         "ops_alert_webhook_url",

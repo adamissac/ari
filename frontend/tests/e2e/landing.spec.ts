@@ -52,16 +52,16 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 1024, height: 76
     await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute('content', 'ARI');
     await expect(page.locator('meta[name="twitter:title"]')).toHaveAttribute('content', 'ARI — Find the flaw. Prove the fix.');
     const heading = page.getByRole('heading', { level: 1 });
-    await expect(heading).toHaveText('ARI');
-    await expect(page.locator('.hero-content p')).toHaveCount(0); // the hero is just the name
-    await expectContrastAtLeastAA(page.getByRole('link', { name: 'Go to projects', exact: true }).first(), 'hero CTA');
+    await expect(heading).toHaveText('See what a stranger can see in your app.');
+    await expect(page.locator('.hero-content p.hero-plain-sub')).toContainText('opens a pull request with the fix');
+    await expectContrastAtLeastAA(page.getByRole('link', { name: 'Check my app', exact: true }).first(), 'hero CTA');
     await expectContrastAtLeastAA(page.getByTestId('problem-count'), 'problem count');
     await expectContrastAtLeastAA(page.getByTestId('story-events-line'), 'events card line');
     await expectContrastAtLeastAA(page.getByTestId('story-timeline-capsule'), 'timeline capsule');
     // The demo account is not linked publicly; the call to action opens the console.
-    await expect(page.getByRole('link', { name: 'Go to projects', exact: true }).first()).toHaveAttribute('href', '/projects');
+    await expect(page.getByRole('link', { name: 'Check my app', exact: true }).first()).toHaveAttribute('href', '/connect');
     await expect(page.getByRole('link', { name: /demo/i })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'How It Works', exact: true })).toHaveAttribute('href', '#how');
+    await expect(page.getByRole('link', { name: 'How it works', exact: true })).toHaveAttribute('href', '#how');
     const nav = page.getByRole('navigation', { name: 'Primary', exact: true });
     const secondary = nav.locator('.nav-secondary');
     await expect(secondary).toHaveAttribute('inert', '');
@@ -85,12 +85,10 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 1024, height: 76
     await expect(page.getByRole('link', { name: 'ARI home', exact: true })).toBeVisible();
     await expect.poll(() => page.locator('.hero-in').evaluateAll(els => els.every(el => Number(getComputedStyle(el).opacity) >= 0.99))).toBe(true);
     await expect(page.locator('header .hdr-logo')).toHaveCSS('color', 'rgb(237, 243, 245)');
-    await expect(heading.locator('.hero-line').first()).toHaveCSS('color', 'rgb(237, 243, 245)');
+    await expect(heading).toHaveCSS('color', 'rgb(255, 255, 255)');
     await expect(page.locator('.hero-orb')).toHaveCount(5);
     const orbDurations = await page.locator('.hero-orb').evaluateAll(elements => elements.slice(0, 5).map(el => getComputedStyle(el).animationDuration));
     expect(orbDurations).toEqual(['26s', '31s', '34s', '23s', '37s']);
-    await expect(heading.locator('.hero-line').first()).toHaveAttribute('data-glow', 'ARI');
-    await expect(heading.locator('.hero-line').first()).toHaveCSS('text-shadow', 'none'); // glow is isolated to an opacity-animated pseudo layer
     await expect.poll(() => page.evaluate(() => document.fonts.status)).toBe('loaded');
     const fonts = await page.evaluate(() => ({
       logo: getComputedStyle(document.querySelector('.ari-wordmark-text')!).fontFamily,
@@ -140,7 +138,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 1024, height: 76
     await nav.getByRole('link', { name: 'Pricing', exact: true }).hover();
     await expect(nav.getByRole('link', { name: 'Pricing', exact: true })).toHaveCSS('background-color', 'rgba(237, 243, 245, 0.09)');
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.getByRole('link', { name: 'How It Works', exact: true }).click();
+    await page.getByRole('link', { name: 'How it works', exact: true }).click();
     await expect(page).toHaveURL(/#how$/);
     // The animated anchor can land a few pixels from its CSS scroll margin under CI's renderer.
     await expect.poll(
@@ -166,8 +164,6 @@ test('reduced motion keeps the hero, logo and menu visible', async ({ page }) =>
   await expect(page.locator('.intro')).toHaveCount(0);
   await expect(page.locator('.hero-content')).toHaveCSS('opacity', '1');
   await expect(page.locator('.hero-orb').first()).toHaveCSS('animation-name', 'none');
-  await expect(page.locator('.hero-line').first()).toHaveCSS('animation-name', 'none');
-  expect(await page.locator('.hero-line').first().evaluate(el => getComputedStyle(el, '::before').animationName)).toBe('none');
   await expect(page.locator('.nav-secondary')).toHaveCSS('transition-duration', '0s');
   await expect(page.locator('.nav-secondary')).toHaveAttribute('inert', '');
   await page.evaluate(() => window.scrollTo(0, 100));
@@ -176,8 +172,8 @@ test('reduced motion keeps the hero, logo and menu visible', async ({ page }) =>
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(page.locator('.nav-secondary')).toHaveCSS('opacity', '0');
   await expect(page.getByRole('link', { name: 'ARI home', exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Go to projects', exact: true }).first().click();
-  await expect(page).toHaveURL(/\/projects$/);
+  await page.getByRole('link', { name: 'Check my app', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/connect$/);
 });
 
 test('problem chapter eases to the short change-check headline', async ({ page }) => {

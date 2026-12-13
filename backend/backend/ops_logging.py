@@ -36,6 +36,13 @@ class RedactingJsonFormatter(logging.Formatter):
         request_id = getattr(record, "request_id", None)
         if request_id:
             payload["request_id"] = request_id
+        # Structured fields: log.info("...", extra={"event": "fix.state", "fields": {...}}).
+        event = getattr(record, "event", None)
+        if event:
+            payload["event"] = event
+        fields = getattr(record, "fields", None)
+        if isinstance(fields, dict):
+            payload.update({k: v for k, v in fields.items() if k not in payload})
         if record.exc_info:
             payload["exc"] = "".join(traceback.format_exception(*record.exc_info)).rstrip()
         return redact_text(json.dumps(payload, default=str))

@@ -3,6 +3,7 @@
 import type { Finding, SeverityLevel } from '@hackatl/frontend-transport';
 import Link from 'next/link';
 import { ChecksChart } from '@/components/checks-chart';
+import { FixPath, fixInProgress, pathStops, ProblemsSection } from '@/components/fix-path';
 import { PillarLoopSection, ProjectJourney } from '@/components/project-progress';
 import { useProject } from '@/components/project';
 import { Async, Badge, Empty, ErrorState, Loading, PageTitle, Panel, Time } from '@/components/ui';
@@ -18,6 +19,12 @@ export default function ProjectOverview() {
   const repoId = selectedRepo?.id;
   const assessments = useResource(`asm:${project.id}:${repoId}`, signal => api().assessments(project.id, { signal, ...(repoId ? { repoId } : {}) }), 5000);
   const findings = useResource(`fnd:${project.id}:${repoId}`, signal => api().findings(project.id, { signal, dedupe: true, ...(repoId ? { repoId } : {}) }), 10000);
+  const problems = useResource(
+    repoId ? `problems:${project.id}:${repoId}` : null,
+    signal => api().problems(project.id, { signal, ...(repoId ? { repoId } : {}) }),
+    4000,
+    list => list.items.some(p => fixInProgress(p.fix)),
+  );
   const scopes = useResource(`scopes:${project.id}`, signal => api().scopes(project.id, { signal }));
   const snapshots = useResource(
     selectedRepo ? `snapshots:${selectedRepo.id}` : null,
@@ -26,9 +33,25 @@ export default function ProjectOverview() {
       : Promise.resolve({ items: [], next_cursor: null }),
   );
 
+  const stops = pathStops({
+    connected: !!selectedRepo,
+    assessments: assessments.status === 'ready' && selectedRepo ? assessments.data.items.filter(a => a.repo_id === selectedRepo.id) : null,
+    problems: problems.status === 'ready' ? problems.data : null,
+  });
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <PageTitle title="Analytics" subtitle={selectedRepo?.full_name ?? 'No repository connected'} />
+      <PageTitle title="Overview" subtitle={selectedRepo?.full_name ?? 'No repository connected'} />
+      <FixPath stops={stops} />
+      {selectedRepo && (
+        <section aria-labelledby="stranger-heading" className="flex min-w-0 flex-col gap-3">
+          <h2 id="stranger-heading" className="text-xl font-semibold tracking-tight">What a stranger can see</h2>
+          <p className="max-w-prose text-sm text-muted">
+            Ari reads your code the way an attacker would and lists what anyone on the internet could read or change. Press Fix it and Ari writes the change, tests it on a throwaway database and opens a pull request.
+          </p>
+          <ProblemsSection resource={problems} projectId={project.id} repoId={selectedRepo.id} canFix />
+          <p className="text-sm text-muted">Is your app already live? <Link className="text-brand hover:underline" href={`/projects/${project.id}/live?repo=${encodeURIComponent(selectedRepo.id)}`}>Check the live site from the outside</Link>.</p>
+        </section>
+      )}
       {!selectedRepo ? (
         <Empty>
           No repository is connected. <Link className="text-brand hover:underline" href={`/projects/${project.id}/settings#connect-repo`}>Connect a repository</Link>.
@@ -69,7 +92,9 @@ export default function ProjectOverview() {
                     const summaryHref = `${summaryPath}${summaryPath.includes('?') ? '&' : '?'}repo=${encodeURIComponent(selectedRepo.id)}${summaryHash}`;
 
                     return (
-                      <div className="flex min-w-0 flex-col gap-6">
+                      <details className="project-detail" data-testid="activity">
+                      <summary>Activity and history</summary>
+                      <div className="mt-4 flex min-w-0 flex-col gap-6">
                         <section aria-label="Project summary" className="min-w-0" data-testid="project-summary">
                           {scopes.status === 'loading' ? <Loading label="Loading project summary" /> : (
                             <>
@@ -150,6 +175,7 @@ export default function ProjectOverview() {
                           )}
                         </details>
                       </div>
+                      </details>
                     );
                   }}
                 </Async>
