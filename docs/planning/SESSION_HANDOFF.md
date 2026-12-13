@@ -3,6 +3,62 @@
 Append-only. Newest entry at the top. Every development session (human or agent)
 adds an entry before ending.
 
+### 2026-12-13 (late) — Claude (agent, Adam) — Fix it path, one-path console (`claude/ari-excellent-1797159940`)
+
+- **Branch:** cut from `origin/main` (8fb9797f) with `claude/tender-bohr-0rx9ho` merged in. Not merged
+  to main and not deployed: the owner's "after the merge and deploy job" precondition was not met
+  (main had none of the tender-bohr work).
+- **Backend:** `backend/fixes.py` + `backend/api/fixes.py`. Each finding gets a stable problem key
+  (sha256 of repo, title, first evidence symbol), so a re-check says "open" or "Proven fixed" (with
+  the commit). `POST /findings/{id}/fix` (owner only, 30/hour) queues one `fix_request` job:
+  draft → prove on a throwaway database → open one PR. A partial unique index on
+  `fix_requests (repo_id, finding_key)` plus job dedupe keys stop a retry or double click from opening
+  two PRs. GitHub 5xx/429/network errors are retried (3 attempts, 15 min deadline). Other failures
+  show a plain message. Migration `0026`; structured log events (`fix.*`) via `ops_logging`.
+- **Proof database:** `FIX_PROOF_DATABASE_URL` must point at a separate Postgres server in
+  production. It is refused if it matches Ari's own host and port outside dev/test. Unset means fixes
+  are drafted, with no proof and no PR. Each proof creates and drops its own database, with a 20 s
+  statement timeout.
+- **Frontend:** the project overview is now one path: Connected → What a stranger can see → Fix it →
+  Proven fixed (`components/fix-path.tsx`). Each problem shows what leaked, why it matters and one
+  Fix it button. The old analytics are folded under "Activity and history". The problem page puts the
+  plain card first and the evidence under "Technical details". Nav: Overview, Problems, Live check,
+  Settings, with everything else under More. Setup has 4 steps. The expectations page was deleted.
+  New glossary terms.
+- **Tests:** `backend/tests/test_fixes.py` (7). `frontend/tests/unit/fix-path.test.tsx`. Browser
+  `frontend/tests/e2e/fix-it.spec.ts` runs sign-up → connect → setup → first check → 4 problems →
+  Fix it → proven on a throwaway DB → one PR (second request returns the same PR) → merge + signed
+  push → "Proven fixed". The harness fakes GitHub (TEST-ONLY) with a local bare git remote.
+- **Screens:** `docs/screens/before/` and `docs/screens/after/`.
+- **Codex files untouched** (`jobs.py`, `cost_watch.py`, `supabase_fix.py`, `supabase_pr.py`,
+  `config_rules/`). Note to Codex in `coordination/messages/20261213T120000Z-claude-to-codex-fix-it-path.md`.
+- **Open:** a dedicated proof server in production; GitHub App `pull_requests: write`; Ari can't
+  write fixes for public buckets or a leaked service key yet (shown in plain words).
+
+### 2026-12-13 (night) — Claude (agent, Adam) — live check wired into onboarding, behind a flag (`claude/tender-bohr-0rx9ho`)
+
+- **Flag:** `FEATURE_FLAGS=live_check`, off by default. With it off, `GET /projects/{id}/live-check`
+  says `enabled: false`, the other routes 404, and the UI hides the step.
+- **Onboarding:** the finished setup view asks for the deployed URL, shows the token and where it
+  goes (`public/.well-known/ari-verification.txt`), verifies it with plain errors, and takes an
+  optional `ari-test` test account. **Live check page:** `/projects/{id}/live` runs the check and
+  shows the stranger-read headline, previous and latest results, and links to findings with drafted
+  fixes. The page is not in the project menu yet (only linked from setup).
+- **Backend:** `backend/live_check.py` (worker job `live_check`, never retried), routes in
+  `backend/api/live_check.py`, migration `0025` (`live_sites`, `live_checks`, both purged with the
+  project). Owner-only. The token is re-checked at the start of each run; 6 runs per hour.
+- **Egress guard** (`live_supabase.GuardedTransport`): verified host plus the one Supabase host,
+  public addresses only, https, 200 requests, 2 MB per response, no redirects.
+- **Test accounts:** the email needs `ari-test` before the @ and an owner confirmation. The
+  password is per run, Fernet-encrypted with `CONTROL_SECRET_KEY`, never in a job payload, and
+  wiped when the worker starts. Writes are off unless ticked per run.
+- **Tests:** `backend/tests/test_live_check.py`, more in `security-agents/tests/test_live_supabase.py`,
+  `frontend/tests/unit/live-check.test.tsx`, and browser `frontend/tests/e2e/live-check.spec.ts`
+  (the harness now serves the vibe-notes sample as the "deployed" site). If the Playwright build
+  differs from the machine's browser, pass `E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`.
+- **Review:** [LIVE_CHECK_SECURITY_REVIEW.md](LIVE_CHECK_SECURITY_REVIEW.md). Open: DNS-rebinding
+  pinning, verification running in the API process, terms of service for reading redacted rows.
+
 ### 2026-12-13 (evening) — Claude (agent, Adam) — outside-in live check, "why not ChatGPT", defensibility (`claude/tender-bohr-0rx9ho`)
 
 - **Live check** `security-agents/security_agents/checks/live_supabase.py`: on an owner-verified site

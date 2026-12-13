@@ -261,6 +261,34 @@ live_checks = sa.Table(
     _created(),
 )
 
+fix_requests = sa.Table(
+    # One "Fix it" request per problem (stable finding key) and repository. A retry or a second
+    # click reuses the open request; a failed one may be asked for again.
+    "fix_requests",
+    metadata,
+    _id(),
+    sa.Column("project_id", sa.String(80), sa.ForeignKey("projects.id"), nullable=False),
+    sa.Column("repo_id", sa.String(80), sa.ForeignKey("repositories.id"), nullable=False),
+    sa.Column("finding_id", sa.String(80), sa.ForeignKey("findings.id"), nullable=False),
+    sa.Column("finding_key", sa.String(64), nullable=False),
+    sa.Column("state", sa.String(20), nullable=False, server_default="queued"),
+    sa.Column("message", sa.String(1000), nullable=False, server_default=""),
+    sa.Column("proof", JSONB),
+    sa.Column("files", JSONB),
+    sa.Column("branch", sa.String(200)),
+    sa.Column("pr_url", sa.String(500)),
+    sa.Column("requested_by", sa.String(80), nullable=False),
+    _created(),
+    sa.Column("updated_at", TS, nullable=False, server_default=sa.func.now()),
+    sa.Index(
+        "uq_fix_requests_open_key",
+        "repo_id",
+        "finding_key",
+        unique=True,
+        postgresql_where=sa.text("state <> 'failed'"),
+    ),
+)
+
 findings = sa.Table(
     "findings",
     metadata,
