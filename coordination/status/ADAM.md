@@ -880,3 +880,4 @@ Owner requested AI automation and Defense Lab OFF until explicitly enabled. Bran
 ### 2026-12-13 — scheduled cloud health run (112)
 - Synced origin/main (e96a2d04). Only run 111's ADAM.md entry landed; no new messages addressed to Adam; Adam's areas unchanged. `gh pr/issue` GraphQL 403; git/REST only. Tests NOT re-run (no code changed). No live-LLM, no training/eval.
 - No-op. Open: Adam's review of the Alan-approved pilot-gate thresholds.
+- CI follow-up: PR gitleaks failed on a synthetic test token (`security-agents/tests/test_live_supabase.py`, commit 7ab1e8e0 on stray branch `claude/tender-bohr-0rx9ho`, not on main). Added a narrow path+line allowlist to `.gitleaks.toml`; local `gitleaks git` over full history: no leaks. Alan owns that test file; FYI only.
