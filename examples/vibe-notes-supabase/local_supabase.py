@@ -138,7 +138,9 @@ def _where(params: dict[str, list[str]]) -> tuple[str, list[str]]:
     return (" where " + " and ".join(clauses)) if clauses else "", values
 
 
-def make_handler(project: Project, site_html: str, bundle: str, token: dict[str, str | None]):
+def make_handler(
+    project: Project, site_html: str, bundle: str, token: dict[str, str | None], control: bool = False
+):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args: Any) -> None:  # quiet
             pass
@@ -207,6 +209,14 @@ def make_handler(project: Project, site_html: str, bundle: str, token: dict[str,
                     return self._send(200, b"%PDF-1.4 demo invoice", {"Content-Type": "application/pdf"})
                 return self._send(400, {"error": "not_found", "message": "Object not found"})
             self._send(404, {"message": "not found"})
+
+        def do_PUT(self) -> None:  # noqa: N802
+            # Browser tests only: stands in for "the owner deployed the verification file".
+            if not control or urlparse(self.path).path != "/__ari_demo/token":
+                return self._send(404, {"message": "not found"})
+            n = int(self.headers.get("Content-Length") or 0)
+            token["value"] = self.rfile.read(n).decode().strip() or None
+            return self._send(200, {"ok": True})
 
         def do_PATCH(self) -> None:  # noqa: N802
             url = urlparse(self.path)
@@ -277,7 +287,7 @@ class Running:
             s.server_close()
 
 
-def start(dsn: str, app: Path) -> Running:
+def start(dsn: str, app: Path, *, control: bool = False) -> Running:
     """Seed the database, then serve the site and its Supabase project on two loopback ports."""
     seed(dsn, app)
     secret = secrets.token_bytes(32)
@@ -294,7 +304,7 @@ def start(dsn: str, app: Path) -> Running:
         'sb.storage.from("invoices").upload(p,f);'
     )
     html = '<!doctype html><html><head><script type="module" src="/assets/index-3f9a1c.js"></script></head><body><div id="root"></div></body></html>'
-    site = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(project, html, bundle, served))
+    site = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(project, html, bundle, served, control))
     for s in (api, site):
         threading.Thread(target=s.serve_forever, daemon=True).start()
     return Running(f"http://127.0.0.1:{site.server_address[1]}", supabase_url, token, project.anon_key, [api, site], served)

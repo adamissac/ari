@@ -3,6 +3,30 @@
 Append-only. Newest entry at the top. Every development session (human or agent)
 adds an entry before ending.
 
+### 2026-12-13 (night) — Claude (agent, Adam) — live check wired into onboarding, behind a flag (`claude/tender-bohr-0rx9ho`)
+
+- **Flag:** `FEATURE_FLAGS=live_check`, off by default. With it off, `GET /projects/{id}/live-check`
+  says `enabled: false`, the other routes 404, and the UI hides the step.
+- **Onboarding:** the finished setup view asks for the deployed URL, shows the token and where it
+  goes (`public/.well-known/ari-verification.txt`), verifies it with plain errors, and takes an
+  optional `ari-test` test account. **Live check page:** `/projects/{id}/live` runs the check and
+  shows the stranger-read headline, previous and latest results, and links to findings with drafted
+  fixes. The page is not in the project menu yet (only linked from setup).
+- **Backend:** `backend/live_check.py` (worker job `live_check`, never retried), routes in
+  `backend/api/live_check.py`, migration `0025` (`live_sites`, `live_checks`, both purged with the
+  project). Owner-only. The token is re-checked at the start of each run; 6 runs per hour.
+- **Egress guard** (`live_supabase.GuardedTransport`): verified host plus the one Supabase host,
+  public addresses only, https, 200 requests, 2 MB per response, no redirects.
+- **Test accounts:** the email needs `ari-test` before the @ and an owner confirmation. The
+  password is per run, Fernet-encrypted with `CONTROL_SECRET_KEY`, never in a job payload, and
+  wiped when the worker starts. Writes are off unless ticked per run.
+- **Tests:** `backend/tests/test_live_check.py`, more in `security-agents/tests/test_live_supabase.py`,
+  `frontend/tests/unit/live-check.test.tsx`, and browser `frontend/tests/e2e/live-check.spec.ts`
+  (the harness now serves the vibe-notes sample as the "deployed" site). If the Playwright build
+  differs from the machine's browser, pass `E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`.
+- **Review:** [LIVE_CHECK_SECURITY_REVIEW.md](LIVE_CHECK_SECURITY_REVIEW.md). Open: DNS-rebinding
+  pinning, verification running in the API process, terms of service for reading redacted rows.
+
 ### 2026-12-13 (evening) — Claude (agent, Adam) — outside-in live check, "why not ChatGPT", defensibility (`claude/tender-bohr-0rx9ho`)
 
 - **Live check** `security-agents/security_agents/checks/live_supabase.py`: on an owner-verified site

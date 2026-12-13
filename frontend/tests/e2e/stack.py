@@ -15,6 +15,7 @@ Env: TEST_DATABASE_URL (admin URL of an existing Postgres; default embedded pgse
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -30,10 +31,12 @@ from types import SimpleNamespace
 from typing import Any
 
 import sqlalchemy as sa
+from cryptography.fernet import Fernet
 
 FRONTEND = Path(__file__).resolve().parents[2]
 ROOT = FRONTEND.parent
 PAYMENTS = ROOT / "examples" / "payments-lite"
+VIBE = ROOT / "examples" / "vibe-notes-supabase"
 REPO_NAME = "acme/payments-lite"
 WEBHOOK_SECRET = "e2e-webhook-secret-not-real"
 
@@ -113,7 +116,8 @@ def main(argv: list[str]) -> int:
     with admin.connect() as c:
         c.execute(sa.text(f'CREATE DATABASE "{name}"'))
     tmp = Path(tempfile.mkdtemp(prefix="hackatl-e2e-"))
-    server = thread = worker_thread = next_proc = None
+    server = thread = worker_thread = next_proc = live_site = None
+    live_name = f"{name}_live"
     stop = threading.Event()
     try:
         repo, sha = _owned_repo(tmp)
@@ -139,6 +143,10 @@ def main(argv: list[str]) -> int:
             SECURITY_AGENTS_LABELS=str(PAYMENTS / "labels.yaml"),
             ORCHESTRATOR_FACTORY="security_agents.api:build_orchestrator",
             CODE_INTELLIGENCE_FACTORY="code_intelligence.api:build_service",
+            # Live check: on, against the sample app's local stand-in on loopback (test only).
+            FEATURE_FLAGS="live_check",
+            LIVE_CHECK_ALLOW_LOOPBACK="true",
+            CONTROL_SECRET_KEY=Fernet.generate_key().decode(),
         )
         os.environ.pop("SECURITY_AGENTS_TARGET_DIR", None)
         from backend.settings import get_settings
@@ -329,6 +337,18 @@ def main(argv: list[str]) -> int:
                 )
         alice.close()
 
+        # The "deployed" app for live-check.spec.ts: the vibe-notes sample on its stand-in.
+        with admin.connect() as c:
+            c.execute(sa.text(f'CREATE DATABASE "{live_name}"'))
+        spec = importlib.util.spec_from_file_location("local_supabase", VIBE / "local_supabase.py")
+        assert spec is not None and spec.loader is not None
+        stand_in = importlib.util.module_from_spec(spec)
+        sys.modules["local_supabase"] = stand_in
+        spec.loader.exec_module(stand_in)
+        live_dsn = sa.engine.make_url(admin_url).set(drivername="postgresql", database=live_name)
+        live_site = stand_in.start(live_dsn.render_as_string(hide_password=False), VIBE, control=True)
+        live_site.serve_token(None)
+
         web_port = _port()
         os.environ.setdefault(
             "DEMO_ACCESS_CODE", "e2e-demo-access-code"
@@ -363,6 +383,9 @@ def main(argv: list[str]) -> int:
                 "E2E_WORKSPACE_REPO": workspace_name,
                 "E2E_COMMIT": sha,
                 "E2E_WEBHOOK_SECRET": WEBHOOK_SECRET,
+                "E2E_LIVE_SITE": live_site.site_url,
+                "E2E_LIVE_TEST_EMAIL": stand_in.PEOPLE[0].email,
+                "E2E_LIVE_TEST_PASSWORD": stand_in.PEOPLE[0].password,
             },
             check=False,
         )
@@ -381,12 +404,15 @@ def main(argv: list[str]) -> int:
             thread.join(timeout=10)
         if worker_thread:
             worker_thread.join(timeout=10)
+        if live_site:
+            live_site.stop()
         if "backend.db" in sys.modules:
             from backend.db import get_engine
 
             get_engine().dispose()
         with admin.connect() as c:
             c.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+            c.execute(sa.text(f'DROP DATABASE IF EXISTS "{live_name}" WITH (FORCE)'))
         admin.dispose()
         shutil.rmtree(tmp, ignore_errors=True)
 
