@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { completeSetup, env, newUser } from './helpers';
 
-test('console navigation stays in place while Analytics scrolls', async ({ browser }) => {
+test('console navigation stays in place while the overview scrolls', async ({ browser }) => {
   const page = await newUser(browser, 'e2e-alice');
   const projectId = env('E2E_PROJECT_ID');
   const repoId = env('E2E_REPO_ID');
@@ -14,7 +14,9 @@ test('console navigation stays in place while Analytics scrolls', async ({ brows
   for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await page.setViewportSize({ width, height });
     await page.goto(`/projects/${projectId}?repo=${repoId}`);
-    await expect(page.getByRole('heading', { name: 'Analytics', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+    await expect(page.getByTestId('fix-path')).toBeVisible();
+    await page.getByTestId('activity').locator('summary').first().click();
     await expect(page.getByText('Checks run', { exact: true })).toBeVisible();
     await page.waitForTimeout(300);
 

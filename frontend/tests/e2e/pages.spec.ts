@@ -32,7 +32,7 @@ test('project page titles stay below the tab band at every route and viewport', 
   const page = await newUser(browser, 'e2e-alice');
   const repo = env('E2E_REPO_ID');
   const base = `/projects/${project()}`;
-  const routes = ['', '/commits', '/findings', '/approvals', '/settings', '/monitoring', '/scopes', '/expectations'];
+  const routes = ['', '/commits', '/findings', '/approvals', '/settings', '/monitoring', '/scopes', '/live'];
   await completeSetup(page, project(), repo);
 
   for (const [width, height] of [[1440, 900], [1024, 900], [390, 844], [320, 700]] as const) {
@@ -52,7 +52,7 @@ test('project page titles stay below the tab band at every route and viewport', 
           height: link.getBoundingClientRect().height,
         };
       }));
-      expect(tabLayout.map(tab => tab.text)).toEqual(['Analytics', 'Commits', 'Findings', 'Approvals', 'Settings']);
+      expect(tabLayout.map(tab => tab.text)).toEqual(['Overview', 'Problems', 'Live check', 'Settings']);
       // From 1024px the tabs are sidebar rows for a pointer; below that they are touch targets.
       const sidebar = width >= 1024;
       expect(tabLayout.every(tab => tab.display !== 'none' && tab.labelWidth > 0 && tab.height >= (sidebar ? 32 : 44))).toBe(true);
@@ -111,7 +111,7 @@ test('project page titles stay below the tab band at every route and viewport', 
   }
 });
 
-test('repo analytics and commits stay scoped to seeded payments-lite data', async ({ browser }) => {
+test('repo activity and commits stay scoped to seeded payments-lite data', async ({ browser }) => {
   const page = await newUser(browser, 'e2e-alice');
   const repoId = env('E2E_REPO_ID');
   const commit = env('E2E_COMMIT');
@@ -119,7 +119,8 @@ test('repo analytics and commits stay scoped to seeded payments-lite data', asyn
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
     await page.goto(`/projects/${project()}?repo=${repoId}`);
-    await expect(page.getByRole('heading', { name: 'Analytics' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+    await page.getByTestId('activity').locator('summary').first().click();
     await expect(page.getByText(/From Ari's saved records for acme\/payments-lite/)).toBeVisible();
     await expect(page.getByText('Checks run', { exact: true })).toBeVisible();
     await expectNoDocumentOverflow(page);
@@ -164,7 +165,7 @@ test('repo analytics and commits stay scoped to seeded payments-lite data', asyn
   }
 });
 
-test('fresh repository redirects Analytics to setup and locks project tabs', async ({ browser }) => {
+test('fresh repository redirects the overview to setup and locks project tabs', async ({ browser }) => {
   const page = await newUser(browser, 'e2e-alice');
   const me = await page.request.get(`${env('E2E_API')}/me`);
   const csrf = (await me.json()).csrf_token as string;
@@ -185,12 +186,12 @@ test('fresh repository redirects Analytics to setup and locks project tabs', asy
   await expect(page).toHaveURL(new RegExp(`/projects/${project.id}/setup\\?repo=${repo.id}`));
   await expect(page.getByTestId('setup-step-1')).toBeVisible();
   const tabs = page.locator('.project-tab-scroll');
-  await expect(tabs.locator('[aria-disabled="true"]')).toHaveCount(5);
+  await expect(tabs.locator('[aria-disabled="true"]')).toHaveCount(4);
   await expect(tabs.getByRole('link')).toHaveCount(0);
   await page.getByRole('button', { name: 'Setup' }).click();
   await expect(page.getByRole('link', { name: 'Setup' })).toBeVisible();
-  // Monitoring, Authorized scopes and Expectations stay locked until setup is done.
-  await expect(page.locator('.project-more-menu [aria-disabled="true"]')).toHaveCount(3);
+  // Everything else under More stays locked until setup is done.
+  await expect(page.locator('.project-more-menu [aria-disabled="true"]')).toHaveCount(4);
 });
 
 test('owner edits project settings and they persist on reload', async ({ browser }) => {
@@ -236,14 +237,6 @@ test('owner opts into defense from OFF and the setting persists after reload', a
   await expect(toggle).toBeEnabled();
   await page.reload();
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
-});
-
-test('expectations page shows the version-pinned snapshot view', async ({ browser }) => {
-  const page = await newUser(browser, 'e2e-alice');
-  await page.goto(`/projects/${project()}/expectations?repo=${env('E2E_REPO_ID')}`);
-  await expect(page.getByRole('button', { name: 'Expectations' })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByText(/No indexed snapshot|awaiting a human decision/)).toBeVisible();
-  await evidenceShot(page, 'expectations');
 });
 
 test('findings use contained mobile rows and a desktop table, and commits fit a phone', async ({ browser }) => {

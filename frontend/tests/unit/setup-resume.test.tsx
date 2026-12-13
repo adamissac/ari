@@ -171,7 +171,7 @@ it('shows finished setup as complete instead of asking the questions again', asy
   expect(await screen.findByTestId('setup-done')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Finish setup' })).toBeNull();
   expect(screen.queryByTestId('setup-step-8')).toBeNull();
-  expect(screen.getByRole('link', { name: 'Go to Analytics' }).getAttribute('href')).toBe(`/projects/${project.id}?repo=${repo.id}`);
+  expect(screen.getByRole('link', { name: 'See what a stranger can see' }).getAttribute('href')).toBe(`/projects/${project.id}?repo=${repo.id}`);
   fireEvent.click(screen.getByRole('button', { name: 'Back to setup' }));
   expect(screen.queryByTestId('setup-done')).toBeNull();
 });

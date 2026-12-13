@@ -141,7 +141,7 @@ PLAIN: dict[str, tuple[str, str]] = {
 
 def plain_words(kind: str | None, doc: dict[str, Any]) -> dict[str, str]:
     evidence = (doc.get("evidence") or [{}])[0]
-    subject = str(evidence.get("symbol") or "")
+    subject = str(evidence.get("symbol") or "").removeprefix("storage:")
     if kind in PLAIN:
         what, why = PLAIN[kind]
         return {"what": what.format(subject=subject or "this table"), "why": why}

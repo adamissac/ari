@@ -359,7 +359,7 @@ function Walkthrough({
                       <p className="text-sm text-muted">
                         Your setup choices are saved. You can retry, re-check GitHub access from{' '}
                         <Link className="font-semibold text-brand" href="/connect">Organizations → Refresh from GitHub</Link>, or finish setup and start a review later from{' '}
-                        <Link className="font-semibold text-brand" href={`/projects/${project.id}/commits?repo=${encodeURIComponent(repo.id)}#start-assessment`}>Commits</Link>.
+                        <Link className="font-semibold text-brand" href={`/projects/${project.id}/commits?repo=${encodeURIComponent(repo.id)}#start-assessment`}>Checked commits</Link>.
                       </p>
                     </div>
                   )}

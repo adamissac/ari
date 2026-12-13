@@ -19,8 +19,13 @@ export default function ProjectOverview() {
   const repoId = selectedRepo?.id;
   const assessments = useResource(`asm:${project.id}:${repoId}`, signal => api().assessments(project.id, { signal, ...(repoId ? { repoId } : {}) }), 5000);
   const findings = useResource(`fnd:${project.id}:${repoId}`, signal => api().findings(project.id, { signal, dedupe: true, ...(repoId ? { repoId } : {}) }), 10000);
+  // Re-read whenever a check of this repository finishes, so new problems and "Proven fixed"
+  // appear without a reload; poll while a fix is being written.
+  const lastChecked = assessments.status === 'ready'
+    ? assessments.data.items.filter(a => a.repo_id === repoId && a.state === 'COMPLETED').map(a => a.id).sort().at(-1) ?? 'none'
+    : 'loading';
   const problems = useResource(
-    repoId ? `problems:${project.id}:${repoId}` : null,
+    repoId ? `problems:${project.id}:${repoId}:${lastChecked}` : null,
     signal => api().problems(project.id, { signal, ...(repoId ? { repoId } : {}) }),
     4000,
     list => list.items.some(p => fixInProgress(p.fix)),

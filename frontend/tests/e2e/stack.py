@@ -83,6 +83,83 @@ def _owned_repo(tmp: Path) -> tuple[Path, str]:
     return repo, _git(repo, "rev-parse", "HEAD")
 
 
+VIBE_NAME = "acme/vibe-notes"
+VIBE_INSTALLATION = 4242
+
+
+def _vibe_remote(tmp: Path) -> tuple[Path, Path, str]:
+    """The Lovable-style sample as a GitHub repository stand-in: a working copy (the owner's
+    laptop) and a bare repository served at GITHUB_WEB_URL (file://), so cloning, fetching and
+    pushing the fix branch are real git operations."""
+    work = tmp / "vibe-work"
+    shutil.copytree(
+        VIBE, work, ignore=shutil.ignore_patterns("DEMO_REPORT.md", "__pycache__", "node_modules")
+    )
+    _git(work, "init", "-q", "-b", "main")
+    _git(work, "add", ".")
+    _git(work, "commit", "-qm", "vibe-notes: first version from the AI builder")
+    remote = tmp / "github" / f"{VIBE_NAME}.git"
+    remote.parent.mkdir(parents=True)
+    subprocess.check_call(["git", "clone", "-q", "--bare", str(work), str(remote)])
+    _git(work, "remote", "add", "origin", str(remote))
+    return work, remote, _git(work, "rev-parse", "HEAD")
+
+
+def _fake_github(remote: Path, pulls: dict[str, str]) -> None:
+    """TEST-ONLY: GitHub replaced at its network edge, for acme/vibe-notes only. Tokens are
+    placeholders, "the latest commit" and "changed paths" are read from the bare repository,
+    and opening a pull request records it (once per head branch). Every other GitHub call
+    fails fast, as it would with no network."""
+    import httpx
+
+    from backend import github, recipes
+    from backend.api import github_repos
+
+    def _only(full_name: str) -> None:
+        if full_name != VIBE_NAME:
+            raise httpx.ConnectError(f"no GitHub in the e2e stack ({full_name})")
+
+    def init(self: Any, settings: Any = None, client: Any = None) -> None:
+        from backend.settings import get_settings
+
+        self.settings = settings or get_settings()
+        self._key = "e2e"
+        self._client = client or httpx.Client(base_url="http://127.0.0.1:9", timeout=2.0)
+        self._tokens = {}
+
+    def recent_commits(self: Any, iid: int, full_name: str, branch: str, limit: int = 20) -> list:
+        _only(full_name)
+        sha = _git(remote, "rev-parse", branch)
+        return [{"sha": sha, "message": _git(remote, "log", "-1", "--format=%s", sha),
+                 "author": "e2e", "committed_at": None, "html_url": None}]  # fmt: skip
+
+    def compare_paths(self: Any, iid: int, full_name: str, base: str, head: str) -> tuple:
+        _only(full_name)
+        return sorted(_git(remote, "diff", "--name-only", base, head).split()), True
+
+    def open_pull_request(self: Any, iid: int, full_name: str, *, head: str, base: str,
+                          title: str, body: str) -> str:  # fmt: skip
+        _only(full_name)
+        _git(remote, "rev-parse", "--verify", f"refs/heads/{head}")  # the branch was pushed
+        if head not in pulls:
+            pulls[head] = f"https://github.com/{full_name}/pull/{len(pulls) + 1}"
+        return pulls[head]
+
+    github.GitHubApp.__init__ = init  # type: ignore[method-assign]
+    github.GitHubApp.installation_token = (  # type: ignore[method-assign]
+        lambda self, iid, write=False, repository=None: "e2e-placeholder-not-a-token"
+    )
+    github.GitHubApp.recent_commits = recent_commits  # type: ignore[method-assign]
+    github.GitHubApp.compare_paths = compare_paths  # type: ignore[method-assign]
+    github.GitHubApp.open_pull_request = open_pull_request  # type: ignore[method-assign]
+    allowed = lambda conn, uid, full_name, iid: (full_name, iid) == (VIBE_NAME, VIBE_INSTALLATION)  # noqa: E731
+    github_repos.can_connect = allowed  # type: ignore[assignment]
+    github_repos.verify_installation_access = lambda full_name, iid: _only(full_name)  # type: ignore[assignment]
+    github_repos.verify_user_access = lambda full_name, iid, *a, **k: _only(full_name)  # type: ignore[assignment]
+    github_repos._refresh_personal_installation_repositories = lambda *a, **k: False  # type: ignore[assignment]
+    recipes.enqueue = lambda *a, **k: None  # type: ignore[assignment]
+
+
 def _admin_url() -> str:
     url = os.environ.get("TEST_DATABASE_URL")
     if url:
@@ -121,6 +198,8 @@ def main(argv: list[str]) -> int:
     stop = threading.Event()
     try:
         repo, sha = _owned_repo(tmp)
+        vibe_work, vibe_remote, vibe_sha = _vibe_remote(tmp)
+        pulls: dict[str, str] = {}
         bindings = tmp / "bindings.json"
         bindings.write_text("[]")
         api_port = _port()
@@ -147,6 +226,10 @@ def main(argv: list[str]) -> int:
             FEATURE_FLAGS="live_check",
             LIVE_CHECK_ALLOW_LOOPBACK="true",
             CONTROL_SECRET_KEY=Fernet.generate_key().decode(),
+            # Fix it: the bare repositories above stand in for github.com (file://), and fixes
+            # are proven on throwaway databases on the test Postgres (our own sample only).
+            GITHUB_WEB_URL=(tmp / "github").as_uri(),
+            FIX_PROOF_DATABASE_URL=admin_url,
         )
         os.environ.pop("SECURITY_AGENTS_TARGET_DIR", None)
         from backend.settings import get_settings
@@ -155,6 +238,7 @@ def main(argv: list[str]) -> int:
         from backend.migrate import upgrade
 
         upgrade()
+        _fake_github(vibe_remote, pulls)
 
         # TEST-ONLY scripted model transport (see module docstring).
         import code_review
@@ -346,7 +430,9 @@ def main(argv: list[str]) -> int:
         sys.modules["local_supabase"] = stand_in
         spec.loader.exec_module(stand_in)
         live_dsn = sa.engine.make_url(admin_url).set(drivername="postgresql", database=live_name)
-        live_site = stand_in.start(live_dsn.render_as_string(hide_password=False), VIBE, control=True)
+        live_site = stand_in.start(
+            live_dsn.render_as_string(hide_password=False), VIBE, control=True
+        )
         live_site.serve_token(None)
 
         web_port = _port()
@@ -386,6 +472,10 @@ def main(argv: list[str]) -> int:
                 "E2E_LIVE_SITE": live_site.site_url,
                 "E2E_LIVE_TEST_EMAIL": stand_in.PEOPLE[0].email,
                 "E2E_LIVE_TEST_PASSWORD": stand_in.PEOPLE[0].password,
+                "E2E_VIBE_REPO": VIBE_NAME,
+                "E2E_VIBE_INSTALLATION": str(VIBE_INSTALLATION),
+                "E2E_VIBE_WORK": str(vibe_work),
+                "E2E_VIBE_COMMIT": vibe_sha,
             },
             check=False,
         )

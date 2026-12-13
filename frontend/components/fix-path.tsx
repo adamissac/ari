@@ -34,7 +34,7 @@ export function pathStops({ connected, assessments, problems }: {
     {
       title: 'What a stranger can see',
       detail: running && !checked ? 'Checking your app now…'
-        : !checked ? 'Runs as soon as you finish setup.'
+        : !checked ? 'Not checked yet.'
         : open === 0 ? 'Nothing exposed that Ari checks for.'
         : `${open} ${open === 1 ? 'thing' : 'things'} a stranger could reach.`,
       state: !connected ? 'later' : !checked ? 'now' : open > 0 ? 'alert' : 'done',
