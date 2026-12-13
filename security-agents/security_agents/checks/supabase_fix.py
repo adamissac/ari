@@ -17,9 +17,11 @@ throwaway database inside the assessment sandbox, never at a shared or customer 
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -174,6 +176,20 @@ class RlsProof:
     before: dict[str, Any] = field(default_factory=dict)
     after: dict[str, Any] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
+    _digest: str | None = field(default=None, init=False, repr=False)
+
+    def _fingerprint(self, fix: RlsFix | PolicyFix) -> str:
+        # Internal consistency check, not a signature or a repository attestation.
+        payload = [type(fix).__name__, asdict(fix), self.table, self.before, self.after]
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(encoded).hexdigest()
+
+    def _finish(self, fix: RlsFix | PolicyFix) -> None:
+        self.proven = not self.problems and self.table == fix.table
+        self._digest = self._fingerprint(fix) if self.proven else None
+
+    def matches(self, fix: RlsFix | PolicyFix) -> bool:
+        return self.proven and not self.problems and self._digest == self._fingerprint(fix)
 
 
 @dataclass(frozen=True)
@@ -312,7 +328,7 @@ def prove_rls_fix(dsn: str, root: Path, fix: RlsFix) -> RlsProof:
     if proof.after.get("bob_reads_owners") != ["bob"]:
         proof.problems.append("after the fix the second user does not see exactly their own rows")
     _check_writes(proof)
-    proof.proven = not proof.problems
+    proof._finish(fix)
     return proof
 
 
@@ -424,5 +440,5 @@ def prove_policy_fix(dsn: str, root: Path, fix: PolicyFix) -> RlsProof:
         if proof.before[key] != proof.after[key]:
             proof.problems.append(f"the write-only fix changed read access ({key})")
     _check_writes(proof, fix.commands)
-    proof.proven = not proof.problems
+    proof._finish(fix)
     return proof

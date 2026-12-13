@@ -7,6 +7,7 @@ reason, so nothing unproven reaches the repository as if it were checked.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass, field, replace
 
@@ -83,6 +84,8 @@ def render_fix_pr(
     proven = [(f, p) for f, p in fixes if p.proven]
     if not proven:
         return None
+    if any(not proof.matches(fix) for fix, proof in proven):
+        raise ValueError("The migration or evidence has changed. Run the proof again.")
     # Each draft takes the next free timestamp on its own; in one pull request they must not
     # share one, or their order would depend on the file names.
     renumbered = []
@@ -91,6 +94,8 @@ def render_fix_pr(
         if m:
             fix = replace(fix, path=f"{m.group(1)}{int(m.group(2)) + i}{m.group(3)}")
         renumbered.append((fix, proof))
+    if len({fix.path for fix, _ in renumbered}) != len(renumbered):
+        raise ValueError("Two migrations would overwrite the same file.")
     proven = renumbered
     tables = sorted({f.table for f, _ in proven})
     title = "Ari: lock down " + ", ".join(f"public.{t}" for t in tables)
@@ -108,6 +113,8 @@ def render_fix_pr(
         )
         body += [f"### {what}", "", f"New migration: `{fix.path}`", "", "What the check showed:"]
         body += _proof_lines(proof)
+        checksum = hashlib.sha256(fix.sql.encode("utf-8")).hexdigest()
+        body += ["", f"Tested SQL (SHA-256): `{checksum}`"]
         body.append("")
     skipped = [(f, p) for f, p in fixes if not p.proven]
     if skipped:
@@ -118,7 +125,7 @@ def render_fix_pr(
         "Before merging: if any screen should show other users' rows (an admin page, a shared "
         "list), it needs its own policy or a server function; this change blocks it.",
         "",
-        f"Checked against commit {head_sha[:12]}.",
+        f"Checked against commit `{head_sha}`. If the SQL changes, run the proof again.",
     ]
     return FixPullRequest(
         branch=f"ari/lock-down-{'-'.join(tables)}"[:100],
