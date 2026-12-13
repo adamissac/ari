@@ -120,6 +120,8 @@ test('one real assessment from scope approval to verified patch', async ({ brows
   const security = alice.locator('li').filter({ has: alice.getByText('security', { exact: true }) }).locator('a[href*="/findings/"]').first();
   await security.click();
   await alice.waitForURL(/\/findings\/fnd_/);
+  // The plain card comes first; the evidence chain sits under Technical details.
+  await alice.getByTestId('technical-details').locator('summary').first().click();
   await expect(alice.getByRole('heading', { name: 'Evidence chain' })).toBeVisible();
   await expect(alice.getByText('Confirmed by Probe')).toBeVisible();
   await expect(alice.getByText('Verify: accepted').first()).toBeVisible();
@@ -145,6 +147,7 @@ test('one real assessment from scope approval to verified patch', async ({ brows
 
   // The overview connects the three pillars with this project's real records.
   await alice.goto(`/projects/${project()}`);
+  await alice.getByTestId('activity').locator('summary').first().click();
   await alice.getByText('Project progress', { exact: true }).click();
   const loop = alice.getByTestId('pillar-loop');
   await expect(loop.getByTestId('loop-review')).toContainText('Review the change');
@@ -167,7 +170,7 @@ test('one real assessment from scope approval to verified patch', async ({ brows
     for (const url of [asmUrl, `/projects/${project()}`, '/projects', '/']) {
       await alice.goto(url);
       if (url === asmUrl) await expect(alice.getByTestId('agent-relay')).toBeVisible();
-      else if (url.startsWith('/projects/')) await expect(alice.getByRole('heading', { name: 'Analytics', exact: true })).toBeVisible();
+      else if (url.startsWith('/projects/')) await expect(alice.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
       else await alice.waitForLoadState('networkidle');
       await expectNoSideScroll(alice);
     }

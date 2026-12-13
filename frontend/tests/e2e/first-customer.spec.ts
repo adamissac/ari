@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { env, evidenceShot, newUser } from './helpers';
+import { answerSetupSteps, env, evidenceShot, newUser } from './helpers';
 
 
 async function freshRepository(page: Page): Promise<{ projectId: string; repoId: string }> {
@@ -19,14 +19,7 @@ async function freshRepository(page: Page): Promise<{ projectId: string; repoId:
 async function answerSetupUntilStart(page: Page, projectId: string, repoId: string): Promise<void> {
   await page.goto(`/projects/${projectId}/setup?repo=${encodeURIComponent(repoId)}`);
   await expect(page.getByTestId('setup-step-1')).toBeVisible();
-  for (let question = 1; question < 8; question += 1) {
-    if (question === 6) {
-      await page.getByRole('button', { name: /Approve sandbox testing/ }).click();
-      await expect(page.getByText(/Testing authorized/)).toBeVisible();
-    }
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await expect(page.getByTestId(`setup-step-${question + 1}`)).toBeVisible();
-  }
+  await answerSetupSteps(page);
 }
 
 test('connect shows the same four-step journey that setup completes', async ({ browser }) => {
@@ -49,19 +42,20 @@ test('a failed first assessment explains recovery, then findings, analytics, and
         body: JSON.stringify({ error: { code: 'SUBSYSTEM_UNAVAILABLE', message: 'could not read the latest commit from GitHub', details: {}, request_id: 'req_01M5ZTNQ7EE47RV9F20V91KZE4' } }),
       })
     : route.continue());
-  await page.getByRole('button', { name: /Start first assessment/ }).click();
+  await page.getByRole('button', { name: /Start the first check now/ }).click();
   const failed = page.getByTestId('setup-start-failed');
   await expect(failed).toContainText('The first assessment did not start');
   await expect(failed.getByTestId('error-recovery')).toContainText('nothing was started');
   await expect(failed.getByRole('link', { name: /Refresh from GitHub/ })).toHaveAttribute('href', '/connect');
-  await expect(failed.getByRole('link', { name: 'Commits' })).toHaveAttribute('href', `/projects/${projectId}/commits?${repoQuery}#start-assessment`);
+  await expect(failed.getByRole('link', { name: 'Checked commits' })).toHaveAttribute('href', `/projects/${projectId}/commits?${repoQuery}#start-assessment`);
   await evidenceShot(page, 'first-customer-start-failed');
   await page.unroute(`**/api/v1/projects/${projectId}/assessments`);
   await page.getByRole('button', { name: 'Finish setup', exact: true }).click();
   await expect(page.getByTestId('setup-done')).toBeVisible();
 
   await page.goto(`/projects/${projectId}?${repoQuery}`);
-  await expect(page.getByTestId('project-summary')).toContainText('Nothing has been checked yet.');
+  await expect(page.getByTestId('fix-path')).toContainText('Not checked yet.');
+  await expect(page.getByTestId('problems-empty')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Run your first check →' })).toHaveCount(0);
 
   await page.goto(`/projects/${projectId}/findings?${repoQuery}`);
