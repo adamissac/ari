@@ -22,60 +22,55 @@ class FixPullRequest:
     files: dict[str, str] = field(default_factory=dict)  # path -> new file content
 
 
-def _proof_lines(proof: RlsProof) -> list[str]:
-    b, a = proof.before, proof.after
-    lines = []
-    if "anon_reads" in b:
-        lines.append(
-            f"- A visitor without an account read **{b['anon_reads']}** rows before, "
-            f"**{a.get('anon_reads')}** after."
-        )
-    if "anon_updates" in b:
-        lines.append(
-            f"- They updated **{b['anon_updates']}** rows before, **{a.get('anon_updates')}** after."
-        )
-    if b.get("alice_updates_bobs_rows"):
-        lines.append(
-            "- A signed-in user changed another user's row before "
-            f"({b['alice_updates_bobs_rows']}), not after ({a.get('alice_updates_bobs_rows')})."
-        )
-    if b.get("alice_updates_own_rows"):
-        kept = "still can" if a["alice_updates_own_rows"] == 1 else "can no longer"
-        lines.append(f"- The row's owner {kept} change their own row.")
-    if "bob_reads_owners" in a:
-        lines.extend(
-            ["", "| User | Rows visible before → after | Own updates | Other updates |", "|---|---|---|---|"]
-        )
-        for name, other in (("alice", "bob"), ("bob", "alice")):
-            reads = f"{name}_reads_owners"
-            own = f"{name}_updates_own_rows"
-            cross = f"{name}_updates_{other}s_rows"
-            lines.append(
-                f"| {name} | {', '.join(b[reads]) or 'none'} → {', '.join(a[reads]) or 'none'} "
-                f"| {b[own]} → {a[own]} | {b[cross]} → {a[cross]} |"
-            )
-        lines.append("")
-    if "anon_inserts" in a:
-        lines.extend(
-            [
-                "Rows created and deleted in separate tests (before → after). Each test was rolled back.",
-                "",
-                "| Who | Created | Deleted |",
-                "|---|---|---|",
-            ]
-        )
-        for label, name, suffix in (
-            ("Stranger", "anon", ""),
-            ("Alice, own row", "alice", "_own_rows"),
-            ("Alice, Bob's row", "alice", "_bobs_rows"),
-            ("Bob, own row", "bob", "_own_rows"),
-            ("Bob, Alice's row", "bob", "_alices_rows"),
-        ):
-            created = f"{name}_inserts{suffix}"
-            deleted = f"{name}_deletes{suffix}"
-            lines.append(f"| {label} | {b[created]} → {a[created]} | {b[deleted]} → {a[deleted]} |")
-        lines.append("")
-    return lines
+def _summary(fix: RlsFix | PolicyFix, proof: RlsProof) -> str:
+    table = f"`public.{fix.table}`"
+    if isinstance(fix, RlsFix):
+        return f"- {table} — Both users could read, create, edit and delete only their own rows."
+    actions = {"insert": "create", "update": "edit", "delete": "delete"}
+    verbs = [v for k, v in actions.items() if k in fix.commands or "all" in fix.commands]
+    changes = ", ".join(verbs[:-1]) + " and " + verbs[-1] if len(verbs) > 1 else verbs[0]
+    result = f"- {table} — Only owners could {changes} their rows."
+    if proof.after["anon_reads"]:
+        return result + " **Still public.** Visitors could still read rows without signing in."
+    if any(
+        other in proof.after[f"{user}_reads_owners"] for user, other in (("alice", "bob"), ("bob", "alice"))
+    ):
+        return result + " **Shared reads remain.** A signed-in user could read another user's row."
+    return result + " Read access stayed the same."
+
+
+def _proof_lines(fix: RlsFix | PolicyFix, proof: RlsProof) -> list[str]:
+    before, after = proof.before, proof.after
+
+    def change(key: str) -> str:
+        return f"{before[key]} → {after[key]}"
+
+    lines = [
+        f"### `public.{fix.table}`",
+        "",
+        f"Visitor reads fell from {before['anon_reads']} to {after['anon_reads']} rows."
+        if before["anon_reads"] > after["anon_reads"]
+        else f"Visitor reads stayed at {after['anon_reads']} rows.",
+        "",
+        "| Who and whose rows | Create | Edit | Delete |",
+        "|---|---|---|---|",
+    ]
+    for label, name, suffix in (
+        ("Visitor", "anon", ""),
+        ("Alice, own", "alice", "_own_rows"),
+        ("Alice, Bob's", "alice", "_bobs_rows"),
+        ("Bob, own", "bob", "_own_rows"),
+        ("Bob, Alice's", "bob", "_alices_rows"),
+    ):
+        cells = [change(f"{name}_{verb}s{suffix}") for verb in ("insert", "update", "delete")]
+        lines.append(f"| {label} | " + " | ".join(cells) + " |")
+    lines.append("")
+    for user in ("alice", "bob"):
+        key = f"{user}_reads_owners"
+        visible = [", ".join(owner.title() for owner in state[key]) or "none" for state in (before, after)]
+        lines.append(f"- Rows visible to {user.title()} by owner — {visible[0]} → {visible[1]}")
+    checksum = hashlib.sha256(fix.sql.encode()).hexdigest()
+    return [*lines, "", f"Migration `{fix.path}`", "", f"SQL checksum (SHA-256) `{checksum}`", ""]
 
 
 def render_fix_pr(
@@ -98,34 +93,48 @@ def render_fix_pr(
         raise ValueError("Two migrations would overwrite the same file.")
     proven = renumbered
     tables = sorted({f.table for f, _ in proven})
-    title = "Ari: lock down " + ", ".join(f"public.{t}" for t in tables)
+    title = "Ari: restrict access to " + ", ".join(f"public.{t}" for t in tables)
     body = [
-        "Ari found data in this app that strangers could read or change, and wrote these "
-        "fixes. Each one was applied to a throwaway copy of your database (your migrations, "
-        "two test users) and checked before this pull request was opened.",
+        "## What changes",
+        "",
+        "Ari tested each change separately on a temporary database with two accounts. "
+        "Your live database is unchanged.",
+        "",
+        *[_summary(fix, proof) for fix, proof in proven],
+        "",
+    ]
+    skipped = [(f, p) for f, p in fixes if not p.proven]
+    if skipped:
+        body += ["### Not included", ""]
+        body += [
+            f"- `public.{f.table}` — {' '.join(p.problems) or 'The test did not pass.'}" for f, p in skipped
+        ]
+        body.append("")
+    review = []
+    if any(proof.after["anon_reads"] for _, proof in proven):
+        review.append("Confirm that visitors should see the public rows, including any personal fields.")
+    if any(isinstance(fix, RlsFix) for fix, _ in proven):
+        review.append("Check shared lists and admin screens that need access to other users' rows.")
+    else:
+        review.append("Check whether teammates need to change each other's rows.")
+    body += [
+        "**Before merging**",
+        "",
+        *[f"- {item}" for item in review],
+        "",
+        "<details>",
+        "<summary>See before-and-after tests and migration checksums</summary>",
+        "",
+        "Counts show rows affected before → after. Each write was rolled back. "
+        "Each account owned one test row.",
         "",
     ]
     for fix, proof in proven:
-        what = (
-            f"Turn on row-level security for `public.{fix.table}` with owner-only policies"
-            if isinstance(fix, RlsFix)
-            else f"Replace the open write policies on `public.{fix.table}` with owner-only ones"
-        )
-        body += [f"### {what}", "", f"New migration: `{fix.path}`", "", "What the check showed:"]
-        body += _proof_lines(proof)
-        checksum = hashlib.sha256(fix.sql.encode("utf-8")).hexdigest()
-        body += ["", f"Tested SQL (SHA-256): `{checksum}`"]
-        body.append("")
-    skipped = [(f, p) for f, p in fixes if not p.proven]
-    if skipped:
-        body.append("### Not included")
-        body += [f"- `public.{f.table}`: {'; '.join(p.problems)}" for f, p in skipped]
-        body.append("")
+        body += _proof_lines(fix, proof)
     body += [
-        "Before merging: if any screen should show other users' rows (an admin page, a shared "
-        "list), it needs its own policy or a server function; this change blocks it.",
-        "",
         f"Checked against commit `{head_sha}`. If the SQL changes, run the proof again.",
+        "",
+        "</details>",
     ]
     return FixPullRequest(
         branch=f"ari/lock-down-{'-'.join(tables)}"[:100],
