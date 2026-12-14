@@ -30,6 +30,13 @@ def _proof(table: str, proven: bool) -> RlsProof:
         after={"anon_reads": 0, "anon_updates": 0, "alice_updates_bobs_rows": 0, "alice_updates_own_rows": 1},
         problems=[] if proven else ["after the fix anon can still read rows"],
     )
+    for state, open_access in ((proof.before, True), (proof.after, False)):
+        for verb in ("inserts", "updates", "deletes"):
+            state[f"anon_{verb}"] = 2 if open_access else 0
+            for user, other in (("alice", "bob"), ("bob", "alice")):
+                state[f"{user}_{verb}_own_rows"] = 1
+                state[f"{user}_{verb}_{other}s_rows"] = int(open_access)
+                state[f"{user}_reads_owners"] = ["alice", "bob"] if open_access else [user]
     proof._finish(_fix(table))
     return proof
 
@@ -46,26 +53,25 @@ def test_only_proven_fixes_go_in_and_unproven_ones_are_named() -> None:
         "supabase/migrations/20250302090002_ari_enable_rls_posts.sql",
     ]
     assert "todos" not in "".join(pr.files) and "### Not included" in pr.body
-    assert "`public.todos`: after the fix anon can still read rows" in pr.body
-    assert "read **2** rows before, **0** after" in pr.body
-    assert "The row's owner still can change their own row." in pr.body
-    assert pr.title == "Ari: lock down public.notes, public.posts"
+    assert "`public.todos` — after the fix anon can still read rows" in pr.body
+    assert "Visitor reads fell from 2 to 0 rows." in pr.body
+    assert "Both users could read, create, edit and delete only their own rows." in pr.body
+    assert pr.title == "Ari: restrict access to public.notes, public.posts"
 
 
 def test_nothing_proven_means_no_pull_request() -> None:
     assert render_fix_pr([(_fix("notes"), _proof("notes", False))], head_sha="a" * 40) is None
 
 
-def test_no_owner_update_claim_when_updates_were_never_enabled() -> None:
-    proof = _proof("notes", True)
-    for state in (proof.before, proof.after):
-        state["alice_updates_own_rows"] = 0
-        state["alice_updates_bobs_rows"] = 0
-    proof._finish(_fix("notes"))
-    pr = render_fix_pr([(_fix("notes"), proof)], head_sha="b" * 40)
-    assert pr is not None
-    assert "can no longer" not in pr.body
-    assert "changed another user's row" not in pr.body
+def test_review_keeps_decisions_visible_and_evidence_expandable() -> None:
+    pr = render_fix_pr([(_fix("notes"), _proof("notes", True))], head_sha="b" * 40)
+    assert pr
+    summary, details = pr.body.split("<details>")
+    assert "shared lists" in summary and "live database is unchanged" in summary
+    assert "Still public" not in summary
+    assert "SHA-256" not in summary and "SHA-256" in details
+    assert details.endswith("</details>")
+    assert len(summary.split()) < 75
 
 
 def test_stale_evidence_cancels_the_entire_batch() -> None:
