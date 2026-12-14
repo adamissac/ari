@@ -22,6 +22,7 @@ import json
 import re
 import uuid
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -79,17 +80,37 @@ def _table_columns(root: Path, table: str) -> dict[str, str]:
     return {}
 
 
-def _next_migration_name(root: Path, table: str, action: str = "enable_rls") -> str:
-    """A name that sorts after every existing migration (Supabase applies them by name)."""
+def _advance_stamp(stamp: str) -> str:
+    """Allocate a valid timestamp after a Supabase migration prefix."""
+    if len(stamp) == 14:
+        current = datetime.strptime(stamp, "%Y%m%d%H%M%S")
+        next_time = current + timedelta(seconds=1)
+    else:
+        # A date followed by '_' sorts AFTER any 14 digits starting with that date.
+        current = datetime.strptime(stamp[:8], "%Y%m%d")
+        next_time = current + timedelta(days=1)
+    return next_time.strftime("%Y%m%d%H%M%S")
+
+
+def _next_migration_name(root: Path, table: str, action: str = "enable_rls") -> str | NoFix:
     folder = root / "supabase" / "migrations"
-    stamps = [
-        int(m.group(1))
-        for p in (folder.glob("*.sql") if folder.is_dir() else [])
-        if (m := re.match(r"^(\d{8,14})", p.name))
+    names = [
+        path.name
+        for path in folder.glob("*")
+        if path.suffix.lower() == ".sql" and re.match(r"[0-9]", path.name)
     ]
-    stamp = max(stamps, default=20250101000000)
-    stamp = int(str(stamp).ljust(14, "0")) + 1
-    return f"supabase/migrations/{stamp}_ari_{action}_{table}.sql"
+    latest = max(names, default="20250101000000")
+    match = re.match(r"[0-9]+", latest)
+    assert match
+    version = match.group()
+    try:
+        stamp = _advance_stamp(version if len(version) >= 8 else "20250101000000")
+    except (ValueError, OverflowError):
+        return NoFix(table, "the latest migration has an unsupported date. Review the migration order")
+    filename = f"{stamp}_ari_{action}_{table}.sql"
+    if filename <= latest:
+        return NoFix(table, "the proposed migration would run too early. Review the migration order")
+    return f"supabase/migrations/{filename}"
 
 
 def draft_rls_fix(root: Path, table: str) -> RlsFix | NoFix:
@@ -122,7 +143,10 @@ def draft_rls_fix(root: Path, table: str) -> RlsFix | NoFix:
         f'create policy "{table}: owners delete" on public.{table}\n'
         f"  for delete to authenticated using ({who});\n"
     )
-    return RlsFix(table=table, owner_column=owner, path=_next_migration_name(root, table), sql=sql)
+    path = _next_migration_name(root, table)
+    if isinstance(path, NoFix):
+        return path
+    return RlsFix(table=table, owner_column=owner, path=path, sql=sql)
 
 
 # --------------------------------------------------------------------------- proof
@@ -412,12 +436,15 @@ def draft_policy_fix(root: Path, table: str) -> PolicyFix | NoFix:
             "delete": f"using ({who})",
         }.get(cmd, f"using ({who}) with check ({who})")
         lines.append(f'create policy "{quoted}" on public.{table}\n  for {cmd} to authenticated {clause};')
+    path = _next_migration_name(root, table, "owner_policies")
+    if isinstance(path, NoFix):
+        return path
     return PolicyFix(
         table=table,
         owner_column=owner,
         policies=tuple(n for n, _ in found),
         commands=tuple(sorted({cmd for _, cmd in found})),
-        path=_next_migration_name(root, table, "owner_policies"),
+        path=path,
         sql="\n".join(lines) + "\n",
     )
 

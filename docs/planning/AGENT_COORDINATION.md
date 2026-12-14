@@ -71,3 +71,6 @@ _(Codex: add here.)_
   the example app and edge cases in `security-agents/tests/test_supabase_{fix,pr}.py`.
 - Document design research and a sample in `docs/planning/REPAIR_REVIEW.md`.
   No changes to Claude's screens, worker or shared API.
+- Fix migration numbering for mixed timestamp lengths and batches across calendar
+  boundaries in `supabase_fix.py` and `supabase_pr.py`. Regression tests stay in
+  `test_supabase_fix.py` and `test_supabase_pr.py`.

@@ -11,7 +11,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field, replace
 
-from .supabase_fix import PolicyFix, RlsFix, RlsProof
+from .supabase_fix import PolicyFix, RlsFix, RlsProof, _advance_stamp
 
 
 @dataclass(frozen=True)
@@ -84,13 +84,19 @@ def render_fix_pr(
     # Each draft takes the next free timestamp on its own; in one pull request they must not
     # share one, or their order would depend on the file names.
     renumbered = []
-    for i, (fix, proof) in enumerate(proven):
-        m = re.match(r"^(supabase/migrations/)(\d{14})(_.*)$", fix.path)
-        if m:
-            fix = replace(fix, path=f"{m.group(1)}{int(m.group(2)) + i}{m.group(3)}")
+    previous = ""
+    if len({fix.table for fix, _ in proven}) != len(proven):
+        raise ValueError("Two repairs target the same table. Test a combined migration first.")
+    for fix, proof in proven:
+        match = re.fullmatch(r"(supabase/migrations/)([0-9]{14})(_.*)", fix.path)
+        if not match:
+            raise ValueError("Expected a timestamped Supabase migration.")
+        prefix, stamp, suffix = match.groups()
+        if stamp <= previous:
+            stamp = _advance_stamp(previous)
+            fix = replace(fix, path=f"{prefix}{stamp}{suffix}")
+        previous = stamp
         renumbered.append((fix, proof))
-    if len({fix.path for fix, _ in renumbered}) != len(renumbered):
-        raise ValueError("Two migrations would overwrite the same file.")
     proven = renumbered
     tables = sorted({f.table for f, _ in proven})
     title = "Ari: restrict access to " + ", ".join(f"public.{t}" for t in tables)

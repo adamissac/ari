@@ -272,3 +272,34 @@ def test_shared_reads_are_distinct_from_public_reads(tmp_path: Path, dsn: str) -
     pr = render_fix_pr([(fix, proof)], head_sha="a" * 40)
     assert pr and "Shared reads remain" in pr.body
     assert "Still public" not in pr.body and "personal fields" not in pr.body
+
+
+@pytest.mark.parametrize(
+    ("latest", "expected"),
+    [
+        ("20261231_more.sql", "20270101000000"),
+        ("20240228235959_more.sql", "20240229000000"),
+        ("20251231235959_more.sql", "20260101000000"),
+        ("20251102123059_more.sql", "20251102123100"),
+    ],
+)
+def test_draft_runs_last_across_calendar_boundaries(tmp_path: Path, latest: str, expected: str) -> None:
+    root = _repo(tmp_path, {"20240101000000_init.sql": NOTES, latest: "-- later"})
+    fix = draft_rls_fix(root, "notes")
+    assert isinstance(fix, RlsFix)
+    assert Path(fix.path).name.startswith(expected + "_")
+    assert Path(fix.path).name > latest
+
+
+def test_mixed_versions_on_same_day(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {"20250301_init.sql": PROFILES, "20250301120000_more.sql": "-- later"})
+    fix = draft_policy_fix(root, "profiles")
+    assert isinstance(fix, PolicyFix)
+    assert Path(fix.path).name.startswith("20250302000000_")
+
+
+@pytest.mark.parametrize("name", ["20260230121212_bad.sql", "99991231235959_last.sql", "9_later.sql"])
+def test_no_unsafe_order_guess(tmp_path: Path, name: str) -> None:
+    root = _repo(tmp_path, {name: NOTES + PROFILES})
+    assert isinstance(draft_rls_fix(root, "notes"), NoFix)
+    assert isinstance(draft_policy_fix(root, "profiles"), NoFix)
