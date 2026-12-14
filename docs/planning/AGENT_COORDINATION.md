@@ -63,3 +63,11 @@ _(Codex: add here.)_
   and frontend. No live checks or shared contract edits.
 - After #1182, bind each proof to the migration and observations used in the test.
   Reject mismatches before rendering the PR. Same two proof modules and test files.
+
+## Codex · 2026-12-14
+
+- Simplify the generated repair PR in `security-agents/security_agents/checks/supabase_pr.py`.
+  Show what changes and what remains public first. Keep evidence expandable. Cover both
+  the example app and edge cases in `security-agents/tests/test_supabase_{fix,pr}.py`.
+- Document design research and a sample in `docs/planning/REPAIR_REVIEW.md`.
+  No changes to Claude's screens, worker or shared API.
