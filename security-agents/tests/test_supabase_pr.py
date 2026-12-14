@@ -102,3 +102,30 @@ def test_report_identifies_exact_sql_even_after_renumbering() -> None:
     assert pr and "b" * 40 in pr.body
     for sql in pr.files.values():
         assert hashlib.sha256(sql.encode()).hexdigest() in pr.body
+
+
+def test_batch_keeps_order_and_unique_versions_over_new_year() -> None:
+    batch = []
+    for name, version in (
+        ("notes", "20251231235959"),
+        ("posts", "20251231235958"),
+        ("users", "20260101000000"),
+    ):
+        original = _fix(name)
+        fix = replace(original, path=original.path.replace("20250302090001", version))
+        proof = _proof(name, True)
+        proof._finish(fix)
+        batch.append((fix, proof))
+    pr = render_fix_pr(batch, head_sha="a" * 40)
+    assert pr
+    assert [path.split("/")[-1][:14] for path in pr.files] == [
+        "20251231235959",
+        "20260101000000",
+        "20260101000001",
+    ]
+
+
+def test_duplicate_table_must_be_proven_together() -> None:
+    pair = (_fix("notes"), _proof("notes", True))
+    with pytest.raises(ValueError, match="same table"):
+        render_fix_pr([pair, pair], head_sha="a" * 40)
