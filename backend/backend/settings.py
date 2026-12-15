@@ -146,9 +146,12 @@ class Settings(BaseSettings):
     maintenance_enabled: bool = True
     maintenance_interval_s: int = Field(default=3600, ge=60)
     # Daily read-only check of each connected Supabase project for exposure that changed
-    # outside the code (a bucket made public, RLS switched off in the dashboard). Off until
-    # customers can grant read access; see docs/planning/ONGOING_SCANNING.md.
+    # outside the code (a bucket made public, RLS switched off in the dashboard). Off by default.
     supabase_watch_enabled: bool = False
+    supabase_oauth_client_id: str | None = None
+    supabase_oauth_client_secret: SecretStr | None = None
+    supabase_grant_key: SecretStr | None = None
+    supabase_grant_dir: Path | None = None
     # Live check (FEATURE_FLAGS=live_check): plain-http loopback sites are allowed only when this
     # is true AND app_env is development or test (the local demo and the browser tests).
     live_check_allow_loopback: bool = False

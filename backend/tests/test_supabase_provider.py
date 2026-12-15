@@ -67,9 +67,10 @@ def test_consent_and_exchange(oauth):
     assert provider.exchange("one-use", verifier, REF) == payload["refresh_token"]
     token, project = requests
     assert token.method == "POST" and token.url.path == "/v1/oauth/token"
-    assert token.headers["authorization"] == "Basic " + base64.b64encode(
-        f"app:{secret}".encode()
-    ).decode()
+    assert (
+        token.headers["authorization"]
+        == "Basic " + base64.b64encode(f"app:{secret}".encode()).decode()
+    )
     assert parse_qs(token.content.decode()) == {
         "grant_type": ["authorization_code"],
         "code": ["one-use"],
