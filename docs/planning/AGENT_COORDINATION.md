@@ -35,6 +35,7 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 
 ## Codex · Supabase customer consent
 - Dec 15 recovery on codex/supabase-grant-worker: finish the previously claimed backend schema, grant lifecycle, worker and local integration tests against the existing proxy contract. Leave frontend and shared files unchanged.
+- Include grant file removal in backend/backend/privacy.py, update backend/tests/{test_ops_readiness,test_parallel_migrations}.py for migration 0027, and restore test_supabase_page.py plus provider test formatting.
 - Provider adapter and tests in backend/backend/supabase_provider.py and backend/tests/test_supabase_provider.py. Parallel reviews cover hosted login, scopes and proxy tests.
 - Backend connection document and tests in backend/backend/supabase_page.py and backend/tests/test_supabase_page.py.
 
