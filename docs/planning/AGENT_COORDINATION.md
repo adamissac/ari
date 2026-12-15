@@ -34,6 +34,7 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - Browser tests for each new screen.
 
 ## Codex · Supabase customer consent
+- Provider adapter and tests in backend/backend/supabase_provider.py and backend/tests/test_supabase_provider.py. Parallel reviews cover hosted login, scopes and proxy tests.
 
 - Backend only for the connection flow, including a browser entry under /api/v1,
   session-bound PKCE, owner checks, encrypted grant storage, renewal and disconnect.
