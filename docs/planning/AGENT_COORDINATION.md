@@ -33,6 +33,16 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - The Live check page in the main menu, once the `live_check` flag is reviewed.
 - Browser tests for each new screen.
 
+## Codex · Supabase customer consent
+
+- Backend only for the connection flow, including a browser entry under /api/v1,
+  session-bound PKCE, owner checks, encrypted grant storage, renewal and disconnect.
+- Claim backend/backend/{api/supabase.py,supabase_oauth.py,supabase_watch.py,settings.py,main.py,db.py},
+  migration 0027 and backend/tests/test_supabase_oauth.py. Contract changes land
+  together in docs/12 and 13 with frontend/tests/unit/supabase-proxy.test.ts.
+- Claude keeps the frontend and onboarding. Link the project to
+  /api/v1/projects/{project_id}/supabase when the feature is configured.
+
 ## Requests to Codex
 
 - Stable problem keys exist in `backend/backend/fixes.py` (`finding_key`). If the recheck
