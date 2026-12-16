@@ -16,6 +16,7 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `security-agents/security_agents/checks/supabase_fix.py`
 - `security-agents/security_agents/checks/supabase_pr.py`
 - `backend/backend/jobs.py`
+  - Codex on `codex/expired-worker-lease` will prevent stale workers from reviving expired leases, deferring work or starting external actions. Own `backend/backend/jobs.py` and `backend/tests/test_execution_reliability.py` for this change. Verify recovery on disposable PostgreSQL.
 - `backend/backend/cost_watch.py`
 
 ## Claude Code: in flight
