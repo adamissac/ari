@@ -634,27 +634,47 @@ def claim(conn: Connection, owner: str, lease_s: int, kinds: list[str] | None = 
         return job
 
 
+def _live_lease_time(conn: Connection, row: Any) -> datetime | None:
+    """Check after locking. PostgreSQL now() predates any wait for the row lock."""
+    now = conn.scalar(sa.select(sa.func.clock_timestamp()))
+    if row["lease_expires_at"] is None or row["lease_expires_at"] <= now:
+        return None
+    return now
+
+
+# A heartbeat is frequent. Keep the lock, wall-clock check and renewal in one
+# round trip. Read the clock outside the locking SELECT so it follows any wait.
+_HEARTBEAT_SQL = sa.text(
+    """
+    WITH owned AS (
+        SELECT id, lease_expires_at, cancel_requested, deadline_at
+        FROM jobs
+        WHERE id = :job_id AND lease_owner = :owner AND status = 'running'
+        FOR UPDATE
+    ), checked AS (
+        SELECT owned.*, clock_timestamp() AS checked_at FROM owned
+    ), decision AS (
+        SELECT id, checked_at, CASE
+            WHEN lease_expires_at IS NULL OR lease_expires_at <= checked_at THEN 'lost'
+            WHEN cancel_requested THEN 'cancelled'
+            WHEN deadline_at <= checked_at THEN 'deadline'
+            ELSE 'ok'
+        END AS state FROM checked
+    ), renewed AS (
+        UPDATE jobs SET heartbeat_at = d.checked_at,
+            lease_expires_at = d.checked_at + make_interval(secs => :lease_s)
+        FROM decision d WHERE jobs.id = d.id AND d.state = 'ok'
+        RETURNING jobs.id
+    )
+    SELECT state FROM decision
+    """
+)
+
+
 def heartbeat_state(conn: Connection, job_id: str, owner: str, lease_s: int) -> str:
     """Extend the lease. Returns ``ok``, ``lost``, ``cancelled`` or ``deadline``."""
-    row = conn.execute(
-        sa.update(jobs)
-        .where(jobs.c.id == job_id, jobs.c.lease_owner == owner, jobs.c.status == "running")
-        .values(
-            lease_expires_at=sa.func.now() + sa.text(f"interval '{int(lease_s)} seconds'"),
-            heartbeat_at=sa.func.now(),
-        )
-        .returning(
-            jobs.c.cancel_requested,
-            sa.and_(jobs.c.deadline_at.is_not(None), jobs.c.deadline_at <= sa.func.now()),
-        )
-    ).first()
-    if row is None:
-        return "lost"
-    if row[0]:
-        return "cancelled"
-    if row[1]:
-        return "deadline"
-    return "ok"
+    params = {"job_id": job_id, "owner": owner, "lease_s": lease_s}
+    return conn.scalar(_HEARTBEAT_SQL, params) or "lost"
 
 
 def heartbeat(conn: Connection, job_id: str, owner: str, lease_s: int) -> bool:
@@ -678,15 +698,11 @@ def complete(
         # Fencing: ordinary completion requires a currently valid lease. A worker
         # whose lease expired (even before reconciliation notices) cannot report
         # success — its attempt is recovered through the lease-expiry path.
-        fenced = conn.execute(
-            sa.select(jobs.c.id).where(
-                jobs.c.id == job_id,
-                jobs.c.status == JobStatus.running.value,
-                jobs.c.cancel_requested.is_not(True),
-                jobs.c.lease_expires_at > sa.func.now(),
-            )
-        ).scalar_one_or_none()
-        if fenced is None:
+        if (
+            row["status"] != JobStatus.running
+            or row["cancel_requested"]
+            or _live_lease_time(conn, row) is None
+        ):
             return False
     transition(
         conn,
@@ -726,7 +742,8 @@ def defer(
     row = _locked(conn, job_id, jobs.c.lease_owner == owner)
     if row is None or row["status"] != JobStatus.running:
         return None
-    if row["effect_state"] is not None:
+    now = _live_lease_time(conn, row)
+    if now is None or row["effect_state"] is not None:
         return None
     common: dict[str, Any] = {"lease_owner": None, "lease_expires_at": None}
     if row["cancel_requested"]:
@@ -740,10 +757,7 @@ def defer(
             **common,
         )
         return JobStatus.cancelled.value
-    overdue = conn.execute(
-        sa.select(jobs.c.deadline_at <= sa.func.now()).where(jobs.c.id == job_id)
-    ).scalar_one()
-    if overdue:
+    if row["deadline_at"] is not None and row["deadline_at"] <= now:
         transition(
             conn,
             row,
@@ -755,7 +769,7 @@ def defer(
         )
         return JobStatus.timed_out.value
     # DB clock, consistent with claim's run_after comparison and reconciliation.
-    run_after = sa.func.now() + timedelta(seconds=delay_s)
+    run_after = now + timedelta(seconds=delay_s)
     if depends_on is not None:
         dep = conn.execute(sa.select(jobs.c.status).where(jobs.c.id == depends_on)).scalar()
         if dep is None:
@@ -805,17 +819,14 @@ def fail(
         return str(row["status"])
     # Fencing: an expired lease cannot record ordinary outcomes either — the
     # expired-lease path in reconciliation owns that recovery.
-    fenced = conn.execute(
-        sa.select(jobs.c.id).where(jobs.c.id == job_id, jobs.c.lease_expires_at > sa.func.now())
-    ).scalar_one_or_none()
-    if fenced is None:
+    now = _live_lease_time(conn, row)
+    if now is None:
         return "lost"
     if category is None:
         if error.get("code") == ErrorCode.CANCELLED.value:
             category = ErrorCategory.cancelled
         else:
             category = ErrorCategory.transient if retryable else ErrorCategory.permanent
-    now = utcnow()
     overdue = row["deadline_at"] is not None and row["deadline_at"] <= now
     common: dict[str, Any] = {"lease_owner": None, "lease_expires_at": None}
     if row["effect_state"] is not None:
@@ -896,10 +907,10 @@ def begin_effect(conn: Connection, job_id: str, owner: str, effect_key: str) -> 
         jobs.c.lease_owner == owner,
         jobs.c.status == JobStatus.running.value,
         jobs.c.cancel_requested.is_not(True),
-        jobs.c.lease_expires_at > sa.func.now(),
-        sa.or_(jobs.c.deadline_at.is_(None), jobs.c.deadline_at > sa.func.now()),
     )
-    if row is None:
+    if row is None or (now := _live_lease_time(conn, row)) is None:
+        return False
+    if row["deadline_at"] is not None and row["deadline_at"] <= now:
         return False
     conn.execute(
         sa.update(jobs)
