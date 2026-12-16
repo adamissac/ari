@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from backend import supabase_oauth as oauth
-from backend import supabase_page
+from backend import supabase_page, supabase_watch
 from backend import supabase_provider as provider
 from backend.api.deps import ApiError, require_project, require_user
 from backend.db import projects, transaction
@@ -154,6 +154,8 @@ def callback(
                     conn.execute(
                         watches.insert().values(project_id=pid, project_ref=pending["project_ref"])
                     )
+                    # The job and watch become visible together only on successful commit.
+                    supabase_watch.enqueue_check(conn, pid, generation, utcnow())
                     oauth.store(generation, token)
                     result = "connected"
         except (OSError, provider.ProviderError):

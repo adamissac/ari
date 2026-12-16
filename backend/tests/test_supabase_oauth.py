@@ -10,9 +10,10 @@ import sqlalchemy as sa
 from cryptography.fernet import Fernet
 from helpers import add_member
 
+from backend import jobs, worker
 from backend import supabase_provider as provider
 from backend import supabase_watch as watch
-from backend import worker
+from backend.db import jobs as job_table
 from backend.db import memberships, supabase_grants, supabase_watches, transaction
 from shared.base import utcnow
 
@@ -96,7 +97,10 @@ def test_consent_worker_rotation_and_disconnect(connection, tmp_path, monkeypatc
     with transaction() as conn:
         row = conn.execute(sa.select(supabase_grants)).one()
         assert row.state_hash is None and initial not in repr(row)
-        assert watch.enqueue_daily(conn) == 1
+        job = conn.execute(sa.select(job_table).where(job_table.c.kind == "supabase_watch")).one()
+        assert job.project_id == pid
+        assert row.generation not in repr(job) and initial not in repr(job)
+        assert watch.enqueue_daily(conn, job.created_at) == 0
     assert len(worker.drain(kinds=["supabase_watch"])) == 1
     assert path.read_bytes() != old and rotated.encode() not in path.read_bytes()
     assert calls == [
@@ -221,3 +225,78 @@ def test_replaced_watch_cannot_receive_stale_results(connection, monkeypatch):
     assert watch.check_project(pid, Delayed()) == {"skipped": "connection changed"}
     with transaction() as conn:
         assert conn.execute(sa.select(supabase_watches)).one().observation is None
+
+
+def test_reconnect_replaces_daily_slot_without_reusing_old_job(connection, monkeypatch):
+    owner, pid, url = connection
+    monkeypatch.setattr(provider, "exchange", lambda *_: secrets.token_urlsafe())
+
+    def connect():
+        response = finish(owner, start(owner, url), code="test")
+        assert response.headers["location"].endswith("result=connected")
+
+    connect()
+    assert owner.delete(url).status_code == 204
+    connect()
+    with transaction() as conn:
+        queued = conn.execute(
+            sa.select(job_table).where(job_table.c.kind == "supabase_watch")
+        ).all()
+        assert len(queued) == 2 and queued[0].dedupe_key != queued[1].dedupe_key
+        assert watch.enqueue_daily(conn, utcnow() + timedelta(days=1)) == 1
+        assert watch.enqueue_daily(conn, utcnow() + timedelta(days=1)) == 0
+    refreshed = []
+
+    def refresh(token, ref):
+        refreshed.append(ref)
+        raise provider.ProviderError("local outage")
+
+    monkeypatch.setattr(provider, "refresh", refresh)
+    assert len(worker.drain(max_jobs=2, kinds=["supabase_watch"])) == 2
+    assert refreshed == [REF]
+
+
+def test_full_queue_defers_only_that_project(connection, settings_override, monkeypatch):
+    owner, pid, url = connection
+    monkeypatch.setattr(provider, "exchange", lambda *_: secrets.token_urlsafe())
+    settings_override(job_max_pending_per_project="1")
+    with transaction() as conn:
+        blocker, _ = jobs.enqueue(conn, "busy", {"project_id": pid}, project_id=pid)
+    result = finish(owner, start(owner, url), code="test")
+    assert result.headers["location"].endswith("result=connected")
+    assert REF in owner.get(url).text
+    other = owner.post("/api/v1/projects", json={"name": "other"}).json()["id"]
+    with transaction() as conn:
+        conn.execute(supabase_watches.insert().values(project_id=other, project_ref="b" * 20))
+        assert watch.enqueue_daily(conn) == 1
+        assert (
+            conn.scalar(
+                sa.select(job_table.c.project_id).where(job_table.c.kind == "supabase_watch")
+            )
+            == other
+        )
+        conn.execute(job_table.update().where(job_table.c.id == blocker).values(status="succeeded"))
+        assert watch.enqueue_daily(conn) == 1
+        assert watch.enqueue_daily(conn) == 0
+
+
+def test_failed_grant_write_rolls_back_queued_check(connection, monkeypatch):
+    from backend import supabase_oauth
+
+    owner, _, url = connection
+    monkeypatch.setattr(provider, "exchange", lambda *_: secrets.token_urlsafe())
+
+    def full_disk(*args):
+        raise OSError("no space")
+
+    monkeypatch.setattr(supabase_oauth, "store", full_disk)
+    assert (
+        finish(owner, start(owner, url), code="test").headers["location"].endswith("result=failed")
+    )
+    with transaction() as conn:
+        assert (
+            conn.scalar(sa.select(job_table.c.id).where(job_table.c.kind == "supabase_watch"))
+            is None
+        )
+        assert conn.scalar(sa.select(supabase_watches.c.project_id)) is None
+        assert conn.scalar(sa.select(supabase_grants.c.project_id)) is None

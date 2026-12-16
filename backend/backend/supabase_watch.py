@@ -12,10 +12,11 @@ labelled as such; it is never turned into a confirmed finding without an execute
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 import httpx
@@ -23,7 +24,7 @@ import sqlalchemy as sa
 from sqlalchemy import Connection
 
 from backend import audit, jobs, supabase_oauth, supabase_provider
-from backend.db import supabase_watches, transaction
+from backend.db import supabase_grants, supabase_watches, transaction
 from backend.services import project_org
 from backend.settings import get_settings
 from backend.worker import JobContext, handler
@@ -169,24 +170,48 @@ class ManagementApiReader:
 # --------------------------------------------------------------------------- jobs
 
 
-def enqueue_daily(conn: Connection, now: datetime | None = None) -> int:
-    """Queue today's check for every watched project; at most one per project per day."""
-    if not get_settings().supabase_watch_enabled:
-        return 0
-    day = (now or utcnow()).date().isoformat()
-    queued = 0
-    for (project_id,) in conn.execute(sa.select(supabase_watches.c.project_id)).all():
+def _connection_id(generation: str | None) -> str:
+    # The raw generation is also a credential filename. Keep it out of job metadata.
+    return hashlib.sha256(generation.encode()).hexdigest() if generation else "unlinked"
+
+
+def enqueue_check(conn: Connection, project_id: str, generation: str | None, now: datetime) -> bool:
+    """Share a daily slot between consent and maintenance, scoped to this connection."""
+    connection_id = _connection_id(generation)
+    day = now.astimezone(UTC).date().isoformat()
+    try:
         _, created = jobs.enqueue(
             conn,
             "supabase_watch",
-            {"project_id": project_id},
-            dedupe_key=f"supabase-watch:{project_id}:{day}",
+            {"project_id": project_id, "connection_id": connection_id},
+            dedupe_key=f"supabase-watch:{project_id}:{connection_id}:{day}",
             priority=150,
             max_attempts=3,
             project_id=project_id,
         )
-        queued += int(created)
-    return queued
+    except jobs.QueueBackpressure:
+        # Keep the grant. The next maintenance cycle can try this project again.
+        log.info("Supabase check deferred for project %s because its queue is full", project_id)
+        return False
+    return created
+
+
+def enqueue_daily(conn: Connection, now: datetime | None = None) -> int:
+    """Queue each current connection at most once per UTC day."""
+    if not get_settings().supabase_watch_enabled:
+        return 0
+    when = now or utcnow()
+    watches = sa.select(supabase_watches.c.project_id, supabase_grants.c.generation).outerjoin(
+        supabase_grants,
+        sa.and_(
+            supabase_grants.c.project_id == supabase_watches.c.project_id,
+            supabase_grants.c.project_ref == supabase_watches.c.project_ref,
+            supabase_grants.c.active,
+        ),
+    )
+    return sum(
+        enqueue_check(conn, pid, generation, when) for pid, generation in conn.execute(watches)
+    )
 
 
 def _set_status(conn: Connection, project_id: str, status: str, detail: str) -> None:
@@ -197,12 +222,24 @@ def _set_status(conn: Connection, project_id: str, status: str, detail: str) -> 
     )
 
 
-def check_project(project_id: str, reader: SupabaseReader | None = None) -> dict[str, Any]:
+def check_project(
+    project_id: str, reader: SupabaseReader | None = None, *, connection_id: str | None = None
+) -> dict[str, Any]:
     """One check. ``reader`` is injected by tests; otherwise it needs a granted credential."""
     if not get_settings().supabase_watch_enabled:
         return {"skipped": "SUPABASE_WATCH_ENABLED is off"}
     owned_reader = None
     with transaction() as conn:
+        # Match disconnect's lock order. A queued job for an earlier connection
+        # must never rotate the new grant, even when the project ref is unchanged.
+        if connection_id is not None:
+            generation = conn.scalar(
+                sa.select(supabase_grants.c.generation)
+                .where(supabase_grants.c.project_id == project_id, supabase_grants.c.active)
+                .with_for_update()
+            )
+            if connection_id != _connection_id(generation):
+                return {"skipped": "connection changed"}
         row = (
             conn.execute(
                 sa.select(supabase_watches).where(supabase_watches.c.project_id == project_id)
@@ -285,7 +322,11 @@ def check_project(project_id: str, reader: SupabaseReader | None = None) -> dict
 
 @handler("supabase_watch")
 def run_supabase_watch(ctx: JobContext) -> dict[str, Any]:
-    return check_project(ctx.job.payload["project_id"])
+    # Jobs created before connection IDs existed can only serve unlinked watches.
+    return check_project(
+        ctx.job.payload["project_id"],
+        connection_id=ctx.job.payload.get("connection_id", "unlinked"),
+    )
 
 
 __all__ = [
@@ -294,5 +335,6 @@ __all__ = [
     "Observation",
     "check_project",
     "diff",
+    "enqueue_check",
     "enqueue_daily",
 ]
