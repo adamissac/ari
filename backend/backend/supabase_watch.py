@@ -27,9 +27,10 @@ from backend import audit, jobs, supabase_oauth, supabase_provider
 from backend.db import supabase_grants, supabase_watches, transaction
 from backend.services import project_org
 from backend.settings import get_settings
-from backend.worker import JobContext, handler
+from backend.worker import JobContext, PermanentJobError, handler
 from shared.audit import ActorType
 from shared.base import utcnow
+from shared.errors import ErrorCode
 
 log = logging.getLogger(__name__)
 
@@ -252,8 +253,10 @@ def check_project(
         if reader is None:
             try:
                 token = supabase_oauth.credential(conn, project_id, row["project_ref"])
-            except (supabase_provider.ProviderError, OSError):
+            except (supabase_provider.ProviderError, OSError) as exc:
                 _set_status(conn, project_id, "read_failed", "Could not renew Supabase access")
+                if isinstance(exc, supabase_provider.TemporaryError):
+                    return {"error": "credential_unavailable", "retryable": True}
                 return {"error": "credential_unavailable"}
             if token is None:
                 _set_status(
@@ -272,14 +275,21 @@ def check_project(
         current = reader.read(row["project_ref"])
     except Exception as exc:  # recorded, not raised: a failed read must not hide old results
         with transaction() as conn:
-            conn.execute(
+            changed = conn.execute(
                 supabase_watches.update()
                 .where(same_watch)
                 .values(
                     last_status="read_failed", last_detail="Supabase could not complete the read"
                 )
             )
+            if not changed.rowcount:
+                return {"skipped": "connection changed"}
         log.warning("supabase watch read failed for %s: %s", project_id, type(exc).__name__)
+        if isinstance(exc, httpx.TransportError) or (
+            isinstance(exc, httpx.HTTPStatusError)
+            and (exc.response.status_code in (408, 429) or exc.response.is_server_error)
+        ):
+            return {"error": type(exc).__name__, "retryable": True}
         return {"error": type(exc).__name__}
     finally:
         if owned_reader is not None:
@@ -323,10 +333,17 @@ def check_project(
 @handler("supabase_watch")
 def run_supabase_watch(ctx: JobContext) -> dict[str, Any]:
     # Jobs created before connection IDs existed can only serve unlinked watches.
-    return check_project(
+    result = check_project(
         ctx.job.payload["project_id"],
         connection_id=ctx.job.payload.get("connection_id", "unlinked"),
     )
+    # Report failure after committing watch status. Never put provider URLs or
+    # exception text into the worker's persisted traceback or alerts.
+    if result.get("retryable"):
+        raise ConnectionError("Supabase temporarily unavailable")
+    if "error" in result:
+        raise PermanentJobError(ErrorCode.SUBSYSTEM_UNAVAILABLE, "Supabase check failed")
+    return result
 
 
 __all__ = [

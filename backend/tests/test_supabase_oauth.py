@@ -22,7 +22,8 @@ CALLBACK = "/api/v1/supabase/callback"
 
 
 @pytest.fixture
-def connection(client_factory, settings_override, tmp_path):
+def connection(client_factory, settings_override, tmp_path, monkeypatch):
+    monkeypatch.setattr(worker.alerts, "send_alert", lambda *_args, **_kwargs: None)
     tmp_path.chmod(0o700)
     settings_override(
         supabase_watch_enabled="true",
@@ -300,3 +301,70 @@ def test_failed_grant_write_rolls_back_queued_check(connection, monkeypatch):
         )
         assert conn.scalar(sa.select(supabase_watches.c.project_id)) is None
         assert conn.scalar(sa.select(supabase_grants.c.project_id)) is None
+
+
+@pytest.mark.parametrize("status", [403, 429, 503])
+def test_watch_read_failure_and_recovery(connection, monkeypatch, status, caplog):
+    owner, pid, url = connection
+    monkeypatch.setattr(provider, "exchange", lambda *_: secrets.token_urlsafe())
+    assert finish(owner, start(owner, url), code="test").status_code == 303
+    monkeypatch.setattr(
+        provider, "refresh", lambda *_: (secrets.token_urlsafe(), secrets.token_urlsafe())
+    )
+
+    def fail(*_):
+        request = httpx.Request("GET", "https://example.invalid/private-fixture")
+        httpx.Response(status, request=request).raise_for_status()
+
+    monkeypatch.setattr(watch.ManagementApiReader, "read", fail)
+    query = sa.select(job_table).where(job_table.c.kind == "supabase_watch")
+    assert len(worker.drain(kinds=["supabase_watch"], max_jobs=1)) == 1
+    with transaction() as conn:
+        row = conn.execute(query).one()
+        assert "private-fixture" not in str(row.last_error) + caplog.text
+        assert (
+            conn.scalar(
+                sa.select(supabase_watches.c.last_status).where(
+                    supabase_watches.c.project_id == pid
+                )
+            )
+            == "read_failed"
+        )
+        assert row.attempts == 1
+        if status == 403:
+            assert row.status == "failed"
+            return
+        assert row.status == "queued" and row.run_after > row.updated_at
+        conn.execute(
+            job_table.update().where(job_table.c.id == row.id).values(run_after=sa.func.now())
+        )
+    monkeypatch.setattr(watch.ManagementApiReader, "read", lambda *_: watch.Observation())
+    assert len(worker.drain(kinds=["supabase_watch"], max_jobs=1)) == 1
+    with transaction() as conn:
+        row = conn.execute(query).one()
+        assert row.status == "succeeded" and row.attempts == 2
+
+
+def test_refresh_outage_exhausts_retry_budget(connection, monkeypatch):
+    owner, _, url = connection
+    monkeypatch.setattr(provider, "exchange", lambda *_: secrets.token_urlsafe())
+    assert finish(owner, start(owner, url), code="test").status_code == 303
+    transport = httpx.MockTransport(lambda _: httpx.Response(503))
+    monkeypatch.setattr(
+        provider,
+        "_client",
+        lambda: httpx.Client(base_url="https://example.invalid", transport=transport),
+    )
+    for attempt, expected in enumerate(("queued", "queued", "dead"), 1):
+        assert len(worker.drain(kinds=["supabase_watch"], max_jobs=1)) == 1
+        with transaction() as conn:
+            row = conn.execute(
+                sa.select(job_table).where(job_table.c.kind == "supabase_watch")
+            ).one()
+            assert row.status == expected and row.attempts == attempt
+            if expected == "queued":
+                conn.execute(
+                    job_table.update()
+                    .where(job_table.c.id == row.id)
+                    .values(run_after=sa.func.now())
+                )

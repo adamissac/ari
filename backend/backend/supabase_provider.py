@@ -21,6 +21,10 @@ class ProviderError(Exception):
     """Provider unavailable, malformed reply or incompatible grant."""
 
 
+class TemporaryError(ProviderError):
+    """The provider is temporarily unavailable."""
+
+
 class Revoked(ProviderError):
     """The grant is no longer valid. Reconnect instead of retrying."""
 
@@ -82,6 +86,8 @@ def _tokens(form: dict[str, str], ref: str) -> tuple[str, str]:
                 and _json(response).get("error") == "invalid_grant"
             ):
                 raise Revoked("Supabase authorization expired or revoked")
+            if response.status_code == 429 or response.is_server_error:
+                raise TemporaryError("Supabase temporarily unavailable")
             response.raise_for_status()
             data = _json(response)
             access, rotated = data.get("access_token"), data.get("refresh_token")
@@ -112,6 +118,9 @@ def _tokens(form: dict[str, str], ref: str) -> tuple[str, str]:
                 if _json(project).get("ref") != ref:
                     raise ProviderError("Supabase project does not match")
             return access, rotated
+    except (httpx.ConnectError, httpx.ConnectTimeout):
+        # A read timeout after sending the POST could mean the token already rotated.
+        raise TemporaryError("Could not connect to Supabase") from None
     except httpx.HTTPError:
         raise ProviderError("Could not confirm Supabase authorization") from None
 
