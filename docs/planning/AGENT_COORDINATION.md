@@ -34,6 +34,7 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - Browser tests for each new screen.
 
 ## Codex · Supabase customer consent
+- Follow-up on codex/supabase-first-check: queue the first owner-approved check immediately, isolate jobs across reconnects and defer full queues per project. Own backend/backend/{api/supabase.py,supabase_watch.py} and backend/tests/test_supabase_oauth.py. No shared or frontend changes.
 - Dec 15 recovery on codex/supabase-grant-worker: finish the previously claimed backend schema, grant lifecycle, worker and local integration tests against the existing proxy contract. Leave frontend and shared files unchanged.
 - Include grant file removal in backend/backend/privacy.py, update backend/tests/{test_ops_readiness,test_parallel_migrations}.py for migration 0027, and restore test_supabase_page.py plus provider test formatting.
 - Provider adapter and tests in backend/backend/supabase_provider.py and backend/tests/test_supabase_provider.py. Parallel reviews cover hosted login, scopes and proxy tests.
