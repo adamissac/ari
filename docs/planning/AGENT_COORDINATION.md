@@ -17,6 +17,7 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `security-agents/security_agents/checks/supabase_pr.py`
 - `backend/backend/jobs.py`
 - `backend/backend/cost_watch.py`
+- Codex on `codex/queue-reclaim-budget` owns the claim loop in `backend/backend/jobs.py` and recovery cases in `backend/tests/test_execution_reliability.py`. Keep ready jobs moving after a worker crashes on its last attempt, preserve actual attempt history and check unresolved actions first on disposable Postgres.
 
 ## Claude Code: in flight
 
