@@ -462,7 +462,9 @@ _CLAIM_SQL = sa.text(
     ),
     picked AS (
       SELECT j.id, j.status AS prev_status, j.lease_owner AS prev_owner,
-             j.lease_expires_at AS prev_lease_expires_at
+             j.lease_expires_at AS prev_lease_expires_at, j.attempts AS prev_attempts,
+             j.started_at AS prev_started_at, j.first_started_at AS prev_first_started_at,
+             j.heartbeat_at AS prev_heartbeat_at
       FROM jobs j LEFT JOIN running r ON r.project_id = j.project_id
       WHERE ((j.status = 'queued' AND j.run_after <= clock_timestamp())
           OR (j.status = 'running' AND j.lease_expires_at < now() AND j.effect_state IS NULL))
@@ -489,7 +491,9 @@ _CLAIM_SQL = sa.text(
     RETURNING jobs.id, jobs.kind, jobs.payload, jobs.attempts, jobs.max_attempts,
               jobs.defer_count, jobs.lease_owner, jobs.lease_expires_at, jobs.project_id,
               jobs.deadline_at,
-              picked.prev_status, picked.prev_owner, picked.prev_lease_expires_at
+              picked.prev_status, picked.prev_owner, picked.prev_lease_expires_at,
+              picked.prev_attempts, picked.prev_started_at, picked.prev_first_started_at,
+              picked.prev_heartbeat_at
     """
 )
 
@@ -557,14 +561,20 @@ def claim(conn: Connection, owner: str, lease_s: int, kinds: list[str] | None = 
         data = dict(row)
         prev_status, prev_owner = data.pop("prev_status"), data.pop("prev_owner")
         prev_lease = data.pop("prev_lease_expires_at")
-        job = Job(**data)
-        ev = {
-            "id": job.id,
-            "project_id": job.project_id,
-            "kind": job.kind,
-            "attempts": job.attempts,
+        # The atomic claim is provisional until we know a handler can run.
+        # If recovery wins, preserve the last actual attempt in both job and history.
+        previous = {
+            "attempts": data.pop("prev_attempts"),
+            "started_at": data.pop("prev_started_at"),
+            "first_started_at": data.pop("prev_first_started_at"),
+            "heartbeat_at": data.pop("prev_heartbeat_at"),
         }
+        job = Job(**data)
         reclaimed = prev_status == JobStatus.running
+        lease_details = {
+            "previous_owner": prev_owner,
+            "previous_lease_expires_at": prev_lease.isoformat() if prev_lease else None,
+        }
         # One fenced recovery protocol: a picked job whose billable-request
         # ledger shows an unresolved attempt is never handed to a worker. A
         # fast reclaim beating the reconciler would otherwise reissue the
@@ -572,65 +582,62 @@ def claim(conn: Connection, owner: str, lease_s: int, kinds: list[str] | None = 
         # unknown billable call); route it to ``recovery_required`` instead,
         # with owner/attempt fencing, exactly like expired-lease reconcile.
         ledger = unresolved_billable_attempt(conn, job.payload)
-        if ledger is not None:
-            diag = {
-                "reason": ErrorCategory.uncertain_side_effect.value,
-                "uncertainty_source": "provider_attempt_ledger",
-                "previous_owner": prev_owner,
-                "previous_lease_expires_at": (prev_lease.isoformat() if prev_lease else None),
-                "attempt": job.attempts,
-                **ledger,
-                "required_action": "confirm whether the external effect was applied, then "
-                "resolve as applied, not_applied or retry",
-            }
-            transition(
-                conn,
-                _locked(conn, job.id),
-                JobStatus.recovery_required,
-                worker=owner,
-                category=ErrorCategory.uncertain_side_effect,
-                reason="claim found an unresolved billable request outstanding",
-                details=diag,
-                recovery=diag,
-                lease_owner=None,
-                lease_expires_at=None,
-            )
+        exhausted = job.attempts - job.defer_count > job.max_attempts
+        if ledger is not None or exhausted:
+            # _CLAIM_SQL already holds the row lock until this transaction commits.
+            prior = {**data, **previous, "status": JobStatus.running.value}
+            if ledger is not None:
+                diag = {
+                    **lease_details,
+                    "reason": ErrorCategory.uncertain_side_effect.value,
+                    "uncertainty_source": "provider_attempt_ledger",
+                    "attempt": previous["attempts"],
+                    **ledger,
+                    "required_action": "confirm whether the external effect was applied, then "
+                    "resolve as applied, not_applied or retry",
+                }
+                transition(
+                    conn,
+                    prior,
+                    JobStatus.recovery_required,
+                    worker=owner,
+                    category=ErrorCategory.uncertain_side_effect,
+                    reason="claim found an unresolved billable request outstanding",
+                    details=diag,
+                    recovery=diag,
+                    lease_owner=None,
+                    lease_expires_at=None,
+                    **previous,
+                )
+            else:
+                transition(
+                    conn,
+                    prior,
+                    JobStatus.dead,
+                    worker=owner,
+                    category=ErrorCategory.retry_exhausted,
+                    reason="attempts exhausted (lease expired or repeated failure)",
+                    details=lease_details,
+                    lease_owner=None,
+                    lease_expires_at=None,
+                    last_error={
+                        "code": ErrorCode.JOB_LEASE_EXPIRED.value,
+                        "message": "attempts exhausted (lease expired or repeated failure)",
+                        "category": ErrorCategory.retry_exhausted.value,
+                    },
+                    **previous,
+                )
             continue
         record_event(
             conn,
-            ev,
+            data,
             JobStatus.running.value,
             from_status=prev_status,
             worker=owner,
             category=ErrorCategory.lease_expired.value if reclaimed else None,
             reason="lease re-claimed after previous owner lost it" if reclaimed else "claimed",
-            details=(
-                {
-                    "previous_owner": prev_owner,
-                    "previous_lease_expires_at": prev_lease.isoformat() if prev_lease else None,
-                }
-                if reclaimed
-                else None
-            ),
+            details=lease_details if reclaimed else None,
         )
-        if job.attempts - job.defer_count > job.max_attempts:
-            locked = _locked(conn, job.id)
-            transition(
-                conn,
-                locked,
-                JobStatus.dead,
-                worker=owner,
-                category=ErrorCategory.retry_exhausted,
-                reason="attempts exhausted (lease expired or repeated failure)",
-                lease_owner=None,
-                lease_expires_at=None,
-                last_error={
-                    "code": ErrorCode.JOB_LEASE_EXPIRED.value,
-                    "message": "attempts exhausted (lease expired or repeated failure)",
-                    "category": ErrorCategory.retry_exhausted.value,
-                },
-            )
-            return None
         return job
 
 
