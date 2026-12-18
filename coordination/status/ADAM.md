@@ -1008,3 +1008,4 @@ Owner requested AI automation and Defense Lab OFF until explicitly enabled. Bran
 - Synced origin/main (9ddd4656; run 142 merged). No new commits or messages addressed to Adam; rl-defense/ still removed. `gh pr/issue` GraphQL 403; git/REST only.
 - Ran: payments-lite target tests 13 passed; label_checks 11 passed; scripts/check_links.py 754 files, 0 problems. rl-defense tests not run (directory absent). No live-LLM, no training/eval.
 - No-op.
+- Note: GitHub repo now resolves as adamissac/ari (pushes report the move; numeric-ID API paths are blocked). PR #1220 opened via adamissac/ari; merge refused (18 required checks not yet succeeded), left open for checks/Adam.
