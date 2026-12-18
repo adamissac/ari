@@ -8,7 +8,7 @@ import { answerSetupSteps, env, evidenceShot, expectNoSideScroll, newUser } from
  */
 test('make a share link, open it signed out, turn it off', async ({ browser }) => {
   test.setTimeout(300_000);
-  const repoName = env('E2E_VIBE_REPO');
+  const repoName = env('E2E_VIBE_SHARE_REPO');
   const [org] = repoName.split('/');
   const page = await newUser(browser, `e2e-share-${Date.now()}`);
 
