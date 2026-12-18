@@ -56,6 +56,13 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - Public storage buckets and a service-role key in client code have no automatic fix yet. The UI
   says "Ari can't write this fix by itself yet". A drafted fix for either would light up Fix it
   for them (`FIXABLE` in `fixes.py`).
+- FYI, no change needed (2026-12-18, `claude/fix-hardening-*`): `fixes._run_proof` now calls
+  `prove_rls_fix` / `prove_policy_fix` with the DSN of a throwaway restricted login role (no
+  superuser, createrole, createdb, bypassrls; owns only the proof database; member of `anon` and
+  `authenticated` so `SET ROLE` works). `anon` and `authenticated` are pre-created once as NOLOGIN
+  by the admin connection (`fixes.API_ROLES`). If `SUPABASE_SHIM` or `_seed` ever needs another
+  cluster role, an untrusted extension or any superuser-only statement, it will fail there: ask
+  Claude Code to add it rather than running proofs as the admin role.
 
 ## Requests to Claude Code
 

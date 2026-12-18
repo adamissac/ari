@@ -651,6 +651,20 @@ def _gc_checkout_refs(s: Settings, *, dry_run: bool) -> dict[str, Any]:
     return {"checkouts": per_repo}
 
 
+def _sweep_fix_proofs(s: Settings, *, dry_run: bool) -> dict[str, int]:
+    """Throwaway "Fix it" proof databases and roles a crashed worker left on the isolated
+    proof server (FIX_PROOF_DATABASE_URL), older than an hour. Never Ari's own database."""
+    if s.fix_proof_database_url is None:
+        return {}
+    from backend.fixes import sweep_proof_leftovers
+
+    try:
+        return sweep_proof_leftovers(s, dry_run=dry_run)
+    except Exception:
+        log.warning("fix proof sweep failed; will retry next cycle", exc_info=True)
+        return {}
+
+
 def _table_stats(conn: Connection) -> list[dict[str, Any]]:
     rows = conn.execute(
         sa.text(
@@ -903,6 +917,9 @@ def run_retention(
     checkouts = _gc_checkout_refs(s, dry_run=dry_run)
     if checkouts:
         deleted.update(checkouts)
+    proofs = _sweep_fix_proofs(s, dry_run=dry_run)
+    if proofs:
+        deleted.update(proofs)
     snapshot_ids = sorted(
         sid for result in payload_totals.values() for sid in result["snapshot_ids"]
     )
