@@ -303,3 +303,42 @@ def test_no_unsafe_order_guess(tmp_path: Path, name: str) -> None:
     root = _repo(tmp_path, {name: NOTES + PROFILES})
     assert isinstance(draft_rls_fix(root, "notes"), NoFix)
     assert isinstance(draft_policy_fix(root, "profiles"), NoFix)
+
+
+@pytest.mark.parametrize(
+    ("command", "condition"), [("insert", "with check"), ("update", "using"), ("delete", "using")]
+)
+def test_no_repair_can_grant_a_previously_denied_owner_action(
+    tmp_path: Path, dsn: str, command: str, condition: str
+) -> None:
+    sql = PROFILES.replace("for update using", f"for {command} to anon {condition}")
+    root = _repo(tmp_path, {"1.sql": sql})
+    fix = draft_policy_fix(root, "profiles")
+    assert isinstance(fix, PolicyFix)
+    proof = prove_policy_fix(dsn, root, fix)
+    assert proof.before[f"anon_{command}s"] == 2
+    for user in ("alice", "bob"):
+        assert proof.before[f"{user}_{command}s_own_rows"] == 0
+        assert proof.after[f"{user}_{command}s_own_rows"] == 1
+    assert not proof.proven
+    assert any("new permission" in reason for reason in proof.problems)
+    assert render_fix_pr([(fix, proof)], head_sha="a" * 40) is None
+
+
+def test_previously_hidden_owner_rows_cannot_become_readable(tmp_path: Path, dsn: str) -> None:
+    sql = (
+        NOTES
+        + """
+        alter table public.notes enable row level security;
+        create policy visitor on public.notes for select to anon using (true);
+    """
+    )
+    root = _repo(tmp_path, {"1.sql": sql})
+    fix = draft_rls_fix(root, "notes")
+    assert isinstance(fix, RlsFix)
+    proof = prove_rls_fix(dsn, root, fix)
+    assert not proof.proven
+    for user in ("alice", "bob"):
+        assert proof.before[f"{user}_reads_owners"] == []
+        assert proof.after[f"{user}_reads_owners"] == [user]
+        assert f"{user}: the fix would grant a new permission to read their own row" in proof.problems
