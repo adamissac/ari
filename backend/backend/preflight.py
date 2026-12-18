@@ -67,7 +67,22 @@ def validate_config(s: Settings, *, worker: bool = False) -> PreflightResult:
     if not s.database_url.startswith(("postgresql://", "postgresql+psycopg://")):
         r.errors.append("DATABASE_URL is not a PostgreSQL URL")
 
-    if not _secret_value(s.anthropic_api_key):
+    if s.llm_provider == "open":
+        from backend.llm_open import configured_chain
+
+        try:
+            chain = configured_chain(s)
+        except ValueError as e:
+            chain = []
+            r.errors.append(str(e))
+        if not chain:
+            r.errors.append(f"LLM_PROVIDER=open needs GROQ_API_KEY or OPENROUTER_API_KEY in {env}")
+        else:
+            r.warnings.append(
+                "LLM_PROVIDER=open: agents run on free open-weight models "
+                f"({', '.join(e.label for e in chain)}), not Claude"
+            )
+    elif not _secret_value(s.anthropic_api_key):
         r.errors.append(f"ANTHROPIC_API_KEY is required in {env}")
     if not s.github_app_id or not (
         _secret_value(s.github_app_private_key) or _secret_value(s.github_app_private_key_path)

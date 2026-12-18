@@ -80,9 +80,15 @@ def _artifact_writable() -> tuple[bool, str]:
 
 def _llm_capability(s: Settings) -> dict[str, Any]:
     mode = llm_mode(s)
+    model = s.model_for("assessment")
+    if s.llm_provider == "open":
+        from backend.llm_open import configured_chain
+
+        chain = configured_chain(s)
+        model = f"open:{chain[0].label}" if chain else "open:(no key)"
     return {
         "mode": mode,
-        "model": s.model_for("assessment"),
+        "model": model,
         "configured": mode in ("live", "fake"),
     }
 
