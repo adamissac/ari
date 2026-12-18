@@ -18,6 +18,15 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `backend/backend/jobs.py`
 - `backend/backend/cost_watch.py`
 
+## Codex · December 14 · account connectivity
+
+- Own backend GitHub OAuth exchange in `backend/backend/api/auth.py`, installation
+  listing in `backend/backend/github.py` and new `backend/tests/test_account_connector.py`.
+  Validate account identity and preserve repository choices on incomplete provider
+  responses. Exercise login, account, repository picker and logout on loopback HTTP
+  with disposable Postgres. Check GitHub read access separately.
+- No edits to Claude's onboarding, Fix it, frontend or shared API contracts.
+
 ## Claude Code: in flight
 
 - `claude/ari-excellent-1797159940` (merging to main): one-path console (Connected → What a
