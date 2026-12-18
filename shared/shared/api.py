@@ -218,6 +218,38 @@ class AutomationStatus(StrictModel):
     resets_at: UtcDatetime | None = None
 
 
+Count = Annotated[int, Field(ge=0)]
+
+
+class UsageSummary(StrictModel):
+    """GET /api/v1/usage: the signed-in user's organization's plan and what it has used.
+
+    Paid plans reset each UTC calendar month (``period="month"``); Free is a one-off
+    allowance (``period="ever"``). ``*_allowed`` null means the plan has no such limit (Free
+    counts checks, not lines; paid plans count lines, not checks). ``checks_measuring`` checks
+    are counted but their lines are not measured yet. ``limits_enforced`` false: usage is
+    recorded but nothing is refused yet. ``message``: why a new check or fix would be refused,
+    in plain words, or null.
+    """
+
+    org_id: ShortText
+    plan: Literal["free", "starter", "pro", "team"]
+    plan_label: ShortText
+    period: Literal["month", "ever"]
+    month: str = Field(pattern=r"^\d{4}-\d{2}$")
+    lines_used: Count
+    lines_allowed: Count | None
+    checks_used: Count
+    checks_allowed: Count | None
+    checks_measuring: Count
+    fixes_used: Count
+    fixes_allowed: Count
+    apps_used: Count
+    apps_allowed: Count
+    limits_enforced: bool
+    message: ShortText | None = None
+
+
 class RecipeRetryAccepted(StrictModel):
     """POST /repositories/{id}/recipe/retry: the proposal job queued, or the pending one joined."""
 

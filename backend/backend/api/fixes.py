@@ -14,7 +14,7 @@ from typing import Any
 import sqlalchemy as sa
 from fastapi import APIRouter, Request
 
-from backend import fixes
+from backend import fixes, usage
 from backend.api.deps import ApiError, limiter, require_project, require_user
 from backend.db import findings, transaction
 from shared.errors import ErrorCode
@@ -67,3 +67,5 @@ def request_fix(finding_id: str, request: Request) -> dict[str, Any]:
             return fixes.request_fix(conn, finding_id, user.id)
         except fixes.FixError as exc:
             raise ApiError(ErrorCode.VALIDATION_FAILED, str(exc), 422) from exc
+        except usage.OverAllowance as exc:
+            raise ApiError(ErrorCode.BUDGET_EXHAUSTED, str(exc), 402, exc.details) from exc

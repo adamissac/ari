@@ -1,0 +1,134 @@
+{
+  "additionalProperties": false,
+  "description": "GET /api/v1/usage: the signed-in user's organization's plan and what it has used.\n\nPaid plans reset each UTC calendar month (``period=\"month\"``); Free is a one-off\nallowance (``period=\"ever\"``). ``*_allowed`` null means the plan has no such limit (Free\ncounts checks, not lines; paid plans count lines, not checks). ``checks_measuring`` checks\nare counted but their lines are not measured yet. ``limits_enforced`` false: usage is\nrecorded but nothing is refused yet. ``message``: why a new check or fix would be refused,\nin plain words, or null.",
+  "properties": {
+    "apps_allowed": {
+      "minimum": 0,
+      "title": "Apps Allowed",
+      "type": "integer"
+    },
+    "apps_used": {
+      "minimum": 0,
+      "title": "Apps Used",
+      "type": "integer"
+    },
+    "checks_allowed": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Checks Allowed"
+    },
+    "checks_measuring": {
+      "minimum": 0,
+      "title": "Checks Measuring",
+      "type": "integer"
+    },
+    "checks_used": {
+      "minimum": 0,
+      "title": "Checks Used",
+      "type": "integer"
+    },
+    "fixes_allowed": {
+      "minimum": 0,
+      "title": "Fixes Allowed",
+      "type": "integer"
+    },
+    "fixes_used": {
+      "minimum": 0,
+      "title": "Fixes Used",
+      "type": "integer"
+    },
+    "limits_enforced": {
+      "title": "Limits Enforced",
+      "type": "boolean"
+    },
+    "lines_allowed": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Lines Allowed"
+    },
+    "lines_used": {
+      "minimum": 0,
+      "title": "Lines Used",
+      "type": "integer"
+    },
+    "message": {
+      "anyOf": [
+        {
+          "maxLength": 500,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Message"
+    },
+    "month": {
+      "pattern": "^\\d{4}-\\d{2}$",
+      "title": "Month",
+      "type": "string"
+    },
+    "org_id": {
+      "maxLength": 500,
+      "title": "Org Id",
+      "type": "string"
+    },
+    "period": {
+      "enum": [
+        "month",
+        "ever"
+      ],
+      "title": "Period",
+      "type": "string"
+    },
+    "plan": {
+      "enum": [
+        "free",
+        "starter",
+        "pro",
+        "team"
+      ],
+      "title": "Plan",
+      "type": "string"
+    },
+    "plan_label": {
+      "maxLength": 500,
+      "title": "Plan Label",
+      "type": "string"
+    }
+  },
+  "required": [
+    "org_id",
+    "plan",
+    "plan_label",
+    "period",
+    "month",
+    "lines_used",
+    "lines_allowed",
+    "checks_used",
+    "checks_allowed",
+    "checks_measuring",
+    "fixes_used",
+    "fixes_allowed",
+    "apps_used",
+    "apps_allowed",
+    "limits_enforced"
+  ],
+  "title": "UsageSummary",
+  "type": "object"
+}

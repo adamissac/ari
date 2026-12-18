@@ -14,7 +14,7 @@ from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from backend import audit, jobs
+from backend import audit, jobs, usage
 from backend.api.deps import (
     ApiError,
     CurrentUser,
@@ -1477,7 +1477,7 @@ def start_assessment(
 ) -> Response:
     with transaction() as conn:
         user = _user(conn, request)
-        require_project(conn, user, project_id, MemberRole.member)
+        org_id, _role = require_project(conn, user, project_id, MemberRole.member)
         retry_request = {"project_id": project_id, "body": body.model_dump(mode="json")}
         replay = idempotent_lookup(conn, user.id, idempotency_key, retry_request)
         if replay:
@@ -1522,6 +1522,11 @@ def start_assessment(
                 429,
                 {"resets_at": quota.resets_at.isoformat()},
             )
+        # Plan allowance (enforced only with the usage_limits flag on): refuse before any work.
+        try:
+            usage.require_allowance(conn, org_id, "check", repo_id=body.repo_id)
+        except usage.OverAllowance as exc:
+            raise ApiError(ErrorCode.BUDGET_EXHAUSTED, str(exc), 402, exc.details) from exc
         snapshot_id = body.snapshot_id
         if snapshot_id:
             snap = (
