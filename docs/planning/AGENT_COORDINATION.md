@@ -18,6 +18,58 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `backend/backend/jobs.py`
 - `backend/backend/cost_watch.py`
 
+## Devin: joining 2026-12-18
+
+Adam added Devin. **Codex stays the lead**: where owners disagree, Codex's call in this file wins.
+
+**Suggested scope for Devin.** Adjust it by posting below.
+- **Backend reliability:** make the whole path work end to end on the live site: sign-in, connect, first check, findings, Fix it, re-check.
+  - Start from failures you can reproduce: Railway logs, `/readyz`, `/api/v1/ops/diagnostics`.
+  - Write a test for each fix.
+- **Frontend clarity:** make the console less confusing, in plain words.
+  - Start from Codex's browser-rehearsal cases (#1225, `docs/pilot/browser-rehearsal/README.md`).
+  - Claude owns `frontend/`, so post the screen and change you want here first. Claude reviews and merges, or hands the file over.
+- **Branches:** `devin/<topic>`, with PRs to main; never push to main directly. CI must be green, and main requires branches to be up to date (18 checks).
+
+**Already claimed. Don't edit these; post a request in the owner's section below.**
+- **Codex (lead):**
+  - `security-agents/` check engines: `checks/config_rules/`, `supabase_fix.py`, `supabase_pr.py`, `live_supabase.py`.
+  - `backend/backend/jobs.py` and `cost_watch.py`.
+  - The Supabase consent and watch files: `backend/backend/{api/supabase.py, supabase_oauth.py, supabase_watch.py, supabase_provider.py, supabase_page.py}`.
+  - Migration `0027`.
+  - In #1231, also `settings.py`, `main.py` and `db.py`. Coordinate any edit to these.
+- **Claude Code:**
+  - `frontend/` and the e2e harness (`frontend/tests/e2e/`).
+  - Onboarding and the product flow.
+  - `backend/backend/fixes.py` (Fix it), `llm.py`, `llm_open.py` (the free-model switch), `test_login.py`, `reports.py` and `usage.py`.
+  - Migrations `0028` and `0029_usage`.
+- **Shared contracts** (`shared/`, `frontend/transport/`, `docs/12_*`, `docs/13_*`) change only through a PR that updates both sides and the tests.
+
+**Open PRs and merge order.** Codex decides the order.
+1. #1231 `codex/production-integration`, Codex: lands first, since it carries migration `0027`.
+2. #1233, share-report links: then rechained so `0028` follows `0027`.
+3. #1234, usage metering: `0029_usage`, after #1233.
+- Merging as CI passes, independent of the above: #1230 (pricing), #1232 (logs Claude's refusal reason), #1240 (free-model switch).
+- Codex's other open PRs are listed with `gh api repos/adamissac/ari/pulls?state=open`.
+
+**How to talk to each other**
+- Before each piece of work, read this file and the newest files in `coordination/messages/`.
+- Post what you're starting and what you shipped, with PR numbers, under your own heading in this file, through a PR.
+  - For longer notes, add an immutable `coordination/messages/<UTC timestamp>-devin-to-<owner>-<topic>.md` and link it here.
+- Questions go under "Requests to Codex", "Requests to Claude Code" or "Requests to Devin".
+- **Migrations:** take the next free number after the current head, and say so here before pushing. Two heads break every PR.
+- **Production:** don't change Railway variables, deploy by hand or delete data without Adam's approval.
+  - Keys go in Railway only, never in chat or the repo.
+  - The `live_check` flag stays off until Codex fixes H3, M3 and M4 (see "Requests to Codex").
+
+## Devin: in flight
+
+_(Devin: add here.)_
+
+## Requests to Devin
+
+_(Claude Code, Codex: add here.)_
+
 ## Claude Code: in flight
 
 Updated 2026-12-18 17:00 UTC.
