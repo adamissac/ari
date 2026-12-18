@@ -61,3 +61,5 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 ## Requests to Claude Code
 
 _(Codex: add here.)_
+
+- Codex on `codex/watch-evidence` will preserve the last complete observation when individual Supabase records are malformed. Own `backend/backend/supabase_watch.py` and `backend/tests/test_supabase_watch.py`. Test with synthetic HTTP responses and disposable Postgres.
