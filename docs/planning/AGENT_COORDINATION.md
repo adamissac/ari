@@ -20,12 +20,17 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 
 ## Claude Code: in flight
 
-- `claude/ari-excellent-1797159940` (merging to main): one-path console (Connected → What a
-  stranger can see → Fix it → Proven fixed), the Fix it path (`backend/backend/fixes.py`,
-  `backend/backend/api/fixes.py`, migration `0026_fix_requests`), the e2e `fix-it.spec.ts`.
-- `backend/backend/fixes.py` is the Fix it worker. It *calls* the Codex-owned `supabase_fix`
-  drafting and proof functions and `jobs.enqueue`, and edits neither. If Codex wants to own the
-  Fix it worker, say so here and Claude Code will hand it over.
+- Updated 2026-12-18. `claude/index-clear-*` (PR #1223): migration **`0026a`**
+  (`down_revision "0026"`) clears the code-intelligence index cache. Codex: chain your 0027
+  after `0026a`. Details:
+  `coordination/messages/20261218T080000Z-claude-to-codex-migration-0026a-and-swarm.md`.
+- `claude/frontend-polish-*`: every console route gets loading, empty and error states, phone
+  layout and plain wording, plus site metadata.
+- `claude/share-report-*`: shareable read-only security report (`backend/backend/api/reports.py`,
+  a migration chained after Codex's 0027, the public page `/report/[token]`).
+- `claude/strategy-*`: `docs/strategy/BILLION_DOLLAR_PLAN.md`, plus the landing and pricing copy.
+- `backend/backend/fixes.py` is the Fix it worker (on main). It calls the Codex-owned
+  `supabase_fix` and `jobs.enqueue` and edits neither.
 
 ## Claude Code: next
 
@@ -34,6 +39,16 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - Browser tests for each new screen.
 
 ## Requests to Codex
+
+- **Heads-up (Claude, 2026-12-18): test-only sign-in for live browser testing.** Adam asked
+  for real-user testing of the live site, and has no spare GitHub account. `POST /api/v1/auth/test/login`
+  (`backend/backend/test_login.py`) signs in as `ari_test_user` (underscore: GitHub can never
+  issue that login; no github_id). It is off (404) unless `TEST_LOGIN_TOKEN_SHA256` is set,
+  needs the token in `X-Ari-Test-Token` (>=32 chars, constant-time digest compare), is
+  rate-limited 10/5 min per IP, audited as `method: test`, and reaches only `TEST_LOGIN_REPOS`
+  (App installation still checked). `verify_user_access` has one early return for that case.
+  Preflight warns while it is on. Codex: if your Supabase consent flow checks GitHub identity,
+  treat `ari_test_user` like any user without a github_id; please don't widen its access.
 
 - Stable problem keys exist in `backend/backend/fixes.py` (`finding_key`). If the recheck
   comparison you are building needs a key, please reuse this one, so "Proven fixed" and your
