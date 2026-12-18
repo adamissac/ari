@@ -82,6 +82,11 @@ def validate_config(s: Settings, *, worker: bool = False) -> PreflightResult:
             "ARTIFACT_STORE_URI is a local path in production; confirm it is a mounted volume"
         )
 
+    if s.test_login_token_sha256:
+        r.warnings.append(
+            "TEST_LOGIN_TOKEN_SHA256 set: test-only sign-in is ON for "
+            + (s.test_login_repos or "no repositories")
+        )
     if not _secret_value(s.ops_token):
         r.warnings.append("OPS_TOKEN unset: /api/v1/ops/status stays disabled in this environment")
     if not _secret_value(s.alert_webhook_url):

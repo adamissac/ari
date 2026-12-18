@@ -13,7 +13,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy.engine import Connection
 
-from backend import audit
+from backend import audit, test_login
 from backend.api.deps import (
     SESSION_COOKIE,
     ApiError,
@@ -24,7 +24,7 @@ from backend.api.deps import (
 )
 from backend.api.github_repos import store_repo_access
 from backend.db import memberships, organizations, sessions, transaction, users
-from backend.github import user_repositories
+from backend.github import GitHubNotConfigured, user_repositories
 from backend.settings import get_settings
 from shared.api import DevLoginRequest, MembershipView, MeResponse
 from shared.audit import ActorType
@@ -183,6 +183,32 @@ def dev_login(body: DevLoginRequest, request: Request, response: Response) -> Me
         token, csrf = create_session(conn, user_id)
         _audit_login(conn, user_id, "dev")
         _set_session_cookie(response, token)
+        return _me(conn, user_id, csrf)
+
+
+@router.post("/auth/test/login", response_model=MeResponse)
+def test_login_endpoint(request: Request, response: Response) -> MeResponse:
+    """Test-only sign-in (backend/test_login.py). 404 unless configured; token required."""
+    s = get_settings()
+    if not test_login.enabled(s):
+        raise ApiError(ErrorCode.NOT_FOUND, "not found", 404)
+    limiter.check(f"test-login:{_client_ip(request)}", 10, 300)
+    if not test_login.token_ok(request.headers.get("x-ari-test-token", ""), s):
+        log.warning("test sign-in refused from %s", _client_ip(request))
+        raise ApiError(ErrorCode.FORBIDDEN, "test sign-in refused", 403)
+    try:
+        repos = test_login.repositories()
+    except (GitHubNotConfigured, httpx.HTTPError) as exc:
+        raise ApiError(
+            ErrorCode.SUBSYSTEM_UNAVAILABLE, "GitHub could not list the test repositories", 503
+        ) from exc
+    with transaction() as conn:
+        user_id = upsert_user(conn, test_login.TEST_LOGIN, test_login.TEST_DISPLAY_NAME, None)
+        store_repo_access(conn, user_id, repos)
+        token, csrf = create_session(conn, user_id)
+        _audit_login(conn, user_id, "test")
+        _set_session_cookie(response, token)
+        log.warning("test sign-in used from %s", _client_ip(request))
         return _me(conn, user_id, csrf)
 
 

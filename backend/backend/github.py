@@ -310,6 +310,22 @@ class GitHubApp:
         r.raise_for_status()
         return r.json()
 
+    def repo_installation_id(self, full_name: str) -> int | None:
+        """This App's installation id for a repository, or None when it is not installed."""
+        r = self._client.get(
+            f"/repos/{full_name}/installation",
+            headers={
+                "Authorization": f"Bearer {self._app_jwt()}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        inst = r.json().get("id")
+        return inst if isinstance(inst, int) else None
+
     def installation_repositories(self, installation_id: int) -> list[dict[str, Any]]:
         """List repositories selected for one installation, capped at 1000."""
         repos: list[dict[str, Any]] = []

@@ -18,6 +18,7 @@ from fastapi import APIRouter, Request
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 
+from backend import test_login
 from backend.api.deps import ApiError, require_project, require_user
 from backend.db import (
     github_repo_access,
@@ -85,6 +86,10 @@ def verify_user_access(
     today. Dev/test identities have no real GitHub account, so the snapshot stands there.
     """
     if get_settings().is_dev:
+        return
+    if test_login.may_access(login, github_id, full_name):
+        # The test identity (backend/test_login.py) has no GitHub account; the operator
+        # listed this repository for it, and the App installation is still checked.
         return
     if not login or github_id is None:
         raise ApiError(
