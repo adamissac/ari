@@ -150,7 +150,8 @@ def test_cancel_optout_and_reoptin_drills(client_factory, reference) -> None:
 
     # Re-opt-in -> push produces a reassessment again.
     alice.patch(f"/api/v1/repositories/{ids['repo']}", json={"automatic_assessments": True})
-    assert post_webhook(alice, push_payload(["app/x.py"])).status_code == 202
+    # A new push, so a new body: a byte-identical body within 24h is dropped as a replay.
+    assert post_webhook(alice, push_payload(["app/y.py"])).json()["accepted"]
     worker.drain(kinds=["process_github_delivery"])
     items = alice.get(f"/api/v1/projects/{ids['project']}/reassessments").json()["items"]
     assert len(items) == 1

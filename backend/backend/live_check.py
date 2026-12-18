@@ -287,6 +287,23 @@ def _finish(
         )
 
 
+def _unexpected(check_id: str) -> dict[str, Any]:
+    """End a run that hit an unforeseen error. Call only from inside an ``except`` block.
+
+    The job runs once (max_attempts=1), so anything unforeseen (an InvalidToken after a
+    CONTROL_SECRET_KEY rotation, a KeyError, a ValueError from a malformed response) must still
+    finish the run; otherwise it stays "running" forever. The owner sees a plain sentence; the
+    traceback goes to the (redacted) log only.
+    """
+    log.exception("live check %s failed unexpectedly", check_id)
+    _finish(
+        check_id,
+        "failed",
+        error="Ari hit an unexpected error and stopped this check. Try running it again.",
+    )
+    return {"failed": "unexpected"}
+
+
 def run_check(check_id: str) -> dict[str, Any]:
     if not enabled():
         _finish(check_id, "failed", error="The live check is switched off on this server.")
@@ -314,6 +331,16 @@ def run_check(check_id: str) -> dict[str, Any]:
             check_id, "failed", error="The site changed or is no longer verified. Verify it again."
         )
         return {"failed": "not verified"}
+    if run["test_email"] and secret is None:
+        # Asked for with the test account, but the password was wiped before the run started
+        # (maintenance clears ones older than 30 minutes). Never run as less than was asked.
+        _finish(
+            check_id,
+            "failed",
+            error="This check waited too long to start, so Ari deleted the test password. "
+            "Run it again.",
+        )
+        return {"failed": "password expired"}
     ls = _ls()
     loop = allow_loopback()
     try:
@@ -337,7 +364,9 @@ def run_check(check_id: str) -> dict[str, Any]:
             )
         _finish(check_id, "failed", error=message)
         return {"failed": "not verified"}
-    except LookupError:
+    except LookupError as exc:
+        if type(exc) is not LookupError:  # a KeyError/IndexError is a bug, not "no Supabase"
+            return _unexpected(check_id)
         _finish(
             check_id,
             "failed",
@@ -363,6 +392,8 @@ def run_check(check_id: str) -> dict[str, Any]:
             check_id, "failed", error=f"Your site or project did not answer ({type(exc).__name__})."
         )
         return {"failed": "network"}
+    except Exception:
+        return _unexpected(check_id)
     _finish(check_id, "completed", report=report.to_json())
     with transaction() as conn:
         audit.record(
