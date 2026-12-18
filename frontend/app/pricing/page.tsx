@@ -4,13 +4,13 @@ import { Fragment } from 'react';
 import { BRAND_NAME } from '@/components/brand';
 import { Faq } from '@/components/faq';
 import { DEMO_ONLY } from '@/lib/deployment';
-import { perAssessment, PLANS, usd, type Plan } from '@/lib/pricing';
+import { perApp, PLANS, usd, type Plan } from '@/lib/pricing';
 
 const START = DEMO_ONLY ? { href: '/access', label: 'Sign in' } : { href: '/connect', label: 'Check my app' };
 
 export const metadata: Metadata = {
   title: `Pricing · ${BRAND_NAME}`,
-  description: `${BRAND_NAME} plans: Founder, Growth, Scale and Enterprise. Every plan checks every push, proves each fix and opens it as one pull request.`,
+  description: `${BRAND_NAME} plans, priced by the apps you want watched. Every plan checks every push and proves every fix before it reaches you as a pull request.`,
 };
 
 /* Preview pricing: prices are proposals; nothing can be purchased.
@@ -19,11 +19,10 @@ export const metadata: Metadata = {
 const INCLUDED = [
   'Every push checked for what a stranger can read or change',
   'Each problem in plain words: what leaks and why it matters',
-  'Fix it: the change drafted for you',
-  'Each fix proven on a throwaway database before you see it',
+  'Fix it as often as you need: the change written for you',
+  'Every fix tested on a throwaway copy of your database first',
   'One pull request per fix; Ari never merges for you',
   'Proven fixed only after the next push confirms it',
-  'The deep check: seven security agents in a sandbox you approve',
 ];
 
 const ENTERPRISE_ADDS = [
@@ -35,8 +34,8 @@ const ENTERPRISE_ADDS = [
 ];
 
 const FAQ = [
-  { q: 'What is a full check?', a: 'The deep check of one commit: the seven security agents inside the sandbox you approve, plus proof for any fix. The quick check Ari runs on every push for Supabase problems is not counted.' },
-  { q: 'What counts as assessed source lines?', a: 'In this proposal, the source lines Ari reads across all full checks in a month. Checking a 50,000-line repository three times counts as 150,000 lines.' },
+  { q: 'What counts as an app?', a: 'One GitHub repository you connect. Every push to it is checked, and every fix for it is proven, whatever plan you are on.' },
+  { q: 'What is a deep check?', a: 'A slower, wider look at one commit, beyond the database: Ari\'s security agents try your app inside a sandbox you approve. Plans include a number each month because they use AI model time. The check on every push is not counted.' },
   { q: 'Does Ari ever change our code on its own?', a: 'No. Fix it opens a pull request, and only after the fix passed its own test on a throwaway database. You review it and you merge it.' },
   { q: 'What does Ari check?', a: 'Your own repositories, and your live site only after you prove you own it with a token file. It never targets anyone else\'s app.' },
   { q: 'Can I buy a plan today?', a: 'Not yet. This is a preview: the plans above are proposals and nothing can be purchased. You can connect a repository and try the product.' },
@@ -54,16 +53,17 @@ const isEnterprise = (plan: Plan) => plan.monthlyUsd === null;
 
 /** What a plan card lists: Founder lists the core loop, the others what they add over the plan before. */
 function features(plan: Plan, previous: Plan | undefined): string[] {
-  if (isEnterprise(plan)) return ['Custom full-check and source-line volumes', ...ENTERPRISE_ADDS.slice(0, 4)];
-  const usage = [`${plan.assessments} full checks a month`, `${plan.sourceLines} source lines`, `${perAssessment(plan)} per full check`];
-  return previous ? usage : [...usage, 'Every push checked as a stranger would', 'Fix it, proven before the pull request', 'Proven fixed after the next push'];
+  if (isEnterprise(plan)) return ['As many apps as you need', ...ENTERPRISE_ADDS.slice(0, 4)];
+  const usage = [plan.apps === 1 ? '1 app watched' : `${plan.apps} apps watched`, `${plan.deepChecks} deep checks a month`];
+  return previous ? usage : [...usage, 'Every push checked as a stranger would', 'Fixes proven before the pull request', 'Proven fixed after the next push'];
 }
 
 const TABLE: { group: string; rows: { label: string; value: (plan: Plan) => string | boolean }[] }[] = [
   { group: 'Usage per month', rows: [
-    { label: 'Full checks', value: plan => plan.assessments === null ? 'Custom' : String(plan.assessments) },
-    { label: 'Assessed source lines', value: plan => plan.sourceLines },
-    { label: 'Price per included full check', value: perAssessment },
+    { label: 'Apps watched', value: plan => plan.apps === null ? 'Custom' : String(plan.apps) },
+    { label: 'Price per app', value: perApp },
+    { label: 'Fixes proven', value: plan => isEnterprise(plan) ? 'Custom' : 'No limit' },
+    { label: 'Deep checks', value: plan => plan.deepChecks === null ? 'Custom' : String(plan.deepChecks) },
   ] },
   { group: 'Check, fix and prove', rows: INCLUDED.map(label => ({ label, value: () => true })) },
   { group: 'Reporting and governance', rows: ENTERPRISE_ADDS.map(label => ({ label, value: isEnterprise })) },
@@ -74,7 +74,7 @@ export default function PricingPage() {
     <div className="pricing mx-auto max-w-6xl">
       <header className="pt-12 md:pt-20" aria-labelledby="pricing-title">
         <h1 id="pricing-title" className="font-display text-4xl font-medium tracking-tight md:text-6xl">{BRAND_NAME} pricing</h1>
-        <p className="mt-4 max-w-xl text-base text-muted">Every plan checks every push, shows what a stranger can see, and proves each fix before it reaches you as a pull request. Plans differ in how many deep checks you run.</p>
+        <p className="mt-4 max-w-xl text-base text-muted">Pay for the apps you want watched. Every plan checks every push, shows what a stranger can see, and proves each fix before it reaches you as a pull request.</p>
         <p className="mt-4 inline-flex items-center gap-2 text-sm text-faint" data-testid="pricing-proposal">
           <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warn" />Preview: plans are proposals
         </p>
@@ -138,7 +138,7 @@ export default function PricingPage() {
       <section aria-labelledby="faq-title" className="mt-20 grid gap-8 border-t border-line pt-10 md:grid-cols-[18rem_1fr] md:gap-10">
         <div>
           <h2 id="faq-title" className="text-lg font-medium">Questions</h2>
-          <p className="mt-2 text-sm text-muted">How plans, full checks and assessed lines would work.</p>
+          <p className="mt-2 text-sm text-muted">How apps, fixes and deep checks would work.</p>
         </div>
         <Faq items={FAQ} />
       </section>

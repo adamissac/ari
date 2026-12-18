@@ -357,6 +357,9 @@ export function ProofStats(): ReactNode {
           A chatbot reads the code you paste and tells you what might be wrong. Ari asks your live app, runs its fix, and checks again on every push.
           The numbers below come from our own sample app; we have no customer numbers yet.
         </p>
+        <p className="max-w-md text-sm text-white/70 lg:col-start-2" data-testid="cost-watch-next">
+          Coming next, not in Ari yet: a warning before a runaway cloud or AI bill lands, from the same connection.
+        </p>
       </div>
       <div className="mt-10 grid grid-cols-1 gap-3 md:grid-cols-3">
         {STATS.map((s, n) => (

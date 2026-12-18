@@ -103,16 +103,17 @@ holes".
 
 ## 6. Business model and pricing
 
-Subscription per workspace, with the owner's current price points (proposals; nothing can be
-bought yet). The unit is **full checks** (the deep, model-assisted assessment) plus assessed
-source lines, because those drive Ari's cost; the deterministic per-push checks are cheap.
+Subscription per workspace, keeping the owner's current price points (proposals; nothing can be
+bought yet). The unit the buyer understands is **apps watched** (connected repositories). Every
+plan checks every push and proves every fix with no limit: those checks are deterministic and
+cheap. **Deep checks** (the seven-agent sandbox assessment, which spends model time) are metered.
 
-| Plan | Price | Who | Why this price |
-|---|---|---|---|
-| Founder | $49.99/mo, 7 full checks, 1M lines | One app with first users | Less than one hour of a security contractor; less than the builder subscription it protects |
-| Growth (recommended) | $129.99/mo, 20 full checks, 5M lines | A team shipping weekly, or a few apps | Where most revenue should land |
-| Scale | $359.99/mo, 60 full checks, 20M lines | Agencies and multi-app teams | Per-app price falls as they add client apps |
-| Enterprise | Custom | Companies needing reports, two-person approvals, written scope | SARIF, standards mapping, audit trail already exist |
+| Plan | Price | Includes | Who | Why this price |
+|---|---|---|---|---|
+| Founder | $49.99/mo | 1 app, 7 deep checks | One app with first users | Less than one hour of a security contractor; about what the builder subscription it protects costs |
+| Growth (recommended) | $129.99/mo | 5 apps ($26.00 each), 20 deep checks | A team shipping weekly, or a few apps | Where most revenue should land |
+| Scale | $359.99/mo | 20 apps ($18.00 each), 60 deep checks | Agencies and multi-app teams | Per-app price falls as they add client apps |
+| Enterprise | Custom | Custom | Companies needing reports, two-person approvals, written scope | SARIF, standards mapping, audit trail already exist |
 
 **Open decision for Adam:** a free first check ("see what a stranger can see", no Fix it) as the
 top of the funnel. It costs little (deterministic checks, no model call on the Supabase path) and
