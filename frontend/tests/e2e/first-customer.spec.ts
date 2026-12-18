@@ -26,7 +26,7 @@ test('connect shows the same four-step journey that setup completes', async ({ b
   const page = await newUser(browser, 'e2e-alice');
   await page.goto('/connect');
   const steps = page.getByRole('navigation', { name: 'Setup steps' }).getByRole('listitem');
-  await expect(steps).toHaveText([/Connect GitHub/, /Choose repository/, /Set up the repository/, /Run the first review/]);
+  await expect(steps).toHaveText([/Connect GitHub/, /Choose repository/, /Set up your app/, /Run the first check/]);
   await evidenceShot(page, 'first-customer-connect');
 });
 
@@ -61,7 +61,7 @@ test('a failed first assessment explains recovery, then findings, analytics, and
   await page.goto(`/projects/${projectId}/findings?${repoQuery}`);
   const noReview = page.getByTestId('findings-no-review');
   await expect(noReview).toContainText('has not reviewed');
-  await expect(noReview.getByRole('link', { name: 'Run a review' })).toHaveAttribute('href', `/projects/${projectId}/commits?${repoQuery}#start-assessment`);
+  await expect(noReview.getByRole('link', { name: 'Run a check' })).toHaveAttribute('href', `/projects/${projectId}/commits?${repoQuery}#start-assessment`);
   await evidenceShot(page, 'first-customer-findings-empty');
 
   await page.goto(`/projects/${projectId}/approvals?${repoQuery}`);

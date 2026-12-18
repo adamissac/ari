@@ -6,8 +6,8 @@ import type { ReactNode } from 'react';
 const STEPS = [
   'Connect GitHub',
   'Choose repository',
-  'Set up the repository',
-  'Run the first review',
+  'Set up your app',
+  'Run the first check',
 ] as const;
 
 type StepState = 'done' | 'current' | 'upcoming';

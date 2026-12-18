@@ -73,7 +73,7 @@ export default function FindingsPage() {
               <div data-testid="findings-no-review">
                 <Empty>Ari has not reviewed {selectedRepo.full_name} yet, so there is nothing to show. Problems appear here after the first check finishes.</Empty>
                 <div className="mt-3 flex justify-center">
-                  <Link className="inline-flex items-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-on-brand hover:bg-brand-deep" href={`/projects/${project.id}/commits?repo=${encodeURIComponent(selectedRepo.id)}#start-assessment`}>Run a review</Link>
+                  <Link className="inline-flex items-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-on-brand hover:bg-brand-deep" href={`/projects/${project.id}/commits?repo=${encodeURIComponent(selectedRepo.id)}#start-assessment`}>Run a check</Link>
                 </div>
               </div>
             );

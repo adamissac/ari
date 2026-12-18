@@ -12,7 +12,7 @@ import { useResource } from '@/lib/use-resource';
 
 const PERMISSIONS: Array<[string, string]> = [
   ['Contents: read & write', 'Reads your code to check it. Writes only the start-up file Ari proposes and fixes you approve'],
-  ['Pull requests: read & write', 'Opens those PRs and leaves review comments if you turn them on'],
+  ['Pull requests: read & write', 'Opens the fix pull requests you ask for, and leaves review comments if you turn them on'],
   ['Metadata: read-only', 'Repository names, branches and visibility'],
   ['Events: push, pull request, repository', 'Tells Ari when you push, so it can check again. Off until you turn it on'],
 ];
@@ -24,7 +24,7 @@ export default function ConnectOrgsPage() {
   return (
     <SetupLayout current={1}>
       <div className="flex min-w-0 flex-col gap-6" data-testid="connect-orgs">
-        <PageTitle title="Organizations" subtitle="Pick the GitHub account or organization that owns your app." actions={<RefreshFromGitHub />} />
+        <PageTitle title="Organizations" subtitle="Pick where your app's code lives." actions={<RefreshFromGitHub />} />
         {list.status === 'loading' && <Loading label="Loading your GitHub organizations" />}
         {list.status === 'error' && <ErrorState error={list.error} onRetry={list.reload} context="Could not list your GitHub repositories" />}
         {list.status === 'ready' && (() => {
@@ -34,6 +34,7 @@ export default function ConnectOrgsPage() {
             return (
               <Panel title="No repositories yet" className="text-center">
                 <p data-testid="connect-empty" className="mx-auto max-w-md text-sm text-muted">Install the {BRAND_NAME} GitHub App on an organization or your account.</p>
+                <p className="mx-auto mt-2 max-w-md text-sm text-muted" data-testid="connect-install-time">It takes about 30 seconds, and you pick which repositories Ari can see.</p>
                 {install === null && <p className="mx-auto mt-3 max-w-md text-sm text-muted" data-testid="connect-no-install-link">If the App is already installed, use Refresh from GitHub above. Otherwise ask an owner of your GitHub organization to install it, then refresh.</p>}
                 {install !== null && <a href={install} className="mt-5 inline-flex h-9 items-center gap-2 rounded-lg bg-brand px-3.5 text-sm font-medium text-on-brand hover:bg-brand-deep"><GitHubMark />Install the GitHub App</a>}
               </Panel>

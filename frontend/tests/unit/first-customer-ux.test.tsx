@@ -178,7 +178,7 @@ describe('findings before the first review', () => {
   it('says no review has run and links to start one', () => {
     render(<FindingsPage />);
     expect(screen.getByTestId('findings-no-review').textContent).toContain('Ari has not reviewed acme/payments yet');
-    expect(screen.getByRole('link', { name: 'Run a review' }).getAttribute('href')).toBe('/projects/prj_1/commits?repo=rep_1#start-assessment');
+    expect(screen.getByRole('link', { name: 'Run a check' }).getAttribute('href')).toBe('/projects/prj_1/commits?repo=rep_1#start-assessment');
   });
 
   it('keeps the normal empty state once a review has run', () => {

@@ -22,7 +22,7 @@ export function ProjectReviewCta({ repoId }: { repoId: string | null }) {
   const activeScope = scopeStateFor(scopes.data.items, repoId, new Date()).kind === 'active';
   const repoQuery = `?repo=${encodeURIComponent(repoId)}`;
   const href = activeScope ? `/projects/${projectId}/commits${repoQuery}#start-assessment` : `/projects/${projectId}/setup${repoQuery}`;
-  const label = activeScope ? 'Run a review' : 'Set up & run your first review';
+  const label = activeScope ? 'Run a check' : 'Set up & run your first check';
 
   return (
     <Link

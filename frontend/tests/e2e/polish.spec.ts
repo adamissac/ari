@@ -57,8 +57,13 @@ test('the signed-out sign-in screen speaks to founders and fits a phone', async 
   await page.goto('/connect');
   await expect(page.getByRole('heading', { name: 'Sign in to check your app' })).toBeVisible();
   await expect(page.getByText('Sign in with GitHub, then pick the repository your app lives in.')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Continue with GitHub' })).toBeVisible();
+  const github = page.getByRole('link', { name: 'Continue with GitHub' });
+  await expect(github).toBeVisible();
   await expectNoSideScroll(page);
+  // Keyboard users can see where they are.
+  for (let i = 0; i < 15 && !(await github.evaluate(el => el === document.activeElement)); i += 1) await page.keyboard.press('Tab');
+  await expect(github).toBeFocused();
+  expect(await github.evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe('none');
 });
 
 test('people who ask for less motion get no running animations', async ({ browser }) => {

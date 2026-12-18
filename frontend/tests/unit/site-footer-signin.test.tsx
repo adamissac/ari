@@ -16,7 +16,7 @@ afterEach(cleanup);
 describe('records footer and sign-in screens', () => {
   it('shows on a records route when no sign-in screen is mounted', () => {
     render(<SiteFooter />);
-    expect(screen.getByTestId('site-footer').textContent).toContain('saved records');
+    expect(screen.getByTestId('site-footer').textContent).toContain('proves the fix on a copy of your database');
   });
 
   it('uses illustrative-records copy in demo view', () => {

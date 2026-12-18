@@ -27,7 +27,7 @@ it('links to scope authorization when the repository has no active scope', () =>
 
   render(<ProjectReviewCta repoId="repo-1" />);
 
-  const cta = screen.getByRole('link', { name: 'Set up & run your first review' });
+  const cta = screen.getByRole('link', { name: 'Set up & run your first check' });
   expect(cta.getAttribute('href')).toBe('/projects/project-1/setup?repo=repo-1');
 });
 
@@ -40,6 +40,6 @@ it('links to Start an assessment when the repository has an active scope', () =>
 
   render(<ProjectReviewCta repoId="repo-1" />);
 
-  const cta = screen.getByRole('link', { name: 'Run a review' });
+  const cta = screen.getByRole('link', { name: 'Run a check' });
   expect(cta.getAttribute('href')).toBe('/projects/project-1/commits?repo=repo-1#start-assessment');
 });

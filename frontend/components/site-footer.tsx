@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { BRAND_TAGLINE, Wordmark } from '@/components/brand';
+import { Wordmark } from '@/components/brand';
 import { useAuthStageShowing } from '@/lib/auth-stage-presence';
 import { useDemoView } from '@/lib/demo/use-view';
 
@@ -26,11 +26,9 @@ export function SiteFooter() {
     <footer className="night-footer mx-auto max-w-7xl px-4 pb-12 pt-10" data-testid="site-footer">
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
         <Wordmark className="text-ink" />
-        <p className="text-sm text-muted">{BRAND_TAGLINE}</p>
+        <p className="text-sm text-muted">Ari only calls something fixed after it proves the fix on a copy of your database.</p>
       </div>
-      <p className="label-mono mt-6 max-w-4xl leading-relaxed text-faint">{demoView
-        ? 'Demo account: recorded sample records replayed in your browser. Company, people and repositories are illustrative.'
-        : 'Every number here comes from saved records. Nothing is made up in your browser.'}</p>
+      {demoView && <p className="label-mono mt-6 max-w-4xl leading-relaxed text-faint">Demo account: recorded sample records replayed in your browser. Company, people and repositories are illustrative.</p>}
     </footer>
   );
 }
