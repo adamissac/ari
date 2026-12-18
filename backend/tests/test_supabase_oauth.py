@@ -1,0 +1,223 @@
+"""Ari API, disposable Postgres and job worker. All provider I/O stays local."""
+
+import secrets
+from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+import sqlalchemy as sa
+from cryptography.fernet import Fernet
+from helpers import add_member
+
+from backend import supabase_provider as provider
+from backend import supabase_watch as watch
+from backend import worker
+from backend.db import memberships, supabase_grants, supabase_watches, transaction
+from shared.base import utcnow
+
+REF = "a" * 20
+CALLBACK = "/api/v1/supabase/callback"
+
+
+@pytest.fixture
+def connection(client_factory, settings_override, tmp_path):
+    tmp_path.chmod(0o700)
+    settings_override(
+        supabase_watch_enabled="true",
+        supabase_grant_dir=str(tmp_path),
+        supabase_grant_key=Fernet.generate_key().decode(),
+        supabase_oauth_client_id="local",
+        supabase_oauth_client_secret=secrets.token_urlsafe(),
+    )
+    owner = client_factory("owner")
+    pid = owner.post("/api/v1/projects", json={"name": "Notes"}).json()["id"]
+    return owner, pid, f"/api/v1/projects/{pid}/supabase"
+
+
+def start(owner, url):
+    response = owner.post(url, json={"project_ref": REF})
+    assert response.status_code == 200, response.text
+    query = parse_qs(urlsplit(response.json()["authorize_url"]).query)
+    assert query["project_ref"] == [REF]
+    return query["state"][0]
+
+
+def finish(owner, state, **params):
+    return owner.get(CALLBACK, params={"state": state, **params}, follow_redirects=False)
+
+
+def test_consent_worker_rotation_and_disconnect(connection, tmp_path, monkeypatch):
+    owner, pid, url = connection
+    page = owner.get(url)
+    assert "Connect Supabase" in page.text and "no-store" in page.headers["cache-control"]
+    access, initial, rotated = (secrets.token_urlsafe() for _ in range(3))
+    calls = []
+
+    def respond(request):
+        calls.append(request.url.path)
+        if request.url.path == "/v1/oauth/token":
+            form = parse_qs(request.content.decode())
+            first = form["grant_type"] == ["authorization_code"]
+            if not first:
+                assert form["refresh_token"] == [initial]
+            return httpx.Response(
+                200,
+                json={
+                    "token_type": "Bearer",
+                    "access_token": access,
+                    "refresh_token": initial if first else rotated,
+                    "project_refs": [REF],
+                    "scope": "storage:read projects:read database:read",
+                },
+            )
+        assert request.method == "GET" and request.headers["authorization"] == f"Bearer {access}"
+        if request.url.path.endswith("/storage/buckets"):
+            return httpx.Response(200, json=[])
+        if request.url.path.endswith("/advisors/security"):
+            return httpx.Response(200, json={"lints": []})
+        return httpx.Response(200, json={"ref": REF})
+
+    def local():
+        return httpx.Client(base_url=watch.MANAGEMENT_API, transport=httpx.MockTransport(respond))
+
+    monkeypatch.setattr(provider, "_client", local)
+    reader = watch.ManagementApiReader
+    monkeypatch.setattr(watch, "ManagementApiReader", lambda token: reader(token, client=local()))
+    state = start(owner, url)
+    result = finish(owner, state, code="test")
+    assert result.status_code == 303 and result.headers["location"] == url + "?result=connected"
+    assert finish(owner, state, code="test").status_code == 403
+    assert owner.post(url, json={"project_ref": REF}).status_code == 409
+    assert REF in owner.get(url).text
+    (path,) = tmp_path.iterdir()
+    old = path.read_bytes()
+    assert initial.encode() not in old and path.stat().st_mode & 0o077 == 0
+    with transaction() as conn:
+        row = conn.execute(sa.select(supabase_grants)).one()
+        assert row.state_hash is None and initial not in repr(row)
+        assert watch.enqueue_daily(conn) == 1
+    assert len(worker.drain(kinds=["supabase_watch"])) == 1
+    assert path.read_bytes() != old and rotated.encode() not in path.read_bytes()
+    assert calls == [
+        "/v1/oauth/token",
+        f"/v1/projects/{REF}",
+        "/v1/oauth/token",
+        f"/v1/projects/{REF}/storage/buckets",
+        f"/v1/projects/{REF}/advisors/security",
+    ]
+    assert "last check completed" in owner.get(url).text
+    assert owner.delete(url).status_code == 204
+    assert owner.delete(url).status_code == 204
+    assert not path.exists()
+    assert "skipped" in watch.check_project(pid)
+
+
+def test_owner_session_expiry_and_denial(connection, client_factory, tmp_path):
+    owner, pid, url = connection
+    member = client_factory("member")
+    add_member(owner.me["memberships"][0]["organization"]["id"], member.me["user"]["id"], "member")
+    assert member.get(url).status_code == member.delete(url).status_code == 403
+    assert member.post(url, json={"project_ref": REF}).status_code == 403
+    assert client_factory("stranger").get(url).status_code == 404
+    assert owner.post(url, json={"project_ref": "short"}).status_code == 422
+    state = start(owner, url)
+    assert finish(client_factory("owner"), state, error="denied").status_code == 403
+    assert finish(owner, state, error="denied").headers["location"].endswith("result=cancelled")
+    assert finish(owner, state, error="denied").status_code == 403
+    state = start(owner, url)
+    with transaction() as conn:
+        conn.execute(supabase_grants.update().values(expires_at=utcnow() - timedelta(seconds=1)))
+    assert finish(owner, state, error="denied").status_code == 403
+    assert not list(tmp_path.iterdir())
+    del owner.headers["X-CSRF-Token"]
+    assert (
+        owner.post(url, json={"project_ref": REF}).status_code
+        == owner.delete(url).status_code
+        == 403
+    )
+
+
+@pytest.mark.parametrize("reason", ["revoked", "owner_lost", "outage"])
+def test_refresh_failures(connection, reason, tmp_path, monkeypatch):
+    owner, pid, url = connection
+    monkeypatch.setattr(provider, "exchange", lambda *_: secrets.token_urlsafe())
+    assert finish(owner, start(owner, url), code="local").status_code == 303
+
+    def refresh(*args):
+        if reason == "owner_lost":
+            pytest.fail("must not contact provider after owner removal")
+        if reason == "outage":
+            raise provider.ProviderError("sensitive detail")
+        raise provider.Revoked("gone")
+
+    monkeypatch.setattr(provider, "refresh", refresh)
+    if reason == "owner_lost":
+        with transaction() as conn:
+            conn.execute(
+                memberships.update()
+                .where(memberships.c.user_id == owner.me["user"]["id"])
+                .values(role="member")
+            )
+    result = watch.check_project(pid)
+    with transaction() as conn:
+        row = conn.execute(sa.select(supabase_watches)).one()
+        assert "sensitive detail" not in row.last_detail
+    if reason == "outage":
+        assert "error" in result and list(tmp_path.iterdir())
+    else:
+        assert "skipped" in result and not list(tmp_path.iterdir())
+
+
+def test_disconnect_during_exchange_wins(connection, tmp_path, monkeypatch):
+    owner, pid, url = connection
+
+    def cancel(*args):
+        assert owner.delete(url).status_code == 204
+        return secrets.token_urlsafe()
+
+    monkeypatch.setattr(provider, "exchange", cancel)
+    assert (
+        finish(owner, start(owner, url), code="test").headers["location"].endswith("result=failed")
+    )
+    assert not list(tmp_path.iterdir())
+    assert "skipped" in watch.check_project(pid)
+
+
+def test_disabled_and_unconfigured(connection, settings_override):
+    owner, _, url = connection
+    settings_override(supabase_watch_enabled="false")
+    assert owner.get(url).status_code == 404
+    assert owner.post(url, json={"project_ref": REF}).status_code == 404
+    assert owner.delete(url).status_code == 204
+    settings_override(supabase_watch_enabled="true", supabase_grant_key="invalid")
+    assert owner.post(url, json={"project_ref": REF}).status_code == 503
+
+
+def test_project_purge_removes_grant_file(connection, tmp_path, monkeypatch):
+    from backend.db import get_engine
+    from backend.privacy import purge_project
+
+    owner, pid, url = connection
+    monkeypatch.setattr(provider, "exchange", lambda *_: secrets.token_urlsafe())
+    assert finish(owner, start(owner, url), code="test").status_code == 303
+    assert list(tmp_path.iterdir())
+    result = purge_project(get_engine(), pid)
+    assert result["supabase_grants"] == 1 and result["files_removed"] == 1
+    assert not list(tmp_path.iterdir())
+
+
+def test_replaced_watch_cannot_receive_stale_results(connection, monkeypatch):
+    owner, pid, url = connection
+    monkeypatch.setattr(provider, "exchange", lambda *_: secrets.token_urlsafe())
+    assert finish(owner, start(owner, url), code="test").status_code == 303
+
+    class Delayed:
+        def read(self, ref):
+            assert owner.delete(url).status_code == 204
+            assert finish(owner, start(owner, url), code="test").status_code == 303
+            return watch.Observation(frozenset({"old"}), frozenset(), frozenset())
+
+    assert watch.check_project(pid, Delayed()) == {"skipped": "connection changed"}
+    with transaction() as conn:
+        assert conn.execute(sa.select(supabase_watches)).one().observation is None

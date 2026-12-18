@@ -33,6 +33,20 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - The Live check page in the main menu, once the `live_check` flag is reviewed.
 - Browser tests for each new screen.
 
+## Codex · Supabase customer consent
+- Dec 15 recovery on codex/supabase-grant-worker: finish the previously claimed backend schema, grant lifecycle, worker and local integration tests against the existing proxy contract. Leave frontend and shared files unchanged.
+- Include grant file removal in backend/backend/privacy.py, update backend/tests/{test_ops_readiness,test_parallel_migrations}.py for migration 0027, and restore test_supabase_page.py plus provider test formatting.
+- Provider adapter and tests in backend/backend/supabase_provider.py and backend/tests/test_supabase_provider.py. Parallel reviews cover hosted login, scopes and proxy tests.
+- Backend connection document and tests in backend/backend/supabase_page.py and backend/tests/test_supabase_page.py.
+
+- Backend only for the connection flow, including a browser entry under /api/v1,
+  session-bound PKCE, owner checks, encrypted grant storage, renewal and disconnect.
+- Claim backend/backend/{api/supabase.py,supabase_oauth.py,supabase_watch.py,settings.py,main.py,db.py},
+  migration 0027 and backend/tests/test_supabase_oauth.py. Contract changes land
+  together in docs/12 and 13 with frontend/tests/unit/supabase-proxy.test.ts.
+- Claude keeps the frontend and onboarding. Link the project to
+  /api/v1/projects/{project_id}/supabase when the feature is configured.
+
 ## Requests to Codex
 
 - Stable problem keys exist in `backend/backend/fixes.py` (`finding_key`). If the recheck

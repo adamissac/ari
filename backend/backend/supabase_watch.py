@@ -3,11 +3,8 @@ the code: a storage bucket made public in the dashboard, row-level security swit
 table, a new security-advisor warning. Code changes are covered by push re-checks; this covers
 what a push never shows.
 
-Off unless ``SUPABASE_WATCH_ENABLED`` is true. Even then a project is checked only when it has a
-``supabase_watches`` row **and** :func:`read_credential` returns a read-only credential for it.
-No credential source exists yet (customers cannot grant one), so today every check ends with
-status ``no_read_access`` and nothing is fetched. The design for the grant is in
-docs/planning/ONGOING_SCANNING.md.
+Off unless SUPABASE_WATCH_ENABLED is true. A project needs an active owner
+grant, renewed under a row lock before each read. No credentials enter jobs.
 
 The reader only issues GET requests. What it reports is an observation of the live project,
 labelled as such; it is never turned into a confirmed finding without an executed check.
@@ -25,7 +22,7 @@ import httpx
 import sqlalchemy as sa
 from sqlalchemy import Connection
 
-from backend import audit, jobs
+from backend import audit, jobs, supabase_oauth, supabase_provider
 from backend.db import supabase_watches, transaction
 from backend.services import project_org
 from backend.settings import get_settings
@@ -130,6 +127,9 @@ class ManagementApiReader:
         self._client = client or httpx.Client(base_url=MANAGEMENT_API, timeout=20.0)
         self._headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
+    def close(self) -> None:
+        self._client.close()
+
     def _get(self, path: str) -> Any:
         r = self._client.get(path, headers=self._headers)
         r.raise_for_status()
@@ -140,6 +140,12 @@ class ManagementApiReader:
             raise ValueError("not a Supabase project ref")
         buckets = self._get(f"/v1/projects/{project_ref}/storage/buckets")
         advisors = self._get(f"/v1/projects/{project_ref}/advisors/security")
+        if (
+            not isinstance(buckets, list)
+            or not isinstance(advisors, dict)
+            or not isinstance(advisors.get("lints"), list)
+        ):
+            raise ValueError("Incomplete Supabase responses")
         public = frozenset(
             str(b.get("name") or b.get("id"))
             for b in buckets
@@ -158,15 +164,6 @@ class ManagementApiReader:
             if name in ("rls_disabled_in_public", "policy_exists_rls_disabled") and subject:
                 rls_off.add(subject)
         return Observation(public, frozenset(rls_off), frozenset(keys))
-
-
-def read_credential(project_id: str) -> str | None:
-    """The customer's read-only Supabase credential for this project, if they granted one.
-
-    Not built: there is no way for a customer to grant read access yet, so this always
-    returns None. See docs/planning/ONGOING_SCANNING.md for the OAuth design.
-    """
-    return None
 
 
 # --------------------------------------------------------------------------- jobs
@@ -204,6 +201,7 @@ def check_project(project_id: str, reader: SupabaseReader | None = None) -> dict
     """One check. ``reader`` is injected by tests; otherwise it needs a granted credential."""
     if not get_settings().supabase_watch_enabled:
         return {"skipped": "SUPABASE_WATCH_ENABLED is off"}
+    owned_reader = None
     with transaction() as conn:
         row = (
             conn.execute(
@@ -215,26 +213,46 @@ def check_project(project_id: str, reader: SupabaseReader | None = None) -> dict
         if row is None:
             return {"skipped": "project has no Supabase watch"}
         if reader is None:
-            token = read_credential(project_id)
+            try:
+                token = supabase_oauth.credential(conn, project_id, row["project_ref"])
+            except (supabase_provider.ProviderError, OSError):
+                _set_status(conn, project_id, "read_failed", "Could not renew Supabase access")
+                return {"error": "credential_unavailable"}
             if token is None:
                 _set_status(
                     conn, project_id, "no_read_access", "no read-only Supabase access granted"
                 )
                 return {"skipped": "no read-only Supabase access granted"}
-            reader = ManagementApiReader(token)
+            owned_reader = ManagementApiReader(token)
+            reader = owned_reader
+    # A consent change replaces the watch. Never attach an old response to a new grant.
+    same_watch = sa.and_(
+        supabase_watches.c.project_id == project_id,
+        supabase_watches.c.project_ref == row["project_ref"],
+        supabase_watches.c.created_at == row["created_at"],
+    )
     try:
         current = reader.read(row["project_ref"])
     except Exception as exc:  # recorded, not raised: a failed read must not hide old results
         with transaction() as conn:
-            _set_status(conn, project_id, "read_failed", f"{type(exc).__name__}: {exc}")
+            conn.execute(
+                supabase_watches.update()
+                .where(same_watch)
+                .values(
+                    last_status="read_failed", last_detail="Supabase could not complete the read"
+                )
+            )
         log.warning("supabase watch read failed for %s: %s", project_id, type(exc).__name__)
         return {"error": type(exc).__name__}
+    finally:
+        if owned_reader is not None:
+            owned_reader.close()
     previous = Observation.from_json(row["observation"])
     drifts = diff(previous, current)
     with transaction() as conn:
-        conn.execute(
+        changed = conn.execute(
             sa.update(supabase_watches)
-            .where(supabase_watches.c.project_id == project_id)
+            .where(same_watch)
             .values(
                 observation=current.to_json(),
                 observed_at=utcnow(),
@@ -242,6 +260,8 @@ def check_project(project_id: str, reader: SupabaseReader | None = None) -> dict
                 last_detail=f"{len(drifts)} new exposure(s)" if drifts else "no new exposure",
             )
         )
+        if not changed.rowcount:
+            return {"skipped": "connection changed"}
         org_id = project_org(conn, project_id)
         for d in drifts:
             audit.record(
@@ -275,5 +295,4 @@ __all__ = [
     "check_project",
     "diff",
     "enqueue_daily",
-    "read_credential",
 ]
