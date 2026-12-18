@@ -83,6 +83,8 @@ make contracts                  # regenerate shared/generated (JSON Schema + TS)
 make dev                        # migrate + API (:8000) + worker on embedded PostgreSQL
 make smoke-live                 # opt-in real Claude call (RUN_LIVE_LLM_EVAL=1 + key; costs money)
 uv run python -m backend.recipes <git checkout>   # dry run of the build-recipe PR Ari opens on connect (--live: Claude drafts routes)
+uv run python -m backend.usage show <org_id>          # an organization's plan and usage this month
+uv run python -m backend.usage set-plan <org_id> pro  # operator only: set a plan (free/starter/pro/team); no billing
 ```
 
 Reviewer (`code-review/`, details in [code-review/README.md](code-review/README.md)):

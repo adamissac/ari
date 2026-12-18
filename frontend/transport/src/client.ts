@@ -355,6 +355,11 @@ export class ApiClient {
   automationStatus(repoId: string, options?: RequestOptions): Promise<C.AutomationStatus> {
     return this.request(`/repositories/${segment(repoId)}/automation-status`, 'AutomationStatus', options) as Promise<C.AutomationStatus>;
   }
+  /** The signed-in user's organization's plan and what it has used this month (lines, fixes, apps). */
+  usage(options?: RequestOptions & { orgId?: string }): Promise<C.UsageSummary> {
+    const query = options?.orgId === undefined ? '' : `?org_id=${segment(options.orgId)}`;
+    return this.request(`/usage${query}`, 'UsageSummary', options) as Promise<C.UsageSummary>;
+  }
   /** Recent commits on a connected repository's default branch, read live from GitHub. */
   async repositoryCommits(repoId: string, options?: RequestOptions): Promise<RepositoryCommits> {
     const record = object(await this.request(`/repositories/${segment(repoId)}/commits`, RAW, options), 'commit list');

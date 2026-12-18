@@ -31,6 +31,9 @@ from backend.api import (
 from backend.api import (
     reports as reports_api,
 )
+from backend.api import (
+    usage as usage_api,
+)
 from backend.api.deps import ApiError, require_user
 from backend.settings import get_settings
 from shared import SCHEMA_VERSION
@@ -186,6 +189,7 @@ def create_app() -> FastAPI:
         fixes_api.router,
         reports_api.router,
         ops_api.router,
+        usage_api.router,
     ):
         app.include_router(r, prefix="/api/v1")
     return app

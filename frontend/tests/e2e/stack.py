@@ -383,11 +383,29 @@ def main(argv: list[str]) -> int:
             .raise_for_status()
             .json()["id"]
         )
+        # usage-meter.spec.ts: a repository no other journey checks, so its first check counts
+        # the repository's size on the meter whatever ran before it.
+        usage_pid = (
+            alice.post(
+                "/projects",
+                json={"name": "usage meter (e2e)", "settings": {"delivery_mode": "manual"}},
+            )
+            .raise_for_status()
+            .json()["id"]
+        )
+        usage_rid = (
+            alice.post(
+                f"/projects/{usage_pid}/repositories", json={"full_name": "acme/usage-meter"}
+            )
+            .raise_for_status()
+            .json()["id"]
+        )
         bindings.write_text(
             json.dumps(
                 [
                     {"repo_id": rid, "local_path": str(repo), "subdir": "."},
                     {"repo_id": workspace_rid, "local_path": str(repo), "subdir": "."},
+                    {"repo_id": usage_rid, "local_path": str(repo), "subdir": "."},
                 ]
             )
         )
@@ -468,6 +486,8 @@ def main(argv: list[str]) -> int:
                 "E2E_WORKSPACE_REPO_ID": workspace_rid,
                 "E2E_WORKSPACE_REPO": workspace_name,
                 "E2E_COMMIT": sha,
+                "E2E_USAGE_PROJECT_ID": usage_pid,
+                "E2E_USAGE_REPO_ID": usage_rid,
                 "E2E_WEBHOOK_SECRET": WEBHOOK_SECRET,
                 "E2E_LIVE_SITE": live_site.site_url,
                 "E2E_LIVE_TEST_EMAIL": stand_in.PEOPLE[0].email,

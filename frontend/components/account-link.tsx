@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { MeResponse } from '@hackatl/frontend-transport';
 import { RollText } from '@/components/ui';
+import { UsageMeter } from '@/components/usage-meter';
 import { api } from '@/lib/api';
 import { DEMO_ONLY } from '@/lib/deployment';
 import { resetDemoSimulation } from '@/lib/demo/console/state';
@@ -181,6 +182,7 @@ export function AccountLink() {
               <p>Signed in as <span className="text-ink">{login}</span></p>
               {membership && <p className="mt-1">{membership.organization.name} · {membership.role}</p>}
             </div>
+            <div role="none" className="border-b border-line px-1 py-2"><UsageMeter /></div>
             <Link role="menuitem" tabIndex={-1} href="/projects" className="account-menu-item" onClick={() => setMenuOpen(false)}>Projects</Link>
             <button role="menuitem" type="button" className="account-menu-item" disabled={busy} onClick={() => void signOut()}>{busy ? 'Signing out…' : demoMode ? 'Exit demo' : 'Sign out'}</button>
             {signOutFailed && <p role="alert" className="px-3 py-2 text-xs text-bad">Sign out failed; you are still signed in</p>}

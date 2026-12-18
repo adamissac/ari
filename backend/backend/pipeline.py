@@ -420,6 +420,10 @@ def run_assessment(ctx: JobContext) -> dict[str, Any]:
         from backend.checkouts import ensure_checkout
 
         ensure_checkout(host.repo_id, a.commit_sha)
+        # Usage meter: count this check's lines once, now the source is here (never raises).
+        from backend.usage import measure_check
+
+        measure_check(asm_id)
         loaded = _orchestrator()
         if loaded.obj is None:
             host.terminate(

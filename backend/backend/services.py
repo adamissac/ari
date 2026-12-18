@@ -221,6 +221,12 @@ def create_assessment(
     job_id, _ = jobs.enqueue(
         conn, "run_assessment", {"assessment_id": a.id}, dedupe_key=f"asm:{a.id}:start"
     )
+    # Usage meter: count the check once, when it starts (lines are measured by the worker).
+    from backend import usage
+
+    usage.record_check(
+        conn, assessment_id=a.id, project_id=project_id, repo_id=repo_id, commit_sha=commit_sha
+    )
     audit.record(
         conn,
         org_id=project_org(conn, project_id),
