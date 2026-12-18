@@ -215,7 +215,7 @@ test('owner edits project settings and they persist on reload', async ({ browser
   await evidenceShot(page, 'settings');
 });
 
-test('owner opts into defense from OFF and the setting persists after reload', async ({ browser }) => {
+test('owner turns on push checks from OFF and the setting persists after reload', async ({ browser }) => {
   const page = await newUser(browser, 'e2e-alice');
   const me = await page.request.get(`${env('E2E_API')}/me`);
   const created = await page.request.post(`${env('E2E_API')}/projects`, {
@@ -225,7 +225,7 @@ test('owner opts into defense from OFF and the setting persists after reload', a
   expect(created.status()).toBe(201);
   const fresh = await created.json();
   await page.goto(`/projects/${fresh.id}/monitoring`);
-  const toggle = page.getByRole('switch', { name: '24/7 defense' });
+  const toggle = page.getByRole('switch', { name: 'Check every push' });
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');

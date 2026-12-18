@@ -64,22 +64,22 @@ export function DefenseSwitch({
         type="button"
         role="switch"
         aria-checked={on}
-        aria-label="24/7 defense"
+        aria-label="Check every push"
         data-testid="defense-switch"
         disabled={busy}
         onClick={() => void toggle()}
-        className={`inline-flex items-center gap-3 rounded-lg border px-3 py-2 text-sm transition-colors disabled:cursor-wait disabled:opacity-70 ${buttonTone}`}
+        className={`inline-flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2 text-sm transition-colors disabled:cursor-wait disabled:opacity-70 ${buttonTone}`}
       >
-        <span>24/7 defense</span>
+        <span>Check every push</span>
         <span className={`inline-flex items-center gap-1.5 text-xs ${statusTone}`}>
           <span aria-hidden="true" className={`h-2 w-2 rounded-full ${on ? 'bg-emerald-400' : offDotTone}`} />
           {on ? 'On' : 'Off'}
         </span>
       </button>
       <p className={`text-xs ${hintTone}`}>
-        {on ? 'Watching every push and re-checking what changed.' : 'Paused. Pushes are recorded but not re-checked.'}
+        {on ? 'Ari checks what changed each time you push.' : 'Paused. Ari notes each push but does not check it.'}
       </p>
-      {error !== null && <ErrorState error={error} context="Could not change 24/7 defense (only project owners can)" />}
+      {error !== null && <ErrorState error={error} context="Could not change push checks (only project owners can)" />}
     </div>
   );
 }

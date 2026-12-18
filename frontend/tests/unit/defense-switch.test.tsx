@@ -43,7 +43,7 @@ afterEach(() => {
 
 it('renders enabled defense as On', () => {
   render(<DefenseSwitch project={project} />);
-  const toggle = screen.getByRole('switch', { name: '24/7 defense' });
+  const toggle = screen.getByRole('switch', { name: 'Check every push' });
   expect(toggle.getAttribute('aria-checked')).toBe('true');
   expect(toggle.textContent).toContain('On');
   expect(screen.getByText('Watching every push and re-checking what changed.')).toBeTruthy();
@@ -71,7 +71,7 @@ it('PATCHes the whole settings object with defense disabled', async () => {
   await client.session();
 
   render(<DefenseSwitch project={project} />);
-  fireEvent.click(screen.getByRole('switch', { name: '24/7 defense' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Check every push' }));
 
   await waitFor(() => expect(requests.some(request => request.init?.method === 'PATCH')).toBe(true));
   const patch = requests.find(request => request.init?.method === 'PATCH');
@@ -82,7 +82,7 @@ it('PATCHes the whole settings object with defense disabled', async () => {
     ...settings,
     monitoring_policy: { ...settings.monitoring_policy, enabled: false },
   });
-  expect(screen.getByRole('switch', { name: '24/7 defense' }).getAttribute('aria-checked')).toBe('false');
+  expect(screen.getByRole('switch', { name: 'Check every push' }).getAttribute('aria-checked')).toBe('false');
 });
 
 it('reverts to On and shows the owner-only error when the PATCH is forbidden', async () => {
@@ -100,10 +100,10 @@ it('reverts to On and shows the owner-only error when the PATCH is forbidden', a
   await client.session();
 
   render(<DefenseSwitch project={project} />);
-  fireEvent.click(screen.getByRole('switch', { name: '24/7 defense' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Check every push' }));
 
-  await waitFor(() => expect(screen.getByTestId('error-state').textContent).toContain('Could not change 24/7 defense (only project owners can)'));
-  const toggle = screen.getByRole('switch', { name: '24/7 defense' });
+  await waitFor(() => expect(screen.getByTestId('error-state').textContent).toContain('Could not change push checks (only project owners can)'));
+  const toggle = screen.getByRole('switch', { name: 'Check every push' });
   expect(toggle.getAttribute('aria-checked')).toBe('true');
   expect(toggle.textContent).toContain('On');
 });

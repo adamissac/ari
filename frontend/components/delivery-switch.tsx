@@ -65,20 +65,20 @@ export function DeliverySwitch({
         type="button"
         role="switch"
         aria-checked={on}
-        aria-label="Auto-open fix PRs"
+        aria-label="Send fixes as pull requests"
         data-testid="delivery-switch"
         disabled={busy}
         onClick={() => void toggle()}
-        className={`inline-flex items-center gap-3 rounded-lg border px-3 py-2 text-sm transition-colors disabled:cursor-wait disabled:opacity-70 ${buttonTone}`}
+        className={`inline-flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2 text-sm transition-colors disabled:cursor-wait disabled:opacity-70 ${buttonTone}`}
       >
-        <span>Auto-open fix PRs</span>
+        <span>Send fixes as pull requests</span>
         <span className={`inline-flex items-center gap-1.5 text-xs ${statusTone}`}>
           <span aria-hidden="true" className={`h-2 w-2 rounded-full ${on ? 'bg-emerald-400' : offDotTone}`} />
-          {on ? 'PR' : manual ? 'Manual' : 'Settings'}
+          {on ? 'On' : manual ? 'Off' : 'Set in Settings'}
         </span>
       </button>
       <p className={`text-xs ${hintTone}`}>
-        {on ? 'Verified fixes are automatically opened as pull requests for your team to review.' : manual ? 'Nothing is pushed. You approve each fix yourself.' : 'Change the delivery mode in Project Settings.'}
+        {on ? 'Each tested fix arrives as a pull request. Nothing changes until you merge it.' : manual ? 'Nothing is sent. You approve each fix yourself.' : 'Fixes are committed directly. Change this in Settings.'}
       </p>
       {error !== null && <ErrorState error={error} context="Could not change fix delivery (only project owners can)" />}
     </div>

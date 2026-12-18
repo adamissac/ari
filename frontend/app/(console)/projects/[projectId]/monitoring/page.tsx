@@ -34,33 +34,33 @@ export default function MonitoringPage() {
   });
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <PageTitle title="Monitoring" subtitle={selectedRepo ? <span className="font-mono text-ink">{selectedRepo.full_name}</span> : 'Select a connected repository.'}
+      <PageTitle title="Push history" subtitle={selectedRepo ? <>Every push Ari received for <span className="font-mono text-ink">{selectedRepo.full_name}</span>, and the checks it started.</> : 'Connect a repository to see its pushes.'}
         actions={<div className="flex flex-wrap gap-3"><DefenseSwitch project={project} onChange={() => reloadProject()} /><DeliverySwitch project={project} onChange={() => reloadProject()} /></div>} />
       <StatGrid testId="monitoring-stats" items={[
-        { label: 'Events', value: events.status === 'ready' ? repoEvents.length : '…' },
-        { label: 'Synthetic events', value: events.status === 'ready' ? repoEvents.filter(event => event.simulated).length : '…' },
-        { label: 'Re-checks', value: reassess.status === 'ready' ? repoReassessments.length : '…' },
+        { label: 'Pushes received', value: events.status === 'ready' ? repoEvents.length : '…' },
+        { label: 'Test pushes (not real)', value: events.status === 'ready' ? repoEvents.filter(event => event.simulated).length : '…' },
+        { label: 'Checks started', value: reassess.status === 'ready' ? repoReassessments.length : '…' },
       ]} />
       <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[3fr_2fr]">
-        <Panel title="Event feed">
-          <Async resource={events} label="monitoring events">
+        <Panel title="Pushes">
+          <Async resource={events} label="pushes">
             {page => <EventFeed items={selectedRepo ? page.items.filter(event => event.repo_id === selectedRepo.id) : []} />}
           </Async>
         </Panel>
-        <Panel title="Re-assessment requests">
-          <Async resource={reassess} label="re-assessments">
+        <Panel title="Checks started by a push">
+          <Async resource={reassess} label="push checks">
             {page => {
               const items = selectedRepo ? page.items.filter(request => request.repo_id === selectedRepo.id) : [];
-              return items.length === 0 ? <Empty>No re-assessments requested for this repository.</Empty> : (
+              return items.length === 0 ? <Empty>No push has started a check yet. Turn on Check every push above and push a commit.</Empty> : (
               <ul className="divide-y divide-line text-sm">
                 {items.map(r => (
                   <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                     <span className="flex flex-wrap items-center gap-2">
-                      <Tag tone={r.status === 'blocked_no_scope' ? 'warn' : r.status === 'started' ? 'ok' : 'neutral'}>{r.status.replaceAll('_', ' ')}</Tag>
-                      <Tag>{r.scope}</Tag> head <Mono>{shortSha(r.head_sha)}</Mono> · {r.event_ids.length} event{r.event_ids.length === 1 ? '' : 's'}
+                      <Tag tone={r.status === 'blocked_no_scope' ? 'warn' : r.status === 'started' ? 'ok' : 'neutral'}>{r.status === 'blocked_no_scope' ? 'needs test permission' : r.status.replaceAll('_', ' ')}</Tag>
+                      commit <Mono>{shortSha(r.head_sha)}</Mono> · {r.event_ids.length} push{r.event_ids.length === 1 ? '' : 'es'}
                     </span>
                     <span className="text-xs text-muted">
-                      {r.assessment_id ? <Link className="font-mono text-accent hover:underline" href={`/projects/${project.id}/assessments/${r.assessment_id}`}>{r.assessment_id}</Link> : r.reason} · <Time iso={r.created_at} />
+                      {r.assessment_id ? <Link className="text-accent hover:underline" href={`/projects/${project.id}/assessments/${r.assessment_id}`}>Open the check</Link> : r.reason} · <Time iso={r.created_at} />
                     </span>
                   </li>
                 ))}
@@ -72,8 +72,8 @@ export default function MonitoringPage() {
       </div>
       <Details summary="About this page">
         <p data-testid="monitoring-summary">{summary}</p>
-        {unassignedEventCount > 0 && <p>{unassignedEventCount} event{unassignedEventCount === 1 ? '' : 's'} without a repository ID are excluded from this repository&apos;s feed.</p>}
-        <p>Events without a repository ID are not attributed to this repository. The feed shows persisted GitHub webhook events, polled every 10 s.</p>
+        {unassignedEventCount > 0 && <p>{unassignedEventCount} push{unassignedEventCount === 1 ? '' : 'es'} could not be matched to a repository and {unassignedEventCount === 1 ? 'is' : 'are'} not listed here.</p>}
+        <p>GitHub tells Ari about each push. This page refreshes every 10 seconds.</p>
       </Details>
     </div>
   );
@@ -82,19 +82,19 @@ export default function MonitoringPage() {
 function EventFeed({ items }: { items: MonitoringEvent[] }) {
   const { project } = useProject();
   if (items.length === 0) {
-    return <Empty>No events received yet.</Empty>;
+    return <Empty>No pushes received yet. Push a commit to this repository and it shows up here within a few seconds.</Empty>;
   }
   const last = items[0];
   return (
     <>
-      <p className="mb-2 text-xs text-muted">Last received <Time iso={last?.received_at} /> · {items.length} most recent events</p>
+      <p className="mb-2 text-xs text-muted">Last received <Time iso={last?.received_at} /> · {items.length} most recent pushes</p>
       <ol className="divide-y divide-line" data-testid="monitoring-feed">
         {items.map(e => (
           <li key={e.id} className="py-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <Tag tone="accent">{e.source}</Tag>
               <Tag>{e.type.replace('_', ' ')}</Tag>
-              {e.simulated && <Tag tone="warn">replayed / fixture event</Tag>}
+              {e.simulated && <Tag tone="warn">test push, not real</Tag>}
               <Badge view={EVENT_STATUS[e.status]} />
               <span className="text-xs text-muted">{e.ref ?? ''}{e.pr_number ? ` · PR #${e.pr_number}` : ''} · received <Time iso={e.received_at} /></span>
             </div>
@@ -102,8 +102,7 @@ function EventFeed({ items }: { items: MonitoringEvent[] }) {
             {e.status_reason && <p className="mt-1 text-xs text-muted">{e.status_reason}</p>}
             {e.impact && (
               <p className="mt-1 text-xs text-muted">
-                Impact ({e.impact.resolution === 'symbol' ? 'symbol-level' : 'path-only'}): {e.impact.changed_paths.length} paths, {e.impact.symbols.length} symbols, {e.impact.expectations.length} expectations,{' '}
-                {e.impact.findings.length > 0 ? <>findings {e.impact.findings.map(f => <Link key={f} className="font-mono text-accent hover:underline" href={`/projects/${project.id}/findings/${f}`}>{f} </Link>)}</> : '0 findings'}, {e.impact.regression_tests.length} regression tests
+                Touched {e.impact.changed_paths.length} file{e.impact.changed_paths.length === 1 ? '' : 's'}{e.impact.findings.length > 0 ? <> and {e.impact.findings.length} known problem{e.impact.findings.length === 1 ? '' : 's'}: {e.impact.findings.map((f, i) => <Link key={f} className="text-accent hover:underline" href={`/projects/${project.id}/findings/${f}`}>{i > 0 ? ', ' : ''}problem {i + 1}</Link>)}</> : ''}
               </p>
             )}
           </li>

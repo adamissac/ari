@@ -54,9 +54,9 @@ async function installClient(current: Project) {
 
 it('shows PR when fixes arrive as pull requests', () => {
   render(<DeliverySwitch project={project} />);
-  const toggle = screen.getByRole('switch', { name: 'Auto-open fix PRs' });
+  const toggle = screen.getByRole('switch', { name: 'Send fixes as pull requests' });
   expect(toggle.getAttribute('aria-checked')).toBe('true');
-  expect(toggle.textContent).toContain('PR');
+  expect(toggle.textContent).toContain('On');
 });
 
 it('switches manual delivery to pull requests without an auto-commit confirmation', async () => {
@@ -67,10 +67,10 @@ it('switches manual delivery to pull requests without an auto-commit confirmatio
   const requests = await installClient(manualProject);
   const confirm = vi.spyOn(window, 'confirm');
   render(<DeliverySwitch project={manualProject} />);
-  fireEvent.click(screen.getByRole('switch', { name: 'Auto-open fix PRs' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Send fixes as pull requests' }));
   expect(confirm).not.toHaveBeenCalled();
 
-  await waitFor(() => expect(screen.getByRole('switch', { name: 'Auto-open fix PRs' }).getAttribute('aria-checked')).toBe('true'));
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'Send fixes as pull requests' }).getAttribute('aria-checked')).toBe('true'));
   const patch = requests.find(request => request.init?.method === 'PATCH');
   const body = JSON.parse(patch?.init?.body as string) as { settings: ProjectSettings };
   expect(body.settings).toEqual({ ...manualProject.settings, delivery_mode: 'pull_request' });
@@ -80,10 +80,10 @@ it('switches pull-request delivery off to manual', async () => {
   const requests = await installClient(project);
   const confirm = vi.spyOn(window, 'confirm');
   render(<DeliverySwitch project={project} />);
-  fireEvent.click(screen.getByRole('switch', { name: 'Auto-open fix PRs' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Send fixes as pull requests' }));
   expect(confirm).not.toHaveBeenCalled();
 
-  await waitFor(() => expect(screen.getByRole('switch', { name: 'Auto-open fix PRs' }).getAttribute('aria-checked')).toBe('false'));
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'Send fixes as pull requests' }).getAttribute('aria-checked')).toBe('false'));
   const patch = requests.find(request => request.init?.method === 'PATCH');
   const body = JSON.parse(patch?.init?.body as string) as { settings: ProjectSettings };
   expect(body.settings).toEqual({ ...settings, delivery_mode: 'manual' });
@@ -96,9 +96,9 @@ it('never selects auto-commit from the 7 Agents switch', async () => {
   };
   const requests = await installClient(autoProject);
   render(<DeliverySwitch project={autoProject} />);
-  const toggle = screen.getByRole('switch', { name: 'Auto-open fix PRs' });
+  const toggle = screen.getByRole('switch', { name: 'Send fixes as pull requests' });
   expect(toggle.getAttribute('aria-checked')).toBe('false');
-  expect(toggle.textContent).toContain('Settings');
+  expect(toggle.textContent).toContain('Set in Settings');
   fireEvent.click(toggle);
 
   await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
