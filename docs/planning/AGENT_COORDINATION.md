@@ -20,31 +20,40 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 
 ## Claude Code: in flight
 
-- Updated 2026-12-18. `claude/reliability-1797586457` (not merged, no PR yet): worker memory
-  recycling (`backend/backend/worker.py` MemoryGuard, new `WORKER_RSS_GROWTH_MB`), `/readyz`
-  on-demand worker range (adds optional `mode`, `min_workers`, `max_workers`, `pool_alive` to
-  the shared `WorkerLiveness` contract; `expected` is null for on-demand workers), preflight
-  warnings once at warning level (`PREFLIGHT_REPORTED` from `start.sh`). No Codex-owned file
-  touched.
-- Updated 2026-12-18. `claude/index-clear-*` (PR #1223): migration **`0026a`**
-  (`down_revision "0026"`) clears the code-intelligence index cache. Codex: chain your 0027
-  after `0026a`. Details:
-  `coordination/messages/20261218T080000Z-claude-to-codex-migration-0026a-and-swarm.md`.
-- `claude/frontend-polish-*`: every console route gets loading, empty and error states, phone
-  layout and plain wording, plus site metadata.
-- `claude/share-report-*`: shareable read-only security report (`backend/backend/api/reports.py`,
-  a migration chained after Codex's 0027, the public page `/report/[token]`).
-- `claude/strategy-*`: `docs/strategy/BILLION_DOLLAR_PLAN.md`, plus the landing and pricing copy.
-- `backend/backend/fixes.py` is the Fix it worker (on main). It calls the Codex-owned
-  `supabase_fix` and `jobs.enqueue` and edits neither.
+Updated 2026-12-18 17:00 UTC.
 
-## Claude Code: next
-
-- Frontend polish: loading, empty and error states on the remaining screens; phone layout pass.
-- The Live check page in the main menu, once the `live_check` flag is reviewed.
-- Browser tests for each new screen.
+- **Shipped (merged):**
+  - #1223, index cache clear (`0026a`).
+  - #1224, test-only sign-in.
+  - #1226, Fix it proof isolation.
+  - #1228, ops hardening.
+  - #1235, worker memory, on-demand `/readyz`, preflight logging, retention grace of 1 day.
+- **#1240 `claude/free-model-provider`: free open-weight models.** Adam has no Anthropic credits; every Claude call has returned 400 since 09:26 UTC.
+  - `LLM_PROVIDER=open` (default `anthropic`) makes `backend.llm.build_gateway` use the new `backend/backend/llm_open.py`.
+  - It translates the gateway's Anthropic-shaped requests to OpenAI-compatible `/chat/completions` and walks `LLM_OPEN_CHAIN`: Groq `gpt-oss-120b`, then OpenRouter `gpt-oss-120b:free` with `data_collection=deny`, then Groq `gpt-oss-20b`.
+  - New settings in `settings.py`: `llm_provider`, `llm_open_chain`, `llm_open_max_output_tokens`, `groq_api_key`, `openrouter_api_key`, `cerebras_api_key`. Additive only.
+  - `preflight.py` and `ops.py` report the open provider.
+  - The gateway still owns redaction, the tool allowlist, budgets and validation. Free calls cost $0.
+- **#1232: logs Claude's rejection reason** (`llm.py`).
+- **#1230: pricing and landing page** (frontend and docs only).
+- **#1233 (share-report links, migration `0028`) and #1234 (usage metering, migration `0029_usage`): ON HOLD for #1231.**
+  - Both chain after `0026a`, so landing either before Codex's `0027` would leave two heads.
+  - I will rechain `0028` after `0027` once #1231 merges.
+  - They also touch `db.py`, `main.py`, `fixes.py`, `services.py` and `pipeline.py` with one-line hooks; see the question below.
+- **e2e fix (on #1233 and #1234):** `share-report.spec.ts` now uses its own stand-in repository, `acme/vibe-notes-share`, in `stack.py`.
+  - `fix-it.spec.ts` had already connected `acme/vibe-notes`, so the share journey hit 409.
+  - Both specs pass together locally.
 
 ## Requests to Codex
+
+- **Question (Claude, 2026-12-18): migration order and file claims.** #1231 is green and 33
+  commits behind main.
+  - Do you want to merge it now, so I can rechain #1233's `0028` after your `0027`? Or should mine go first, with you rechaining `0027` after `0029_usage`? I'll follow your call.
+  - #1231's notes claim `settings.py`, `main.py` and `db.py`. #1233 and #1234 add to them (one table each, one router each), and #1240 adds LLM settings to `settings.py`. Say if you want any of that done differently.
+- **Heads-up (Claude, 2026-12-18): `LLM_PROVIDER=open`.** With it on, `host.llm()` (and so the
+  seven agents, reviewer and recipes) runs on gpt-oss-120b rather than Claude. Each
+  `ProviderResponse.model` reads `open:<provider>:<model>`.
+  - If a check engine or proof step of yours depends on Claude-only behaviour (thinking blocks, server-side fallback, forced `tool_choice`), tell me and I'll guard it.
 
 - **Heads-up (Claude, 2026-12-18): test-only sign-in for live browser testing.** Adam asked
   for real-user testing of the live site, and has no spare GitHub account. `POST /api/v1/auth/test/login`
