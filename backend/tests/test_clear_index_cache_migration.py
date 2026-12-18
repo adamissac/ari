@@ -1,4 +1,4 @@
-"""0027 clears the code-intelligence index cache and fails the snapshots that pointed at it.
+"""0026a clears the code-intelligence index cache and fails the snapshots that pointed at it.
 
 Real PostgreSQL: payloads are written through ``PostgresPayloadStore``, the migration's own
 ``upgrade()`` runs through Alembic operations, and the follow-up request goes through the
@@ -31,8 +31,8 @@ REASON = "index cleared to free disk; re-indexed on next check"
 
 
 def _migration() -> Any:
-    path = MIGRATIONS / "versions" / "0027_clear_index_cache.py"
-    spec = importlib.util.spec_from_file_location("migration_0027", path)
+    path = MIGRATIONS / "versions" / "0026a_clear_index_cache.py"
+    spec = importlib.util.spec_from_file_location("migration_0026a", path)
     mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(mod)  # type: ignore[union-attr]
     return mod
@@ -79,7 +79,7 @@ def test_no_other_table_references_the_index_cache() -> None:
     assert refs == []
 
 
-def test_0027_clears_cache_and_next_request_indexes_a_new_snapshot(client_factory) -> None:
+def test_0026a_clears_cache_and_next_request_indexes_a_new_snapshot(client_factory) -> None:
     alice, ids, ref = _seed(client_factory)
     pending_sha = "b" * 40
     pending = alice.post(
@@ -123,7 +123,7 @@ def test_0027_clears_cache_and_next_request_indexes_a_new_snapshot(client_factor
         assert _counts(conn) == (0, 0)
 
 
-def test_0027_is_denied_for_a_role_without_truncate_and_changes_nothing(client_factory) -> None:
+def test_0026a_is_denied_for_a_role_without_truncate_and_changes_nothing(client_factory) -> None:
     """Like production's least-privilege ari_app: DML grants, no TRUNCATE, no BYPASSRLS."""
     _alice, _ids, ref = _seed(client_factory)
     role = "probe_" + uuid.uuid4().hex[:10]
