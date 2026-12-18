@@ -1708,6 +1708,12 @@ async def stream_events(
                     return
                 auth_checked_at = time.monotonic()
             batch = await run_in_threadpool(_events_after, assessment_id, cursor)
+            if not batch and await run_in_threadpool(_is_terminal, assessment_id):
+                # The terminal state and its events may have committed after the empty
+                # read. Only close on a log read made after observing that state.
+                batch = await run_in_threadpool(_events_after, assessment_id, cursor)
+                if not batch:
+                    return
             for doc in batch:
                 ev = StreamEvent.model_validate(doc)
                 cursor = ev.seq
@@ -1717,9 +1723,6 @@ async def stream_events(
             if batch:
                 idle = 0.0
                 continue
-            # Nothing newer than the cursor: if the run is over, the stream is complete.
-            if await run_in_threadpool(_is_terminal, assessment_id):
-                return
             await asyncio.sleep(0.5)
             idle += 0.5
             if idle >= 15:
