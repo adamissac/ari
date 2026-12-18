@@ -3,6 +3,25 @@
 Append-only. Newest entry at the top. Every development session (human or agent)
 adds an entry before ending.
 
+### 2026-12-18 — Claude (agent, Adam) — Usage metering for the plans (`claude/usage-1797586459`)
+
+- **Not merged, no PR, not deployed.** Migration `0029_usage` has `down_revision "0028"` (the
+  share-report branch's 0028, after Codex's 0027): neither is on main, so this branch only migrates
+  once they land or it is rechained. Tests ran with two local, uncommitted no-op stubs for 0027/0028.
+  `test_ops_readiness` / `test_parallel_migrations` now expect head `0029_usage`.
+- **Plans** (`backend/usage.py` `PLANS`): Free 1 app / one full check / 1 fix (ever); Starter 1 / 100k
+  lines / 10; Pro 3 / 500k / 40; Team 10 / 2M / 150 (per UTC month). `organizations.plan` defaults to
+  `free`; only `python -m backend.usage set-plan` changes it (audited). No billing.
+- **Ledger** `usage_events`, unique `(kind, ref_id)`: a check is recorded in `create_assessment`
+  (manual and push), its lines measured once by the worker after `ensure_checkout` from the bound
+  git copy (first measured check of a repo = its size without vendored dirs, lockfiles, minified
+  bundles, binaries; later = `git diff --numstat` since the last measured commit). No local copy or
+  base commit: `unmeasured`, 0 lines. Fixes recorded in `request_fix`; failed fixes and
+  failed/cancelled checks do not use up the allowance.
+- **Limits** only with `FEATURE_FLAGS=usage_limits`: 402 `BUDGET_EXHAUSTED` with a plain sentence on
+  the check route and Fix it. Push-triggered checks are metered but never refused.
+- **UI:** `components/usage-meter.tsx` in the header account menu; `GET /api/v1/usage` (`UsageSummary`).
+
 ### 2026-12-13 (late) — Claude (agent, Adam) — Fix it path, one-path console (`claude/ari-excellent-1797159940`)
 
 - **Branch:** cut from `origin/main` (8fb9797f) with `claude/tender-bohr-0rx9ho` merged in. Not merged
