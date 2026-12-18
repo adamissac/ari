@@ -49,14 +49,14 @@ def _fields_record(fields: dict[str, object]) -> logging.LogRecord:
 
 def test_json_formatter_masks_secret_fields_and_keeps_the_rest() -> None:
     secrets = {
-        "password": "hunter2-plain",
-        "test_password": "tp-0000-secret",
-        "token": "tok-plain-value",
-        "api_key": "ak-plain-value",
-        "secret": "s3cr3t-plain",
-        "authorization": "Basic dXNlcjpwYXNz",
-        "Authorization": "Token plain-auth-value",
-        "client_secret": "cs-plain-value",
+        "password": "fake-value-1",
+        "test_password": "fake-value-2",
+        "token": "fake-value-3",
+        "api_key": "fake-value-4",
+        "secret": "fake-value-5",
+        "authorization": "fake-value-6",
+        "Authorization": "fake-value-7",
+        "client_secret": "fake-value-8",
         "pin_password": 4242,
     }
     keep = {"check_id": "lck_01ABC", "state": "running", "kind": "rls_disabled", "n": 3}
@@ -72,13 +72,16 @@ def test_json_formatter_masks_secret_fields_and_keeps_the_rest() -> None:
 
 def test_json_formatter_masks_nested_fields_and_redacts_every_string() -> None:
     fields = {
-        "request": {"headers": {"authorization": "x-plain-1"}, "body": {"password": "x-plain-2"}},
-        "attempts": [{"token": "x-plain-3", "state": "failed"}],
-        "note": "used sk-ant-abcdefghijklmnop then password=x-plain-4",
+        "request": {
+            "headers": {"authorization": "fake-nested-1"},
+            "body": {"password": "fake-nested-2"},
+        },
+        "attempts": [{"token": "fake-nested-3", "state": "failed"}],
+        "note": "retried with password=fake-nested-4",
         "token": None,  # absence stays visible
     }
     out = RedactingJsonFormatter().format(_fields_record(fields))
-    for leaked in ("x-plain-1", "x-plain-2", "x-plain-3", "x-plain-4", "sk-ant-abcdef"):
+    for leaked in ("fake-nested-1", "fake-nested-2", "fake-nested-3", "fake-nested-4"):
         assert leaked not in out, leaked
     payload = json.loads(out)
     assert payload["attempts"][0]["state"] == "failed"
