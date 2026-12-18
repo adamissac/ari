@@ -11,10 +11,18 @@ itself (row-level security off, an always-true write policy):
 1. extract the repository at the assessed commit;
 2. draft the migration (``supabase_fix.draft_*``);
 3. prove it on a throwaway database made on ``FIX_PROOF_DATABASE_URL``, an isolated Postgres the
-   operator provides only for this. The repository's SQL is never run on Ari's own database.
-   Without it, the fix is drafted and shown, and no pull request is opened;
-4. open one pull request through the GitHub App, on a branch named after the problem's key, so
-   a retried job, a second click or a second request can only ever reuse that branch and PR.
+   operator provides only for this. The guard compares server identities (not URL text) with
+   Ari's own databases and, outside dev/test, refuses loopback and unix sockets. The
+   repository's SQL runs as a throwaway login role (no superuser, createrole, createdb,
+   bypassrls) that owns only that database, under a wall-clock watchdog that terminates its
+   sessions from outside; database and role are always dropped, and the maintenance sweep
+   drops leftovers. Without the setting, the fix is drafted and shown, and no PR is opened;
+4. open one pull request through the GitHub App, on a branch named after the problem's key and
+   a hash of the proven files. A retried job, a second click or a second request reuses that
+   branch and PR, and a branch that holds anything but the proven files fails closed.
+
+A request whose job gave up, timed out or whose worker died is marked failed (``_abandoned``),
+so the owner can ask again; a run that outlives its request stops at its next step.
 
 Each step has a timeout; transient GitHub errors are retried by the queue; every other failure
 ends the request with a sentence the owner can act on.
