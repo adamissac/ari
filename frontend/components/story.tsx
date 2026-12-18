@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Reveal } from '@/components/reveal';
 import { BRAND_NAME } from '@/components/brand';
-import { MAX_SCOPE_DURATION_DAYS, SCOPE_DURATION_DAYS } from '@/lib/real-assessment';
 
 /*
  * Scroll-told landing chapters (pattern study of kairo.security, own implementation).
@@ -120,11 +119,11 @@ function LandingVignette({ kind }: { kind: 'agents' | 'shield' | 'clock' | 'patr
 
 const TICKS = 12;
 const TICK_X = [4, 11, 17, 26, 31, 39, 47, 55, 62, 70, 79, 88];
-const SNAPSHOT_CAUGHT = new Set([1, 6, 7]); // a PR review and a periodic scan each see a moment
+const SNAPSHOT_CAUGHT = new Set([1, 6, 7]); // a scan at publish and a question to a chatbot each see a moment
 const PROBLEM_LINES = [
-  { title: 'Code changes every day.', body: 'Developers and AI agents ship new behaviour with every merge, and each one can change what the software does.' },
-  { title: 'Reviews see a diff. Scans see a snapshot.', body: 'A reviewer reads the lines that changed. A scanner checks a moment in time. Intent and real exploitability go unchecked.' },
-  { title: 'Changes, checked', body: 'A commit is tested against what the software is supposed to do and probed like an attacker would, inside a sandbox you approve. Turn on automatic reviews and each push is re-checked.' },
+  { title: 'Your AI tool built it in an afternoon.', body: 'Lovable, Bolt, Cursor or Claude Code wrote the app, the database and the rules for who can read it. The app works, so it looks finished.' },
+  { title: 'A one-time check misses the next push.', body: 'A scan at publish, or a chat you remember to open, sees one moment. Then a prompt rewrites a policy and nobody looks again.' },
+  { title: 'Every push, checked.', body: 'Ari checks each push the way a stranger would, and tells you in plain words what they could read or change.' },
 ];
 
 export function ProblemScene() {
@@ -139,7 +138,7 @@ export function ProblemScene() {
     <div ref={ref} className="story-track story-track-3 bleed bleed-night">
       <section aria-labelledby="problem-title" className="story-stage relative flex flex-col justify-center py-16">
         <p className="kicker">The problem</p>
-        <h2 id="problem-title" className="sr-only">Why every change needs checking</h2>
+        <h2 id="problem-title" className="sr-only">Why every push needs checking</h2>
         <div className="story-swap mt-4 min-h-[9.5rem] max-w-3xl md:min-h-[8.5rem]">
           {PROBLEM_LINES.map((line, n) => (
             <div key={line.title} className="story-swap-item" data-on={phase === n || undefined} aria-hidden={sticky ? phase !== n : undefined}>
@@ -149,20 +148,20 @@ export function ProblemScene() {
           ))}
         </div>
 
-        <p className="label-mono mt-10 text-faint">Illustration · not measured</p>
+        <p className="label-mono mt-10 text-faint">Illustration, not measured</p>
         <div className="relative mt-10" aria-hidden="true">
           <span className="label-mono absolute -top-8 left-0 rounded-md bg-night px-2 py-1 text-white" data-testid="problem-count">
-            {count} of {TICKS} changes checked
+            {count} of {TICKS} pushes checked
           </span>
-          <span className="label-mono absolute -top-8 right-0 text-faint">Today</span>
+          <span className="label-mono absolute -top-8 right-0 text-faint">This week</span>
           <div className="story-timeline">
             {TICK_X.map((x, n) => (
               <span key={x} className="story-tick" data-shown={n < shown || undefined} data-caught={caught(n) || undefined} style={{ left: `${x}%` }} />
             ))}
-            <span className="story-pill" data-on={phase === 1 || undefined} style={{ left: '7%' }}>PR review</span>
-            <span className="story-pill" data-on={phase === 1 || undefined} style={{ left: '43%' }}>Scanner</span>
+            <span className="story-pill" data-on={phase === 1 || undefined} style={{ left: '7%' }}>Scan at publish</span>
+            <span className="story-pill" data-on={phase === 1 || undefined} style={{ left: '43%' }}>Asked a chatbot</span>
             <span className="story-lens" data-testid="story-timeline-capsule" style={{ width: `${Math.max(phase === 2 ? 8 : 0, lens * 96)}%`, opacity: phase === 2 ? 1 : 0 }}>
-              <span className="label-mono truncate">{BRAND_NAME} · each push, against intent</span>
+              <span className="label-mono truncate">{BRAND_NAME} checks every push</span>
             </span>
           </div>
           <div className="label-mono mt-3 flex justify-between text-faint">
@@ -175,32 +174,32 @@ export function ProblemScene() {
   );
 }
 
-/* ---------- 2. How it works ---------- */
+/* ---------- 2. How it works: connect, see it, fix it, proven fixed ---------- */
 
 const HOW = [
   {
-    label: 'Understand intent', title: 'Learn what it should do',
-    body: 'Code intelligence indexes the repository and extracts expectations from specs, docs, tests and history.',
-    file: 'expectations',
-    lines: [['ok', 'refund ≤ captured amount', 'confirmed · docstring'], ['ok', 'discounts round half-up', 'confirmed · test'], ['q', 'owner check on /refunds', 'inferred']],
+    label: 'Connect', title: 'Connect your GitHub repo',
+    body: 'Install the Ari GitHub App on one repository. Ari reads your Supabase migrations and the code your site ships, then checks again on every push.',
+    file: 'vibe-notes',
+    lines: [['ok', 'repository connected', ''], ['run', 'first full check', 'started'], ['ok', 'push to main', 're-checked']],
   },
   {
-    label: 'Review and attack', title: 'Test it like an attacker',
-    body: `The Reviewer writes tests that reproduce defects, and seven security agents probe inside an approved sandbox scope. Every authorization expires: setup requests ${SCOPE_DURATION_DAYS} days, and none can exceed ${MAX_SCOPE_DURATION_DAYS} days.`,
-    file: 'sandbox · pytest',
-    lines: [['run', 'generated/test_refund_bound.py', ''], ['bad', 'test_refund_exceeds_capture', 'AssertionError'], ['bad', 'reproduced on head', '2 / 2']],
+    label: 'See it', title: 'See what a stranger can see',
+    body: 'Each problem in plain words: what leaks, who can reach it and why it matters. Anything read only from code is marked Suspected until something proves it.',
+    file: 'what a stranger can see',
+    lines: [['bad', 'notes: row-level security is off', 'Suspected'], ['bad', 'profiles: anyone can change any row', 'Suspected'], ['bad', 'service key shipped to the browser', 'Suspected']],
   },
   {
-    label: 'Repair and verify', title: 'Fix it, then prove it',
-    body: 'After a human approves, Patch proposes the smallest fix. Verify replays independent tests on a fresh checkout.',
-    file: 'payments/refunds.py',
-    lines: [['del', 'if amount > 0:', ''], ['add', 'if 0 < amount <= remaining:', ''], ['ok', 'fresh checkout · replay', 'passed']],
+    label: 'Fix it', title: 'Press Fix it',
+    body: 'Ari writes the migration and runs it on a throwaway database with two test users. Strangers must lose access and owners must keep theirs, or no pull request is opened.',
+    file: 'throwaway database',
+    lines: [['add', 'enable row level security', 'notes'], ['ok', 'stranger reads notes', '2 to 0'], ['ok', 'owner edits own note', 'still works']],
   },
   {
-    label: 'Retest on push', title: 'Re-check new commits',
-    body: 'With automatic reviews on (off until you enable them per repository), signed GitHub push events queue a rate-limited re-assessment of the new commit.',
-    file: 'events',
-    lines: [['ok', 'push · main · signature verified', ''], ['run', 're-assessment queued', ''], ['q', 'rate-limited', 'per project']],
+    label: 'Proven fixed', title: 'Merge it. Ari checks again.',
+    body: 'You review and merge one pull request; Ari never merges for you. The next push is checked, and the problem is marked Proven fixed only when it is gone.',
+    file: 'pull request',
+    lines: [['ok', 'one pull request opened', ''], ['run', 'merged, push re-checked', ''], ['ok', 'Proven fixed', '']],
   },
 ] as const;
 
@@ -216,23 +215,22 @@ export function HowItWorks() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.2fr_1fr] lg:items-end">
           <div>
             <p className="kicker kicker-ghost">How it works</p>
-            <h2 id="how-title" className="display mt-3 text-3xl font-semibold md:text-5xl">From finding<br /><span className="text-white/60">to verified fix.</span></h2>
+            <h2 id="how-title" className="display mt-3 text-3xl font-semibold md:text-5xl">From a leak<br /><span className="text-white/60">to a proven fix.</span></h2>
           </div>
           <p className="max-w-md text-sm text-white/70">
-            {BRAND_NAME} learns how the software is meant to behave, tests that behaviour safely, repairs only with approval,
-            and can re-check each push once you turn on automatic reviews.
+            Four steps and one pull request. Nothing in your app changes until you merge it.
           </p>
         </div>
         <ol className="story-cards mt-10">
           {HOW.map((card, n) => (
             <li key={card.label} className="story-card" data-active={active === n || undefined}>
-              <span className="story-card-num" aria-hidden="true">{String(n + 1).padStart(2, '0')}</span>
+              <span className="story-card-num" aria-hidden="true">{n + 1}</span>
               <div className="story-card-body">
-                <p className="label-mono mb-2 text-white/60">Illustration · not a recorded run</p>
+                <p className="label-mono mb-2 text-white/60">Example from our sample app</p>
                 <div className="story-window" aria-hidden="true">
                   <p className="story-window-bar"><span>{card.file}</span><span>{BRAND_NAME}</span></p>
-                  {card.lines.map(([kind, text, note]) => (
-                    <p key={text} className="story-window-line" data-kind={kind} data-testid={card.file === 'events' && kind === 'ok' ? 'story-events-line' : undefined}>
+                  {card.lines.map(([kind, text, note], line) => (
+                    <p key={text} className="story-window-line" data-kind={kind} data-testid={n === 0 && line === 0 ? 'story-events-line' : undefined}>
                       <span className="w-4 shrink-0">{MARK[kind]}</span><span className="flex-1 truncate">{text}</span>{note && <span className="text-faint">{note}</span>}
                     </p>
                   ))}
@@ -251,84 +249,70 @@ export function HowItWorks() {
   );
 }
 
-/* ---------- 3. One finding, start to proof ---------- */
+/* ---------- 3. What a stranger saw (the live check on our sample app) ---------- */
 
 const WALK = [
-  { title: 'Map the surface', agent: 'Scout', body: 'Scout maps endpoints, data flows and trust boundaries inside the approved scope.' },
-  { title: 'Chain the evidence', agent: 'Probe · Trace', body: 'Probe exercises each harmless-looking step; Trace links them into one exploitable path.' },
-  { title: 'Find the root cause', agent: 'Diagnose', body: 'Diagnose pins the defect to source spans and explains why it happens.' },
-  { title: 'Fix and prove it', agent: 'Patch · Verify', body: 'Patch proposes a fix after approval; Verify replays the exploit and the suite on a fresh checkout.' },
+  { title: 'Open the site like a visitor', body: 'Only a site that serves your project\'s token file, so nobody can point Ari at an app they do not own.' },
+  { title: 'Take the key it ships', body: 'The Supabase address and public key sit in the JavaScript every visitor downloads.' },
+  { title: 'Ask for the data', body: 'Every table and bucket the site uses, first as a stranger, then as one test user.' },
+  { title: 'Show what came back', body: 'Row counts and redacted samples, not guesses. Press Fix it, and the same check runs again after.' },
 ];
-const ROWS = [
-  { y: 40, label: 'api' },
-  { y: 100, label: 'payments' },
-  { y: 160, label: 'ledger' },
+
+/** The live check's answers in the demo report (examples/vibe-notes-supabase/DEMO_REPORT.md). */
+const SEEN = [
+  { what: 'public.notes', got: '6 rows', from: 1 },
+  { what: 'public.profiles', got: '3 emails', from: 2 },
+  { what: 'bucket invoices', got: '3 files', from: 2 },
 ];
-const NODES = [
-  { x: 70, y: 40 }, { x: 150, y: 100 }, { x: 235, y: 40 }, { x: 300, y: 160 },
-];
-const SEGMENTS = NODES.slice(1).map((n, k) => Math.hypot(n.x - NODES[k]!.x, n.y - NODES[k]!.y));
-const PATH_LENGTH = SEGMENTS.reduce((a, b) => a + b, 0);
-/** Fraction of the attack path drawn when the line reaches each node. */
-const NODE_AT = NODES.map((_, k) => SEGMENTS.slice(0, k).reduce((a, b) => a + b, 0) / PATH_LENGTH);
 
 export function Walkthrough() {
   const [ref, p] = useTrack<HTMLDivElement>();
   const step = Math.min(WALK.length - 1, Math.floor(p * WALK.length * 0.999));
-  const path = NODES.map(n => `${n.x},${n.y}`).join(' ');
-  const drawn = clamp01(p / 0.8);
-  const reach = NODE_AT.map(at => drawn >= at - 0.001);
 
   return (
     <div ref={ref} className="story-track story-track-4">
       <section aria-labelledby="walk-title" className="story-stage relative grid content-center gap-10 py-16 lg:grid-cols-[1fr_1.3fr] lg:items-center">
         <div>
-          <p className="kicker">One finding, start to proof</p>
-          <h2 id="walk-title" className="display mt-3 text-3xl font-semibold md:text-4xl">Four harmless steps.<br /><span className="text-muted">One verified fix.</span></h2>
+          <p className="kicker">What a stranger saw</p>
+          <h2 id="walk-title" className="display mt-3 text-3xl font-semibold md:text-4xl">We pointed Ari at<br /><span className="text-muted">an app like yours.</span></h2>
           <ol className="mt-8 space-y-1">
             {WALK.map((s, n) => (
               <li key={s.title} className="story-step" data-active={step === n || undefined} data-done={n < step || undefined}>
-                <p className="flex items-baseline justify-between gap-3">
-                  <span className="text-lg font-semibold">{s.title}</span>
-                  <span className="label-mono text-faint">{s.agent}</span>
-                </p>
+                <p className="text-lg font-semibold">{s.title}</p>
                 <p className="story-step-body text-sm text-muted">{s.body}</p>
               </li>
             ))}
           </ol>
         </div>
-        <div>
-        <p className="label-mono mb-2 text-faint">Illustration · not a recorded run</p>
-        <div className="story-panel" data-step={step} aria-hidden="true">
-          <svg viewBox="0 0 360 200" className="h-auto w-full">
-            {ROWS.map(r => (
-              <g key={r.label}>
-                <text x="8" y={r.y - 14} className="story-svg-label">{r.label}</text>
-                {Array.from({ length: 34 }, (_, k) => (
-                  <rect key={k} x={8 + k * 10.3} y={r.y - 8} width="2" height="16" rx="1" className="story-svg-bar" style={{ opacity: 0.25 + ((k * 7 + r.y) % 5) * 0.08 }} />
+        <figure>
+          <div className="stranger-view" data-step={step} data-testid="stranger-view">
+            <p className="stranger-url"><span aria-hidden="true" className="stranger-dot" />vibe-notes, as a stranger</p>
+            <table className="stranger-table">
+              <caption className="sr-only">What a stranger could read from the sample app</caption>
+              <thead><tr><th scope="col">Asked for</th><th scope="col">Got back</th></tr></thead>
+              <tbody>
+                {SEEN.map(row => (
+                  <tr key={row.what} data-seen={step >= row.from || undefined}>
+                    <th scope="row">{row.what}</th><td>{row.got}</td>
+                  </tr>
                 ))}
-              </g>
-            ))}
-            <polyline points={path} className="story-svg-path" pathLength={1} strokeDasharray="1" style={{ strokeDashoffset: 1 - drawn }} />
-            {NODES.map((n, k) => (
-              <circle key={k} cx={n.x} cy={n.y} r="5" className="story-svg-node" data-root={k === 3 || undefined} data-pending={!reach[k] || undefined} />
-            ))}
-            <text x="300" y="186" textAnchor="middle" className="story-svg-root">root cause · create_refund</text>
-            <text x="300" y="186" textAnchor="middle" className="story-svg-ok">verified · replay 2 / 2</text>
-          </svg>
-        </div>
-        <p className="label-mono mt-2 text-xs text-muted lg:hidden" data-testid="walk-labels">
-          {step >= 2 && <span className="block">root cause · create_refund</span>}
-          {step === 3 && <span className="block">verified · replay 2 / 2</span>}
-        </p>
-        </div>
+              </tbody>
+            </table>
+            <p className="stranger-redacted" data-seen={step >= 2 || undefined}>m•••@e•••&ensp;o•••@e•••&ensp;l•••@e•••</p>
+            <p className="stranger-headline" data-seen={step >= 3 || undefined}>A stranger could read 3 users&rsquo; emails.</p>
+          </div>
+          <figcaption className="mt-3 max-w-md text-xs text-muted">
+            From the demo report on our own sample app, served on our machine. The live check runs only on a site you prove you own,
+            and is switched off for new projects until its security review is done.
+          </figcaption>
+        </figure>
         <LandingVignette kind="clock" />
       </section>
     </div>
   );
 }
 
-/* ---------- 4. The record is checkable ---------- */
+/* ---------- 4. Proof points: measured on our sample app ---------- */
 
 function CountUp({ to, suffix = '' }: { to: number; suffix?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -355,10 +339,10 @@ function CountUp({ to, suffix = '' }: { to: number; suffix?: string }) {
   return <span ref={ref}>{v}{suffix}</span>;
 }
 
-const STATS: Array<{ n: number; suffix?: string; tag: string; body: string }> = [
-  { n: 1205, tag: 'Pilot', body: 'Commits reviewed end to end on connected repositories, each by the code reviewer and the seven security agents.' },
-  { n: 8, suffix: '/8', tag: 'Reviewer eval', body: 'Defects located on the hard review corpus, with no false alarms on the clean changes.' },
-  { n: 0, tag: 'Rule', body: 'Fixes committed without an independent test that fails before and passes after.' },
+const STATS: Array<{ value: ReactNode; tag: string; body: string }> = [
+  { value: <CountUp to={4} suffix="/4" />, tag: 'Found', body: 'Holes we planted in a Lovable-style sample app, all found: security off on a table, an open write policy, a public bucket, a service key in the browser.' },
+  { value: '2 to 0', tag: 'Proven', body: 'Notes a stranger could read before and after the fix, on a throwaway database. The owner could still edit their own.' },
+  { value: 'Zero', tag: 'Rule', body: 'Pull requests opened without a passing proof. If the fix fails its own test, Ari tells you and opens nothing.' },
 ];
 
 export function ProofStats(): ReactNode {
@@ -367,15 +351,21 @@ export function ProofStats(): ReactNode {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.2fr_1fr] lg:items-end">
         <div>
           <p className="kicker kicker-ghost">Proof, not promises</p>
-          <h2 id="proof-title" className="display mt-3 text-3xl font-semibold md:text-5xl">The record is checkable.</h2>
+          <h2 id="proof-title" className="display mt-3 text-3xl font-semibold md:text-5xl">Why not just ask a chatbot?</h2>
         </div>
-        <p className="max-w-md text-sm text-white/70">No model output counts as proof, including ours. In the console, every status comes from saved records.</p>
+        <p className="max-w-md text-sm text-white/70">
+          A chatbot reads the code you paste and tells you what might be wrong. Ari asks your live app, runs its fix, and checks again on every push.
+          The numbers below come from our own sample app; we have no customer numbers yet.
+        </p>
+        <p className="max-w-md text-sm text-white/70 lg:col-start-2" data-testid="cost-watch-next">
+          Coming next, not in Ari yet: a warning before a runaway cloud or AI bill lands, from the same connection.
+        </p>
       </div>
       <div className="mt-10 grid grid-cols-1 gap-3 md:grid-cols-3">
         {STATS.map((s, n) => (
           <Reveal key={s.body} className="story-stat" delay={n * 90}>
-            <p className="label-mono flex justify-between text-white/50"><span>{String(n + 1).padStart(2, '0')}</span><span>{s.tag}</span></p>
-            <p className="stat-num mt-8 font-mono font-semibold tracking-tight">{s.n === 0 ? 'Zero' : <CountUp to={s.n} suffix={s.suffix} />}</p>
+            <p className="label-mono flex justify-between text-white/50"><span>{s.tag}</span></p>
+            <p className="stat-num mt-8 font-mono font-semibold tracking-tight">{s.value}</p>
             <p className="mt-3 text-sm text-white/70">{s.body}</p>
           </Reveal>
         ))}

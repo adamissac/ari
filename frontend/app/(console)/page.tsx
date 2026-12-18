@@ -28,7 +28,7 @@ export default function HomePage() {
             See what a stranger can see in your app.
           </h1>
           <p className="hero-plain-sub hero-in" style={i(1)}>
-            For apps built with Lovable, Cursor or Claude Code. Ari tests your app the way an attacker would, shows what leaks in plain words, opens a pull request with the fix, and proves it worked.
+            For apps built with Lovable, Bolt, Cursor, v0 or Claude Code. Ari checks every push the way a stranger would, tells you in plain words what leaks, and opens one pull request with a fix it has already proven.
           </p>
           <div className="hero-in mt-10 flex flex-wrap justify-center gap-3" style={i(2)}>
             <Link href={START.href} className="group label-mono inline-flex h-11 items-center rounded-md bg-white px-4 text-night transition-colors duration-[250ms] hover:bg-brand hover:text-on-brand">
@@ -49,8 +49,6 @@ export default function HomePage() {
         <Walkthrough />
         <ProofStats />
         <LandingFooter />
-
-
       </div>
     </div>
   );
