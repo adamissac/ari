@@ -67,7 +67,7 @@ test('the access-code demo walks the real signed-in flow on simulated, offline d
   // Findings with evidence and the commit page's quick read stay on sample data.
   await page.getByRole('link', { name: 'Problems' }).click();
   await expect(page.locator('h1')).toHaveText('Problems');
-  await page.getByRole('button', { name: 'View fixed findings' }).click();
+  await page.getByRole('button', { name: 'See fixed problems' }).click();
   await page.locator('a[href*="/findings/fnd_"]').first().click();
   await expect(page.getByTestId('problem-card')).toBeVisible();
   await page.getByTestId('technical-details').locator('summary').first().click();

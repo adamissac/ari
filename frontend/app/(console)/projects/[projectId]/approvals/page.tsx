@@ -68,7 +68,7 @@ function deliveryText(a: DeliveryAuthority): string {
 }
 
 function DeliveryNote({ authority, projectId, configured }: { authority: Resource<DeliveryAuthority>; projectId: string; configured: DeliveryMode }) {
-  const settingsLink = <> Change it under <Link className="text-accent hover:underline" href={`/projects/${projectId}/settings`}>Settings → Fix delivery</Link>.</>;
+  const settingsLink = <> Change it under <Link className="text-accent hover:underline" href={`/projects/${projectId}/settings#fix-delivery`}>Settings → How fixes reach you</Link>.</>;
   if (authority.status === 'loading') {
     return <p className="mb-3 text-xs text-muted" data-testid="approval-delivery-note" data-state="loading">Checking whether fix delivery is in effect for this project…</p>;
   }

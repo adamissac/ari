@@ -51,9 +51,9 @@ function budget(label: string, tokens: string, dollars: string, wall: string): B
   const max_tokens = int(tokens, 0);
   const max_usd = usd(dollars);
   const max_wall_clock_s = int(wall, 1);
-  if (max_tokens === null) return `${label}: max tokens must be a whole number ≥ 0.`;
-  if (max_usd === null) return `${label}: max USD must be a number ≥ 0.`;
-  if (max_wall_clock_s === null) return `${label}: wall clock must be a whole number of seconds ≥ 1.`;
+  if (max_tokens === null) return `${label}: the AI usage limit must be a whole number, 0 or more.`;
+  if (max_usd === null) return `${label}: the cost limit must be a number, 0 or more.`;
+  if (max_wall_clock_s === null) return `${label}: the time limit must be a whole number of seconds, 1 or more.`;
   return { max_tokens, max_usd, max_wall_clock_s };
 }
 
@@ -62,13 +62,13 @@ export function parseSettings(d: Draft): { settings: ProjectSettings } | { error
   if (!d.name.trim()) return { error: 'Project name is required.' };
   const languages = split(d.languages, /,/);
   if (languages.length === 0) return { error: 'At least one language is required.' };
-  const def = budget('Default budget', d.maxTokens, d.maxUsd, d.maxWall);
+  const def = budget('Spending limits', d.maxTokens, d.maxUsd, d.maxWall);
   if (typeof def === 'string') return { error: def };
-  const mon = budget('Monitoring budget', d.monTokens, d.monUsd, d.monWall);
+  const mon = budget('Push check limits', d.monTokens, d.monUsd, d.monWall);
   if (typeof mon === 'string') return { error: mon };
   const interval = int(d.interval, 0);
-  if (interval === null) return { error: 'Minimum interval must be a whole number of seconds ≥ 0.' };
-  if (![1, 2, 3].includes(d.strictness)) return { error: 'Reviewer strictness must be 1, 2, or 3.' };
+  if (interval === null) return { error: 'Wait between push checks must be a whole number of seconds, 0 or more.' };
+  if (![1, 2, 3].includes(d.strictness)) return { error: 'Pick which problems to comment on.' };
   const maxReviewsPerHour = d.maxReviewsPerHour.trim()
     ? int(d.maxReviewsPerHour, 1)
     : null;

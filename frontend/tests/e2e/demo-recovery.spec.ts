@@ -61,6 +61,6 @@ test('project navigation leads with Overview and Problems and keeps More tools r
   await moreButton.click();
   await nav.getByRole('link', { name: 'Checked commits', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${base}/commits(?:\\?repo=[^&]+)?`));
-  await expect(page.getByRole('heading', { name: 'Commits', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Checked commits', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'History', exact: true })).toBeVisible();
 });

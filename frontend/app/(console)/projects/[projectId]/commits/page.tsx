@@ -38,11 +38,11 @@ export default function CommitsPage() {
     router.replace(`/projects/${project.id}/commits?${params.toString()}`, { scroll: false });
   };
 
-  if (!selectedRepo) return <div className="flex flex-col gap-6"><PageTitle title="Commits" subtitle="Select a repository to view its commits" /><Empty>No repository connected. <Link className="text-brand hover:underline" href={`/projects/${project.id}/settings#connect-repo`}>Connect a repository</Link>.</Empty></div>;
+  if (!selectedRepo) return <div className="flex flex-col gap-6"><PageTitle title="Checked commits" subtitle="Connect a repository to see its commits." /><Empty>No repository connected. <Link className="text-brand hover:underline" href={`/projects/${project.id}/settings#connect-repo`}>Connect a repository</Link>.</Empty></div>;
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <PageTitle title="Commits" subtitle={selectedRepo.full_name} />
-      <Async resource={assessments} label="assessments">
+      <PageTitle title="Checked commits" subtitle={<>Each saved version of <span className="font-mono text-ink">{selectedRepo.full_name}</span> and what Ari found in it.</>} />
+      <Async resource={assessments} label="checks">
         {assessmentPage => {
           const repoAssessments = assessmentPage.items.filter(a => a.repo_id === selectedRepo.id);
           const commits = mergeCommits(github.status === 'ready' && github.data.available ? github.data.items : [], repoAssessments);
@@ -72,12 +72,12 @@ export default function CommitsPage() {
                   <div role="tablist" aria-label="Filter commits" className="mb-3 flex flex-wrap gap-1">
                     {FILTERS.map(([f, label]) => (
                       <button key={f} role="tab" type="button" aria-selected={filter === f} onClick={() => setFilter(f)} data-testid={`commit-filter-${f}`}
-                        className={`rounded-md px-3 py-1.5 text-sm ${filter === f ? 'bg-panel-2 text-ink ring-1 ring-accent/50' : 'text-muted hover:text-ink'}`}>
+                        className={`min-h-11 rounded-md px-3 py-1.5 text-sm ${filter === f ? 'bg-panel-2 text-ink ring-1 ring-accent/50' : 'text-muted hover:text-ink'}`}>
                         {label}<span className="ml-1.5 tabular-nums text-faint">{commits.filter(commit => matches(commit.sha, f)).length}</span>
                       </button>
                     ))}
                   </div>
-                  {filter !== 'all' && <p className="mb-2 text-xs text-muted">{filter === 'found' ? 'Commits where the code reviewer or the 7 agents proved a problem or Ari fixed one.' : 'Reviewed commits where no problem was proven.'} Reviews still running are under All.</p>}
+                  {filter !== 'all' && <p className="mb-2 text-xs text-muted">{filter === 'found' ? 'Commits where Ari proved a problem or fixed one.' : 'Reviewed commits where no problem was proven.'} Checks still running are under All.</p>}
                   <CommitAssessmentProvider repoId={selectedRepo.id}>
                     {shown.length ? <ul className="divide-y divide-line">
                       {shown.map(commit => (
@@ -93,28 +93,28 @@ export default function CommitsPage() {
                           </button>
                         </li>
                       ))}
-                    </ul> : <Empty>{commits.length ? (filter === 'found' ? 'No reviewed commit has a proven problem.' : 'No reviewed commit is free of proven problems.') : 'No commits or assessments are available for this repository.'}</Empty>}
+                    </ul> : <Empty>{commits.length ? (filter === 'found' ? 'No reviewed commit has a proven problem.' : 'No reviewed commit is free of proven problems.') : 'No commits yet. Push a commit to GitHub, or use Refresh from GitHub on the Projects page.'}</Empty>}
                   </CommitAssessmentProvider>
                 </Panel>
                 <Panel title="Commit">
-                  {!selectedSha ? <Empty>Pick a commit to see its code review and the 7 agents&apos; work.</Empty> : (
+                  {!selectedSha ? <Empty>Pick a commit to see what Ari found in it.</Empty> : (
                     <>
                       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
                         <div><p className="text-base text-ink">{current?.message ?? `Commit ${shortSha(selectedSha)}`}</p><p className="mt-1 font-mono text-xs text-muted">{shortSha(selectedSha)}</p></div>
-                        <div className="flex gap-4 text-sm">{analyze && <Link className="text-brand hover:underline" href={analyze}>Analyze this commit →</Link>}{openFullRun && <Link className="text-brand hover:underline" href={openFullRun}>Open full run →</Link>}</div>
+                        <div className="flex gap-4 text-sm">{analyze && <Link className="text-brand hover:underline" href={analyze}>Check this commit</Link>}{openFullRun && <Link className="text-brand hover:underline" href={openFullRun}>Open the full check</Link>}</div>
                       </div>
-                      {!runs.length ? <p className="py-4 text-sm text-muted">Not reviewed yet. {analyze && <Link className="text-brand hover:underline" href={analyze}>Analyze this commit →</Link>}</p> : activeRun?.state === 'COMPLETED' && allFindings && !foundSomething(commitOutcome(allFindings, activeRun.id)) ? (
+                      {!runs.length ? <p className="py-4 text-sm text-muted">Not checked yet. {analyze && <Link className="text-brand hover:underline" href={analyze}>Check this commit</Link>}</p> : activeRun?.state === 'COMPLETED' && allFindings && !foundSomething(commitOutcome(allFindings, activeRun.id)) ? (
                         <CleanCommit unproven={commitOutcome(allFindings, activeRun.id).unproven} />
                       ) : (
                         <>
-                          {runs.length > 1 && <label className="my-3 flex max-w-full flex-wrap items-center gap-2 text-xs text-muted">Run: <select className="min-w-0 max-w-full rounded border border-line bg-panel px-2 py-1" value={activeRun?.id ?? ''} onChange={event => setRunId(event.target.value)}>{runs.map(run => <option key={run.id} value={run.id}>{new Date(run.created_at).toLocaleString()} · {run.state}</option>)}</select></label>}
+                          {runs.length > 1 && <label className="my-3 flex max-w-full flex-wrap items-center gap-2 text-xs text-muted">Check: <select className="min-w-0 max-w-full rounded border border-line bg-panel px-2 py-1" value={activeRun?.id ?? ''} onChange={event => setRunId(event.target.value)}>{runs.map(run => <option key={run.id} value={run.id}>{new Date(run.created_at).toLocaleString()} · {run.state}</option>)}</select></label>}
                           <div role="tablist" aria-label="Commit review sections" className="flex gap-5 border-b border-line">
                             {([['review', 'Code review'], ['agents', 'Security check']] as const).map(([id, label]) => <button key={id} id={`commit-tab-${id}`} role="tab" aria-selected={view === id} aria-controls="commit-panel" className={`border-b-2 py-2 text-sm ${view === id ? 'border-brand text-ink' : 'border-transparent text-muted'}`} onKeyDown={event => { if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') setView(view === 'review' ? 'agents' : 'review'); }} onClick={() => setView(id)}>{label}</button>)}
                           </div>
                           <div role="tabpanel" id="commit-panel" aria-labelledby={`commit-tab-${view}`} className="pt-3">
-                            {view === 'review' && <Async resource={findings} label="findings">{page => {
+                            {view === 'review' && <Async resource={findings} label="problems">{page => {
                               const items = page.items.filter(f => f.assessment_id === activeRun?.id && f.kind !== 'security');
-                              return items.length ? <ul className="divide-y divide-line">{items.map(f => <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><Link className="text-sm hover:text-brand" href={`/projects/${project.id}/findings/${f.id}?repo=${encodeURIComponent(selectedRepo.id)}`}>{f.title}</Link><span className="flex gap-2"><Badge view={FINDING_STATUS[f.status]} />{f.severity && <Badge view={SEVERITY[f.severity.level]} />}</span></li>)}</ul> : <p className="text-sm text-muted">No functional findings in this run.</p>;
+                              return items.length ? <ul className="divide-y divide-line">{items.map(f => <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><Link className="text-sm hover:text-brand" href={`/projects/${project.id}/findings/${f.id}?repo=${encodeURIComponent(selectedRepo.id)}`}>{f.title}</Link><span className="flex gap-2"><Badge view={FINDING_STATUS[f.status]} />{f.severity && <Badge view={SEVERITY[f.severity.level]} />}</span></li>)}</ul> : <p className="text-sm text-muted">The code review found no bugs in this check.</p>;
                             }}</Async>}
                             {view === 'agents' && <RecordedAgents run={activeRun ?? null} projectId={project.id} fullName={selectedRepo.full_name} />}
                           </div>
@@ -148,14 +148,14 @@ function mergeCommits(github: RepositoryCommit[], assessments: Assessment[]): Co
 function RecordedAgents({ run, projectId, fullName }: { run: Assessment | null; projectId: string; fullName: string }) {
   const result = useResource<AssessmentDetail | null>(run ? `commit-agent-detail:${run.id}` : null,
     signal => run ? api().assessment(run.id, { signal }) : Promise.resolve(null));
-  if (!run) return <p className="text-sm text-muted">Not reviewed yet.</p>;
-  return <Async resource={result} label="recorded run">{detail => {
-    if (!detail || !belongsToCommit(detail, run.repo_id ?? '', run.commit_sha)) return <p role="alert">This run does not match the selected repository and commit.</p>;
+  if (!run) return <p className="text-sm text-muted">Not checked yet.</p>;
+  return <Async resource={result} label="this check">{detail => {
+    if (!detail || !belongsToCommit(detail, run.repo_id ?? '', run.commit_sha)) return <p role="alert">This check belongs to a different repository or commit. Pick the commit again.</p>;
     const agentRuns = detail.agent_runs.filter(agentRun => agentRun.assessment_id === detail.assessment.id);
     return <>
       <RecordedSectorMap detail={detail} sha={run.commit_sha} fullName={fullName} compact />
       <AgentRunList runs={agentRuns} state={run.state} />
-      <Link className="mt-3 inline-block text-sm text-brand hover:underline" href={`/projects/${projectId}/assessments/${run.id}?repo=${encodeURIComponent(run.repo_id ?? '')}`}>Open full run &amp; replay →</Link>
+      <Link className="mt-3 inline-block text-sm text-brand hover:underline" href={`/projects/${projectId}/assessments/${run.id}?repo=${encodeURIComponent(run.repo_id ?? '')}`}>Open the full check and replay</Link>
     </>;
   }}</Async>;
 }
@@ -164,8 +164,8 @@ function RecordedAgents({ run, projectId, fullName }: { run: Assessment | null; 
 function CleanCommit({ unproven }: { unproven: number }) {
   return (
     <p className="py-4 text-sm text-muted" data-testid="commit-clean">
-      <span className="text-ink">✓ No issues found.</span> The code reviewer and the 7 security agents checked this commit and proved no problem.
-      {unproven > 0 && ` ${unproven} suspicion${unproven === 1 ? ' was' : 's were'} flagged but not proven; they are on the Findings page under Not proven.`}
+      <span className="text-ink">✓ No issues found.</span> Ari reviewed the code and ran its security checks on this commit, and proved no problem.
+      {unproven > 0 && ` ${unproven} suspicion${unproven === 1 ? ' was' : 's were'} flagged but not proven; they are on the Problems page under Not proven.`}
     </p>
   );
 }

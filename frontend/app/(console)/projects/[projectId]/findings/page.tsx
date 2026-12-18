@@ -21,7 +21,7 @@ type Tab = (typeof TABS)[number][0];
 const NOTE: Record<Tab, string> = {
   confirmed: 'A test Ari ran proved each of these is real. None has a fix that passed independent tests yet; the breakdown says where each one stopped.',
   fixed: "Ari's fix for each of these passed independent tests.",
-  unconfirmed: "The code reviewer or the 7 agents flagged these while reviewing a commit, but no test proved them (or the test could not decide). The same suspicion raised on several commits is listed once. No action needed unless one looks real.",
+  unconfirmed: "Ari's checks flagged these while reading a commit, but no test proved them (or the test could not decide). The same suspicion raised on several commits is listed once. No action needed unless one looks real.",
   dismissed: 'A test showed the problem is not there, or someone accepted the risk or closed it.',
 };
 
@@ -44,7 +44,7 @@ export default function FindingsPage() {
   const counts = findings.status === 'ready' ? collapse(findings.data.items).reduce<Record<Tab, number>>((n, g) => { n[tabOf(g.status)]++; return n; }, { confirmed: 0, fixed: 0, unconfirmed: 0, dismissed: 0 }) : null;
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <PageTitle title="Problems" subtitle={selectedRepo?.full_name ?? 'No repository connected'} />
+      <PageTitle title="Problems" subtitle={selectedRepo ? <>Everything Ari found in <span className="font-mono text-ink">{selectedRepo.full_name}</span>, sorted by what needs you.</> : 'No repository connected yet'} />
       {!selectedRepo && <Empty>No repository connected. <Link className="text-brand hover:underline" href={`/projects/${project.id}/settings#connect-repo`}>Connect a repository</Link>.</Empty>}
       {selectedRepo && waiting > 0 && (
         <div role="status" data-testid="findings-approval-banner" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
@@ -56,22 +56,22 @@ export default function FindingsPage() {
         </div>
       )}
       {selectedRepo && <Panel title="Everything Ari found">
-      <div role="tablist" aria-label="Finding groups" className="mb-3 flex flex-wrap gap-1">
+      <div role="tablist" aria-label="Problem groups" className="mb-3 flex flex-wrap gap-1">
         {TABS.map(([t, label]) => (
           <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)}
-            className={`rounded-md px-3 py-1.5 text-sm ${tab === t ? 'bg-panel-2 text-ink ring-1 ring-accent/50' : 'text-muted hover:text-ink'}`}>{label}{counts && <span className="ml-1.5 tabular-nums text-faint">{counts[t]}</span>}</button>
+            className={`min-h-11 rounded-md px-3 py-1.5 text-sm ${tab === t ? 'bg-panel-2 text-ink ring-1 ring-accent/50' : 'text-muted hover:text-ink'}`}>{label}{counts && <span className="ml-1.5 tabular-nums text-faint">{counts[t]}</span>}</button>
         ))}
       </div>
       <p className="mb-3 text-sm text-muted" data-testid="finding-group-note">{NOTE[tab]}</p>
       {findings.status === 'ready' && <TabBreakdown tab={tab} items={collapse(findings.data.items)} pendingIds={pendingIds} />}
-      <Async resource={findings} label="findings">
+      <Async resource={findings} label="problems">
         {page => {
           const repoItems = page.items;
           const items = collapse(repoItems).filter(f => tabOf(f.status) === tab);
           if (repoItems.length === 0 && assessments.status === 'ready' && assessments.data.items.length === 0) {
             return (
               <div data-testid="findings-no-review">
-                <Empty>Ari has not reviewed {selectedRepo.full_name} yet, so there are no findings. Findings appear here after the first review finishes.</Empty>
+                <Empty>Ari has not reviewed {selectedRepo.full_name} yet, so there is nothing to show. Problems appear here after the first check finishes.</Empty>
                 <div className="mt-3 flex justify-center">
                   <Link className="inline-flex items-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-on-brand hover:bg-brand-deep" href={`/projects/${project.id}/commits?repo=${encodeURIComponent(selectedRepo.id)}#start-assessment`}>Run a review</Link>
                 </div>
@@ -83,18 +83,18 @@ export default function FindingsPage() {
               <>
                 <Empty>Nothing needs a fix. {counts.fixed} fixed.</Empty>
                 <div className="mt-3 flex justify-center">
-                  <Button variant="primary" onClick={() => setTab('fixed')}>View fixed findings</Button>
+                  <Button variant="primary" onClick={() => setTab('fixed')}>See fixed problems</Button>
                 </div>
               </>
             );
           }
-          if (items.length === 0) return <Empty>{tab === 'unconfirmed' ? 'Nothing unproven.' : tab === 'dismissed' ? 'Nothing ruled out.' : tab === 'fixed' ? 'No fix has been accepted by independent tests yet.' : 'Nothing needs a fix.'}</Empty>;
+          if (items.length === 0) return <Empty>{tab === 'unconfirmed' ? 'Nothing unproven.' : tab === 'dismissed' ? 'Nothing ruled out.' : tab === 'fixed' ? 'Nothing fixed yet. When a fix passes Ari’s re-test, it shows up here.' : 'Nothing needs a fix.'}</Empty>;
           return (
             <>
               <div className="hidden min-w-0 overflow-x-auto sm:block" data-testid="findings-table-scroll">
                 <table className="w-full min-w-[640px] text-left text-sm">
                   <thead className="text-xs tracking-wider text-faint">
-                    <tr><th className="py-1.5 pr-3">Finding</th><th className="pr-4">Status</th><th className="pr-3">Severity</th><th className="pr-3">Commit</th><th>Updated</th></tr>
+                    <tr><th className="py-1.5 pr-3">Problem</th><th className="pr-4">Status</th><th className="pr-3">Severity</th><th className="pr-3">Commit</th><th>Updated</th></tr>
                   </thead>
                   <tbody className="divide-y divide-line">
                     {items.map(f => (

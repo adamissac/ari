@@ -126,7 +126,7 @@ test('repo activity and commits stay scoped to seeded payments-lite data', async
     await expectNoDocumentOverflow(page);
 
     await page.goto(`/projects/${project()}/commits?repo=${repoId}&commit=${commit}`);
-    await expect(page.getByRole('heading', { name: 'Commits', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Checked commits', exact: true })).toBeVisible();
     await expect(page.getByTestId(`commit-row-${commit}`)).toBeVisible();
     await page.getByRole('tab', { name: 'Security check', exact: true }).click();
     const agents = page.getByTestId('agent-team');
@@ -198,7 +198,7 @@ test('owner edits project settings and they persist on reload', async ({ browser
   const page = await newUser(browser, 'e2e-alice');
   await page.goto(`/projects/${project()}/settings`);
   const form = page.getByRole('form', { name: 'Project settings' });
-  const interval = form.getByLabel('Minimum interval between reassessments (s)');
+  const interval = form.getByLabel('Wait between push checks (seconds)');
   await expect(interval).toHaveValue(/\d+/);
   const updatedInterval = await interval.inputValue() === '900' ? '901' : '900';
   // The form renders the action row at the top and the bottom; scope to the bottom
@@ -206,12 +206,12 @@ test('owner edits project settings and they persist on reload', async ({ browser
   const save = form.getByRole('button', { name: 'Save settings' }).last();
   await expect(save).toBeDisabled();
   await interval.fill('abc');
-  await expect(form.getByRole('alert')).toContainText('Minimum interval');
+  await expect(form.getByRole('alert')).toContainText('Wait between push checks');
   await interval.fill(updatedInterval);
   await save.click();
   await expect(form.getByRole('status')).toContainText('Saved.');
   await page.reload();
-  await expect(page.getByLabel('Minimum interval between reassessments (s)')).toHaveValue(updatedInterval);
+  await expect(page.getByLabel('Wait between push checks (seconds)')).toHaveValue(updatedInterval);
   await evidenceShot(page, 'settings');
 });
 

@@ -45,9 +45,9 @@ afterEach(() => {
 
 it('keeps commit details linked to the selected repo and updates the URL on selection', () => {
   render(<CommitsPage />);
-  const runLink = screen.getByRole('link', { name: 'Open full run →' });
+  const runLink = screen.getByRole('link', { name: 'Open the full check' });
   expect(runLink.getAttribute('href')).toBe('/projects/p1/assessments/a1?repo=r1');
-  expect(screen.getByRole('link', { name: 'Analyze this commit →' }).getAttribute('href'))
+  expect(screen.getByRole('link', { name: 'Check this commit' }).getAttribute('href'))
     .toBe(`/connect/team/app/commit/${state.sha}`);
 
   state.selected = null;

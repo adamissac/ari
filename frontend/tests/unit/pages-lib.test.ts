@@ -26,8 +26,8 @@ describe('project settings form', () => {
 
   it('rejects invalid numbers instead of coercing them', () => {
     const d = draftOf(project);
-    expect(parseSettings({ ...d, maxTokens: '-1' })).toEqual({ error: expect.stringContaining('Default budget') });
-    expect(parseSettings({ ...d, monUsd: 'abc' })).toEqual({ error: expect.stringContaining('Monitoring budget') });
+    expect(parseSettings({ ...d, maxTokens: '-1' })).toEqual({ error: expect.stringContaining('Spending limits') });
+    expect(parseSettings({ ...d, monUsd: 'abc' })).toEqual({ error: expect.stringContaining('Push check limits') });
     expect(parseSettings({ ...d, maxWall: '0' })).toHaveProperty('error');
     expect(parseSettings({ ...d, interval: '1.5' })).toHaveProperty('error');
     expect(parseSettings({ ...d, name: '  ' })).toHaveProperty('error');

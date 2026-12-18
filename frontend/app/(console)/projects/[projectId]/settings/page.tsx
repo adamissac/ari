@@ -30,7 +30,7 @@ export default function SettingsPage() {
       setSaved(next);
       reloadProject();
       setDraft(draftOf(next));
-      setMessage('Saved. New assessments and monitoring decisions use these settings; running assessments keep the budget they started with.');
+      setMessage('Saved. New checks use these settings; a check already running keeps the limits it started with.');
     } catch (err) { setError(err); } finally { setBusy(false); }
   };
 
@@ -43,55 +43,55 @@ export default function SettingsPage() {
           : 'Project settings apply to all repositories in this project; no repository is connected.'}
       />
       <Repositories repos={repos} />
-      <p className="label-mono text-muted">Project settings (all repositories in this project)</p>
+      <h2 className="text-lg font-medium text-ink">Project settings <span className="text-sm font-normal text-muted">(all repositories in this project)</span></h2>
       <form onSubmit={submit} className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-2" aria-label="Project settings">
       <div className="flex flex-wrap items-center gap-3 lg:col-span-2">
         <Button type="submit" variant="primary" disabled={busy || !dirty || 'error' in parsed}>Save settings</Button>
         <Button type="button" disabled={busy || !dirty} onClick={() => setDraft(draftOf(saved))}>Discard changes</Button>
         {!dirty && !message && <span className="text-sm text-muted">Unsaved changes show here and at the bottom of this form.</span>}
       </div>
-      <Panel title="Project">
+      <Panel title="Project" className="lg:col-span-2">
         <Field label="Name"><input className={inputClass} value={draft.name} onChange={e => set('name')(e.target.value)} maxLength={200} /></Field>
         <div className="mt-3">
-          <Field label="Languages" hint="Comma-separated. Code intelligence currently indexes Python.">
+          <Field label="Languages" hint="Comma-separated, like TypeScript, Python.">
             <input className={inputClass} value={draft.languages} onChange={e => set('languages')(e.target.value)} />
           </Field>
         </div>
       </Panel>
-      <Panel title="Default assessment budget">
-        <p className="mb-3 text-sm text-muted">Hard limits per assessment. A run that hits one stops.</p>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Field label="Max tokens"><input className={inputClass} inputMode="numeric" value={draft.maxTokens} onChange={e => set('maxTokens')(e.target.value)} /></Field>
-          <Field label="Max USD"><input className={inputClass} inputMode="decimal" value={draft.maxUsd} onChange={e => set('maxUsd')(e.target.value)} /></Field>
-          <Field label="Wall clock (s)"><input className={inputClass} inputMode="numeric" value={draft.maxWall} onChange={e => set('maxWall')(e.target.value)} /></Field>
-        </div>
+      <Panel title="How fixes reach you" className="lg:col-span-2" id="fix-delivery">
+        <p className="mb-3 text-sm text-muted">What Ari does with a fix once its re-test passes. Needs the GitHub App&apos;s write permission.</p>
+        {([
+          ['pull_request', 'Pull request (recommended)', 'Every tested fix arrives as a pull request. You review it and press Merge.'],
+          ['manual', 'Ask me first', 'Ari asks you before it writes each fix, and sends nothing until you approve.'],
+          ['auto', 'Commit directly', 'Ari commits every tested fix straight to your main branch, with no human check. If the branch moved or is protected, it opens a pull request instead.'],
+        ] as const).map(([value, label, hint]) => (
+          <label key={value} className="mb-2 flex items-start gap-2 text-sm">
+            <input type="radio" name="delivery" checked={draft.deliveryMode === value}
+              onChange={() => { if (value !== 'auto' || window.confirm(AUTO_WARNING)) set('deliveryMode')(value); }} />
+            <span><strong>{label}</strong>: {hint}</span>
+          </label>
+        ))}
       </Panel>
-      <Panel title="Continuous monitoring trigger policy" className="lg:col-span-2">
+      <Panel title="Check every push" className="lg:col-span-2">
         <p className="mb-3 text-sm text-muted">
-          Re-check pushed commits. Needs an approved scope.
+          When you push new code, Ari checks what changed. Needs an approved test permission.
         </p>
-        <label className="mb-3 flex items-center gap-2 text-sm">
+        <label className="mb-3 flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" checked={draft.enabled} onChange={e => set('enabled')(e.target.checked)} />
-          24/7 defense: re-check every relevant push automatically
+          Check every push automatically
         </label>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Minimum interval between reassessments (s)" hint="Changes inside this window are coalesced.">
+          <Field label="Wait between push checks (seconds)" hint="Pushes that land inside this wait are checked together.">
             <input className={inputClass} inputMode="numeric" value={draft.interval} onChange={e => set('interval')(e.target.value)} />
           </Field>
-          <Field label="Record-only path globs" hint="One per line. If every changed path matches, the event is recorded without an assessment.">
+          <Field label="Files that never need a check" hint="One pattern per line, like docs/**. A push that only touches these is noted but not checked.">
             <textarea className={`${inputClass} min-h-24 font-mono`} value={draft.ignore} onChange={e => set('ignore')(e.target.value)} />
           </Field>
         </div>
-        <p className="mb-2 mt-4 text-sm text-muted">Budget for each monitoring-triggered reassessment (separate from manual assessments).</p>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Field label="Max tokens"><input className={inputClass} inputMode="numeric" value={draft.monTokens} onChange={e => set('monTokens')(e.target.value)} /></Field>
-          <Field label="Max USD"><input className={inputClass} inputMode="decimal" value={draft.monUsd} onChange={e => set('monUsd')(e.target.value)} /></Field>
-          <Field label="Wall clock (s)"><input className={inputClass} inputMode="numeric" value={draft.monWall} onChange={e => set('monWall')(e.target.value)} /></Field>
-        </div>
       </Panel>
-      <Panel title="Code reviewer" className="lg:col-span-2">
+      <Panel title="Code review" className="lg:col-span-2">
         <p className="mb-3 text-sm text-muted">
-          Which pushes and pull requests Ari reviews.
+          Which pushes and pull requests Ari reads, and whether it comments on GitHub.
         </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="flex items-center gap-2 text-sm">
@@ -112,54 +112,54 @@ export default function SettingsPage() {
           </label>
         </div>
         <fieldset className="mt-4">
-          <legend className="mb-2 text-sm font-medium">Finding strictness</legend>
+          <legend className="mb-2 text-sm font-medium">Which problems to comment on</legend>
           {([
-            [1, 'Report everything', 'Include findings of every severity.'],
-            [2, 'Medium and above', 'Include medium, high, and critical findings.'],
-            [3, 'High and critical only', 'Show only high and critical findings.'],
+            [1, 'Everything', 'Comment on problems of every severity.'],
+            [2, 'Medium and above', 'Skip low-severity problems.'],
+            [3, 'Serious only', 'Comment only on high and critical problems.'],
           ] as const).map(([value, label, hint]) => (
             <label key={value} className="mb-2 flex items-start gap-2 text-sm">
               <input type="radio" name="review-strictness" checked={draft.strictness === value}
                 onChange={() => set('strictness')(value)} />
-              <span><strong>{label}</strong> — {hint}</span>
+              <span><strong>{label}</strong>: {hint}</span>
             </label>
           ))}
-          <p className="text-sm text-muted">Strictness filters only the pull-request comment; all findings remain stored in Ari.</p>
+          <p className="text-sm text-muted">This only changes the GitHub comment. Every problem is still listed in Ari.</p>
         </fieldset>
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Include branches" hint="Comma-separated globs. Defaults to the default branch.">
+          <Field label="Include branches" hint="Comma-separated patterns, like main, release/*. Empty means your main branch.">
             <textarea className={`${inputClass} min-h-20 font-mono`} value={draft.includeBranches} onChange={e => set('includeBranches')(e.target.value)} />
           </Field>
-          <Field label="Exclude branches" hint="Comma-separated globs to skip.">
+          <Field label="Exclude branches" hint="Comma-separated patterns to skip.">
             <textarea className={`${inputClass} min-h-20 font-mono`} value={draft.excludeBranches} onChange={e => set('excludeBranches')(e.target.value)} />
           </Field>
-          <Field label="Include authors" hint="Comma- or newline-separated GitHub login globs. Empty means everyone.">
+          <Field label="Include authors" hint="GitHub usernames, comma- or newline-separated. Empty means everyone.">
             <textarea className={`${inputClass} min-h-20 font-mono`} value={draft.includeAuthors} onChange={e => set('includeAuthors')(e.target.value)} />
           </Field>
-          <Field label="Exclude authors" hint="Comma- or newline-separated GitHub login globs. Defaults to ari-security[bot], dependabot[bot] and renovate[bot].">
+          <Field label="Exclude authors" hint="GitHub usernames to skip. By default Ari skips its own bot, Dependabot and Renovate.">
             <textarea className={`${inputClass} min-h-20 font-mono`} value={draft.excludeAuthors} onChange={e => set('excludeAuthors')(e.target.value)} />
           </Field>
         </div>
         <div className="mt-4 max-w-xs">
-          <Field label="Maximum reviews per hour" hint="Optional project limit. The server cap is 10 reviews per hour; this setting can lower, never raise it.">
+          <Field label="Maximum reviews per hour" hint="Optional. Ari never does more than 10 an hour; you can set a lower number.">
             <input className={inputClass} type="number" min={1} step={1} value={draft.maxReviewsPerHour}
-              onChange={e => set('maxReviewsPerHour')(e.target.value)} placeholder="Use server cap" />
+              onChange={e => set('maxReviewsPerHour')(e.target.value)} placeholder="10" />
           </Field>
         </div>
       </Panel>
-      <Panel title="Fix delivery" className="lg:col-span-2">
-        <p className="mb-3 text-sm text-muted">How verified fixes reach your repository. Needs the GitHub App&apos;s write permissions.</p>
-        {([
-          ['auto', 'Auto-commit', 'Ari commits every fix the Verify agent accepts straight to your default branch, no human check. If the branch moved or is protected, it opens a pull request instead.'],
-          ['pull_request', 'Pull request', 'Every verified fix arrives as a pull request. Your team reviews and merges.'],
-          ['manual', 'Manual', 'Nothing is pushed. You approve each fix in ARI yourself.'],
-        ] as const).map(([value, label, hint]) => (
-          <label key={value} className="mb-2 flex items-start gap-2 text-sm">
-            <input type="radio" name="delivery" checked={draft.deliveryMode === value}
-              onChange={() => { if (value !== 'auto' || window.confirm(AUTO_WARNING)) set('deliveryMode')(value); }} />
-            <span><strong>{label}</strong>: {hint}</span>
-          </label>
-        ))}
+      <Panel title="Spending limits" className="lg:col-span-2">
+        <p className="mb-3 text-sm text-muted">Hard limits for each check you start. A check that reaches one stops and says so.</p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Field label="AI usage limit (tokens)" hint="Roughly how much text the AI may read and write."><input className={inputClass} inputMode="numeric" value={draft.maxTokens} onChange={e => set('maxTokens')(e.target.value)} /></Field>
+          <Field label="Cost limit (US dollars)"><input className={inputClass} inputMode="decimal" value={draft.maxUsd} onChange={e => set('maxUsd')(e.target.value)} /></Field>
+          <Field label="Time limit (seconds)"><input className={inputClass} inputMode="numeric" value={draft.maxWall} onChange={e => set('maxWall')(e.target.value)} /></Field>
+        </div>
+        <p className="mb-2 mt-4 text-sm text-muted">Limits for each check a push starts (separate from checks you start yourself).</p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Field label="AI usage limit for push checks (tokens)"><input className={inputClass} inputMode="numeric" value={draft.monTokens} onChange={e => set('monTokens')(e.target.value)} /></Field>
+          <Field label="Cost limit for push checks (US dollars)"><input className={inputClass} inputMode="decimal" value={draft.monUsd} onChange={e => set('monUsd')(e.target.value)} /></Field>
+          <Field label="Time limit for push checks (seconds)"><input className={inputClass} inputMode="numeric" value={draft.monWall} onChange={e => set('monWall')(e.target.value)} /></Field>
+        </div>
       </Panel>
       <div className="flex flex-wrap items-center gap-3 lg:col-span-2">
         <Button type="submit" variant="primary" disabled={busy || !dirty || 'error' in parsed}>Save settings</Button>
