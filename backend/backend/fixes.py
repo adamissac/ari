@@ -964,10 +964,15 @@ def _verify_branch(
     )
     try:
         changed = _git("-C", str(repo_dir), "diff", "--name-only", "--no-renames", base_sha, ref)
-        if sorted(changed.split()) != sorted(files):
+        if sorted(changed.splitlines()) != sorted(files):
             raise mismatch
         for path, text in files.items():
-            if _git("-C", str(repo_dir), "show", f"{ref}:{path}") != text:
+            blob = subprocess.run(
+                ["git", "-C", str(repo_dir), "cat-file", "blob", f"{ref}:{path}"],
+                capture_output=True,
+                timeout=60,
+            )
+            if blob.returncode != 0 or blob.stdout != text.encode():
                 raise mismatch
     except CheckoutError as exc:
         raise mismatch from exc
