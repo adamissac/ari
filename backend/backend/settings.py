@@ -163,6 +163,9 @@ class Settings(BaseSettings):
     # it, so it must NOT be Ari's own database server. Unset: fixes are drafted, not proven,
     # and no pull request is opened.
     fix_proof_database_url: SecretStr | None = None
+    # Hard wall-clock limit for one proof (the repository's migrations plus Ari's fix). Enforced
+    # from outside the proof's session: after it, Ari terminates the proof role's backends.
+    fix_proof_timeout_s: float = Field(default=90.0, gt=0, le=900)
     # True by default: the loop reports what it WOULD delete without deleting until an
     # operator reviews a report and sets RETENTION_DRY_RUN=false (or runs --apply).
     retention_dry_run: bool = True
