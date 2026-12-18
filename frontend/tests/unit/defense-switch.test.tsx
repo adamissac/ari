@@ -46,7 +46,7 @@ it('renders enabled defense as On', () => {
   const toggle = screen.getByRole('switch', { name: 'Check every push' });
   expect(toggle.getAttribute('aria-checked')).toBe('true');
   expect(toggle.textContent).toContain('On');
-  expect(screen.getByText('Watching every push and re-checking what changed.')).toBeTruthy();
+  expect(screen.getByText('Ari checks what changed each time you push.')).toBeTruthy();
 });
 
 it('uses theme colors by default and keeps white text for the dark tone', () => {

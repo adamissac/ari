@@ -70,18 +70,18 @@ describe('approval inbox explains who decides and what is allowed', () => {
   it('names the subject in plain words and says why the requester cannot approve', () => {
     state.approvals = [approval({})];
     render(<ApprovalsPage />);
-    expect(screen.getByText('Candidate fix')).toBeTruthy();
-    expect(screen.getByText(/requested by you/)).toBeTruthy();
+    expect(screen.getByText('Write a fix')).toBeTruthy();
+    expect(screen.getByText(/asked by you/)).toBeTruthy();
     expect(screen.getByTestId('approval-self-note').textContent).toContain('another project member must approve it');
-    expect((screen.getByRole('button', { name: 'Approve remediation' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Approve fix' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('lets a different member approve without the self-approval note', () => {
     state.approvals = [approval({ requested_by: 'usr_other', subject_type: 'pr' })];
     render(<ApprovalsPage />);
-    expect(screen.getByText('Pull request for a verified fix')).toBeTruthy();
+    expect(screen.getByText('Open a pull request with a tested fix')).toBeTruthy();
     expect(screen.queryByTestId('approval-self-note')).toBeNull();
-    expect((screen.getByRole('button', { name: 'Approve pr' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Approve pull request' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('describes the execution boundary when nothing is pending and delivery is manual', () => {

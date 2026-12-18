@@ -6,12 +6,7 @@ import { Badge, Button, Empty, ErrorState, Loading, Mono, Panel, Time } from '@/
 import { api } from '@/lib/api';
 import { useActionKeys } from '@/lib/action-key';
 import { APPROVAL_STATUS, SEVERITY } from '@/lib/status';
-
-const WHAT: Record<string, { will: string; wont: string }> = {
-  scope: { will: 'Lets agents build and run reviewed checks against the listed sandbox targets until the scope expires.', wont: 'Touch any system outside the scope, or run unreviewed checks.' },
-  remediation: { will: 'Lets Patch create a candidate fix in an isolated copy and Verify re-run tests on it.', wont: 'Merge, push, deploy, or change the repository.' },
-  pr: { will: 'Lets the platform open a pull request with the verified patch for human review.', wont: 'Merge the pull request or deploy.' },
-};
+import { APPROVAL_EFFECT } from '@/lib/approval-copy';
 
 export function ApprovalGate({ projectId, events, findings = [], onDecided }: {
   projectId: string; events: StreamEvent[]; findings?: AssessmentDetail['findings']; onDecided: () => void;
@@ -58,12 +53,12 @@ export function ApprovalGate({ projectId, events, findings = [], onDecided }: {
     try { await api().decideApproval(ap.id, { decision, reason: null }, { idempotencyKey: keys.keyFor(`${ap.id}|${decision}`) }); keys.done(); setConfirming(null); onDecided(); load(); }
     catch (err) { setError(err); } finally { setBusy(false); }
   };
-  const what = (ap: Approval) => WHAT[ap.subject_type] ?? WHAT.remediation!;
+  const what = (ap: Approval) => APPROVAL_EFFECT[ap.subject_type] ?? APPROVAL_EFFECT.remediation;
   return (
-    <Panel title="Human approval required" className="mt-4 border-warn/50">
-      <p className="text-sm text-muted">Approve a candidate fix in an isolated copy. Verify will retest it; nothing is merged or deployed.</p>
+    <Panel title="Your approval is needed" className="mt-4 border-warn/50">
+      <p className="text-sm text-muted">Ari proved a problem and wants to write a fix on a separate copy, then re-test it. Nothing is merged or deployed.</p>
       {approvals === null && !error && <Loading label="Loading approval" />}
-      {approvals?.length === 0 && <Empty>No pending approval found for this run.</Empty>}
+      {approvals?.length === 0 && <Empty>Nothing in this check is waiting for you.</Empty>}
       {approvals?.map((ap) => {
         const subject = findings.find(f => f.id === ap.subject_id) ?? planSubjects[ap.id];
         const subjectPath = (subject?.evidence.find(e => e.path)?.path ?? subject?.subject_refs[0])?.replace(/^target\//, '');
@@ -71,7 +66,7 @@ export function ApprovalGate({ projectId, events, findings = [], onDecided }: {
         return (
         <div key={ap.id} className="mt-3 rounded-lg border border-line p-3 text-sm">
           <p className="font-medium">
-            {subject ? <>Fix request · {subject.title}</> : `Fix request (${ap.subject_type})`}
+            {subject ? <>Fix for: {subject.title}</> : 'Fix request'}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
             <Badge view={APPROVAL_STATUS[ap.status]} />
@@ -86,7 +81,7 @@ export function ApprovalGate({ projectId, events, findings = [], onDecided }: {
           {confirming === ap.id ? (
             <div className="mt-3 rounded border border-warn/50 bg-warn/5 p-2" role="alert">
               <p className="text-xs">
-                Confirm approval{subject ? ` of a candidate fix for “${subject.title}”` : ` of ${ap.subject_type} ${ap.subject_id}`}. This only lets the agents prepare and retest a fix — it never merges or deploys.
+                Confirm approval{subject ? ` of a fix for “${subject.title}”` : ''}. This only lets Ari write and re-test a fix. It never merges or deploys.
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button variant="primary" disabled={busy} onClick={() => void decide(ap, 'approved')}>Confirm approval</Button>
@@ -95,7 +90,7 @@ export function ApprovalGate({ projectId, events, findings = [], onDecided }: {
             </div>
           ) : (
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button variant="primary" disabled={busy || ap.requested_by === me.user.id} onClick={() => setConfirming(ap.id)}>Approve remediation</Button>
+              <Button variant="primary" disabled={busy || ap.requested_by === me.user.id} onClick={() => setConfirming(ap.id)}>Approve fix</Button>
               <Button variant="danger" disabled={busy} onClick={() => void decide(ap, 'declined')}>Decline</Button>
             </div>
           )}

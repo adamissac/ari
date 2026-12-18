@@ -65,8 +65,8 @@ test('a failed first assessment explains recovery, then findings, analytics, and
   await evidenceShot(page, 'first-customer-findings-empty');
 
   await page.goto(`/projects/${projectId}/approvals?${repoQuery}`);
-  await expect(page.getByText('Sandbox testing scope').first()).toBeVisible();
-  await expect(page.getByText(/requested by you/).first()).toBeVisible();
+  await expect(page.getByText('Permission to test a throwaway copy').first()).toBeVisible();
+  await expect(page.getByText(/asked by you/).first()).toBeVisible();
   await evidenceShot(page, 'first-customer-approvals');
 });
 

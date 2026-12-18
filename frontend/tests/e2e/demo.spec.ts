@@ -57,10 +57,10 @@ test('the access-code demo walks the real signed-in flow on simulated, offline d
   await page.getByRole('link', { name: 'Review the proposed fix' }).click();
   await expect(page.getByRole('heading', { name: 'Approvals' })).toBeVisible();
   for (let i = 0; i < 2; i++) {
-    await page.getByRole('button', { name: 'Approve remediation' }).first().click();
+    await page.getByRole('button', { name: 'Approve fix' }).first().click();
     await page.getByRole('button', { name: 'Confirm approval' }).click();
   }
-  await expect(page.getByRole('button', { name: 'Approve remediation' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Approve fix' })).toHaveCount(0);
   await page.goto(`/projects/${projectId}/assessments/asm_01M6FV2SMWPFS8PH97GT8X4FB2-r0?repo=${repoId}`);
   await expect(page.getByText('This check finished.')).toBeVisible({ timeout: 90_000 });
 

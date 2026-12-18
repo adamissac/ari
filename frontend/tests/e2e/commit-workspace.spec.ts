@@ -66,8 +66,8 @@ test('organization → repository → commit keeps real agent work and replay in
   // Finish this test's run so its approvals cannot leak into later suite cases.
   const bob = await newUser(browser, 'e2e-bob');
   await bob.goto(`/projects/${env('E2E_WORKSPACE_PROJECT_ID')}/assessments/${assessmentId}`);
-  await expect(bob.getByRole('heading', { name: 'Human approval required' })).toBeVisible({ timeout: 180_000 });
-  const decisions = bob.getByRole('button', { name: 'Approve remediation', exact: true });
+  await expect(bob.getByRole('heading', { name: 'Your approval is needed' })).toBeVisible({ timeout: 180_000 });
+  const decisions = bob.getByRole('button', { name: 'Approve fix', exact: true });
   // The functional-repair approval is recorded later in the run than the security one;
   // the gate polls the event log, so the second card can trail the first by a poll cycle.
   await expect(decisions).toHaveCount(2, { timeout: 120_000 });

@@ -45,5 +45,6 @@ it('keeps the subject id when the finding cannot be resolved', async () => {
     finding: async () => ({ finding: finding('fnd_x', 'Other'), records: [] }),
   };
   render(<ApprovalGate projectId="prj_1" events={[{ approval_id: 'apv_x' }] as never[]} findings={[finding('fnd_x', 'Other')]} onDecided={() => {}} />);
-  await waitFor(() => expect(screen.getByText('Fix request (remediation)')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Fix request')).toBeTruthy());
+  expect(screen.getByText('remediation:rmp_unknown')).toBeTruthy();
 });

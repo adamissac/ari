@@ -50,7 +50,7 @@ test('one real assessment from scope approval to verified patch', async ({ brows
   await expect(alice.getByTestId('agent-relay')).toBeVisible();
   await alice.getByTestId('technical-details').locator('summary').click();
   await expect(alice.getByTestId('event-log')).toBeVisible();
-  await expect(alice.getByRole('heading', { name: 'Human approval required' })).toBeVisible({ timeout: 180_000 });
+  await expect(alice.getByRole('heading', { name: 'Your approval is needed' })).toBeVisible({ timeout: 180_000 });
   await expect(alice.getByTestId('relay-reviewer')).toHaveAttribute('data-status', 'done');
   // The relay draws the human gate as waiting, and nothing after it as done yet.
   await expect(alice.getByTestId('relay-gate')).toHaveAttribute('data-status', 'waiting');
@@ -60,11 +60,11 @@ test('one real assessment from scope approval to verified patch', async ({ brows
 
   // The on-page gate names each finding, spells out what approving will and will not do,
   // and requires a second explicit click — an accidental tap cannot approve a security action.
-  const gate = alice.getByRole('region', { name: 'Human approval required' });
-  await expect(gate.getByText(/Fix request ·/).first()).toBeVisible();
+  const gate = alice.getByRole('region', { name: 'Your approval is needed' });
+  await expect(gate.getByText(/Fix for:/).first()).toBeVisible();
   await expect(gate.getByText('Will:', { exact: false }).first()).toBeVisible();
   await expect(gate.getByText(/Will not:/).first()).toBeVisible();
-  await gate.getByRole('button', { name: 'Approve remediation' }).first().click();
+  await gate.getByRole('button', { name: 'Approve fix' }).first().click();
   await expect(gate.getByRole('alert')).toContainText('Confirm approval');
   await expect(gate.getByRole('alert')).toContainText(/never merges or deploys/);
   await gate.getByRole('button', { name: 'Back' }).click();
@@ -84,7 +84,7 @@ test('one real assessment from scope approval to verified patch', async ({ brows
   const runApprovalRows = runApprovals.map(approval => bob.getByTestId(`approval-${approval.id}`));
   await expect(runApprovalRows[0]!.getByText('Merge, push, deploy, or change the repository.')).toBeVisible();
   for (const row of runApprovalRows) {
-    await row.getByRole('button', { name: 'Approve remediation' }).click();
+    await row.getByRole('button', { name: 'Approve fix' }).click();
     // The inbox requires the same second explicit click as the on-page gate.
     await row.getByRole('button', { name: 'Confirm approval' }).click();
     await expect(row.getByText('Approved')).toBeVisible();

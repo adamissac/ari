@@ -8,21 +8,9 @@ import { useSession } from '@/components/session';
 import { Async, Badge, Button, Empty, ErrorState, Field, inputClass, Mono, PageTitle, Panel, Time } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useActionKeys } from '@/lib/action-key';
-import { SCOPE_SANDBOX_EXPLANATION } from '@/lib/scope';
+import { APPROVAL_BUTTON, APPROVAL_EFFECT, APPROVAL_SUBJECT_LABEL } from '@/lib/approval-copy';
 import { APPROVAL_STATUS } from '@/lib/status';
 import { type Resource, useResource } from '@/lib/use-resource';
-
-const SUBJECT_LABEL: Record<ApprovalSubject, string> = {
-  scope: 'Sandbox testing scope',
-  remediation: 'Candidate fix',
-  pr: 'Pull request for a verified fix',
-};
-
-const WHAT: Record<ApprovalSubject, { will: string; wont: string }> = {
-  scope: { will: `Lets agents build and run reviewed checks against the listed sandbox targets until the scope expires. ${SCOPE_SANDBOX_EXPLANATION}`, wont: 'Touch any system outside the scope, or run unreviewed checks.' },
-  remediation: { will: 'Lets Patch create a candidate fix in an isolated worktree and Verify re-run security and functional tests on it.', wont: 'Merge, push, deploy, or change the repository.' },
-  pr: { will: 'Lets the platform open a pull request with the verified patch for human review.', wont: 'Merge the pull request or deploy.' },
-};
 
 const MANUAL_NOTE = 'Ari asks here before it builds a candidate fix or opens a pull request, and it never merges or deploys on its own.';
 const MODE_LABEL: Record<DeliveryMode, string> = { manual: 'Ask before each fix', pull_request: 'Open a pull request', auto: 'Commit to the default branch' };
@@ -42,20 +30,20 @@ export default function ApprovalsPage() {
   const approvals = useResource(`approvals:${project.id}:${repoId ?? 'all'}`, s => api().approvals(project.id, { signal: s, ...(repoId ? { repoId } : {}) }), 5000);
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <PageTitle title="Approvals" subtitle={repoId ? `Decisions for ${selectedRepo!.full_name}` : 'Every decision in this project, across all repositories.'} />
+      <PageTitle title="Approvals" subtitle={repoId ? `Things Ari is waiting for you to allow in ${selectedRepo!.full_name}, and what you decided before.` : 'Every decision in this project, across all repositories.'} />
       {selectedRepo && (
         <div role="tablist" aria-label="Approval scope" className="flex gap-1 text-sm">
           <button role="tab" type="button" aria-selected={!wholeProject} onClick={() => setWholeProject(false)} className={`rounded-md px-3 py-1.5 ${!wholeProject ? 'bg-panel-2 text-ink' : 'text-muted hover:text-ink'}`}>This repository</button>
           <button role="tab" type="button" aria-selected={wholeProject} onClick={() => setWholeProject(true)} className={`rounded-md px-3 py-1.5 ${wholeProject ? 'bg-panel-2 text-ink' : 'text-muted hover:text-ink'}`}>Whole project</button>
         </div>
       )}
-      <Panel title="Approval inbox" actions={<span className="text-xs text-muted">Owners may approve their own sandbox scopes. Other approvals require a different requester and approver.</span>}>
+      <Panel title="Waiting for you" actions={<span className="text-xs text-muted">Someone other than the person who asked has to approve, except an owner&apos;s own test permission.</span>}>
       <Async resource={approvals} label="approvals">
         {page => {
           const items = [...page.items].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending') || b.requested_at.localeCompare(a.requested_at));
           return (<>
             <DeliveryNote authority={authority} projectId={project.id} configured={project.settings.delivery_mode} />
-            {items.length === 0 ? <Empty>No approvals requested yet.</Empty> : (
+            {items.length === 0 ? <Empty>Nothing is waiting for you. When Ari proves a problem and wants to write a fix, it asks here first.</Empty> : (
               <ul className="flex flex-col gap-3">{items.map(a => <ApprovalRow key={a.id} approval={a} onDone={approvals.reload} />)}</ul>
             )}
           </>);
@@ -104,7 +92,7 @@ function ApprovalRow({ approval, onDone }: { approval: Approval; onDone: () => v
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const mine = approval.requested_by === me.user.id;
-  const what = WHAT[approval.subject_type];
+  const what = APPROVAL_EFFECT[approval.subject_type];
   const keys = useActionKeys('decide-approval');
   const decide = async (decision: 'approved' | 'declined') => {
     setBusy(true);
@@ -120,28 +108,28 @@ function ApprovalRow({ approval, onDone }: { approval: Approval; onDone: () => v
   return (
     <li className="rounded-md border border-line bg-panel-2 p-3" data-testid={`approval-${approval.id}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium">{SUBJECT_LABEL[approval.subject_type]}</span>
+        <span className="font-medium">{APPROVAL_SUBJECT_LABEL[approval.subject_type]}</span>
         <Badge view={APPROVAL_STATUS[approval.status]} />
       </div>
       <p className="mt-1 text-xs text-muted">
-        Subject {subjectHref ? <Link className="font-mono text-accent hover:underline" href={subjectHref}>{approval.subject_id}</Link> : <Mono>{approval.subject_id}</Mono>}
-        {' '}· requested by {mine ? 'you' : approval.requested_by ? <Mono>{approval.requested_by}</Mono> : 'Ari (automatic)'} <Time iso={approval.requested_at} />
+        {subjectHref ? <Link className="text-accent hover:underline" href={subjectHref}>{approval.subject_type === 'scope' ? 'See the permission' : approval.subject_id.startsWith('fnd_') ? 'See the problem' : 'See the check'}</Link> : <Mono>{approval.subject_id}</Mono>}
+        {' '}· asked by {mine ? 'you' : approval.requested_by ? <Mono>{approval.requested_by}</Mono> : 'Ari (automatic)'} <Time iso={approval.requested_at} />
       </p>
       <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
         <p className="rounded border border-ok/30 bg-ok/5 p-2"><span className="font-semibold text-ok">Will: </span>{what.will}</p>
         <p className="rounded border border-line p-2"><span className="font-semibold text-muted">Will not: </span>{what.wont}</p>
       </div>
       {approval.status === 'pending' ? (
-        approval.subject_type === 'scope' ? <p className="mt-2 text-xs text-muted">Decide scope approvals on the <Link className="text-accent hover:underline" href={`/projects/${project.id}/scopes`}>Scopes</Link> tab.</p> : (<>
+        approval.subject_type === 'scope' ? <p className="mt-2 text-xs text-muted">Decide this on the <Link className="text-accent hover:underline" href={`/projects/${project.id}/scopes`}>Test permissions</Link> page.</p> : (<>
           <div className="mt-3 flex flex-wrap items-end gap-2">
             <Field label="Reason (optional)"><input className={inputClass} value={reason} onChange={e => setReason(e.target.value)} name="approval_reason" /></Field>
-            <Button variant="primary" disabled={busy || mine} onClick={() => setConfirming(true)}>Approve {approval.subject_type}</Button>
+            <Button variant="primary" disabled={busy || mine} onClick={() => setConfirming(true)}>{APPROVAL_BUTTON[approval.subject_type]}</Button>
             <Button variant="danger" disabled={busy} onClick={() => void decide('declined')}>Decline</Button>
           </div>
           {mine && <p className="mt-2 text-xs text-warn" data-testid="approval-self-note">You requested this, so another project member must approve it. You can still decline it.</p>}
           {confirming && (
             <div className="mt-3 rounded border border-warn/50 bg-warn/5 p-2" role="alert">
-              <p className="text-xs">Confirm {approval.subject_type} approval — {what.will} It never merges or deploys.</p>
+              <p className="text-xs">Confirm approval: {what.will} It never merges or deploys.</p>
               <div className="mt-2 flex gap-2">
                 <Button variant="primary" disabled={busy} onClick={() => { setConfirming(false); void decide('approved'); }}>Confirm approval</Button>
                 <Button variant="ghost" onClick={() => setConfirming(false)}>Back</Button>
