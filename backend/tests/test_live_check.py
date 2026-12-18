@@ -224,3 +224,77 @@ def test_run_limit(owner, settings_override, monkeypatch) -> None:
         assert alice.post(_url(pid, "/runs"), json={}).status_code == 202
     r = alice.post(_url(pid, "/runs"), json={})
     assert r.status_code == 422 and "an hour" in r.json()["error"]["message"]
+
+
+def _verified_run(alice, pid, monkeypatch, **body) -> str:
+    alice.post(_url(pid, "/site"), json={"site_url": "https://myapp.example"})
+    monkeypatch.setattr(live_check, "check_token", lambda origin, token: None)
+    assert alice.post(_url(pid, "/site/verify")).status_code == 200
+    if body.get("test_password"):
+        r = alice.post(
+            _url(pid, "/test-account"),
+            json={"email": "dev+ari-test@myapp.example", "confirm_test_account": True},
+        )
+        assert r.status_code == 200, r.json()
+    r = alice.post(_url(pid, "/runs"), json=body)
+    assert r.status_code == 202, r.json()
+    return r.json()["id"]
+
+
+def _run_row(check_id: str):
+    with transaction() as conn:
+        return (
+            conn.execute(sa.select(live_checks).where(live_checks.c.id == check_id))
+            .mappings()
+            .one()
+        )
+
+
+def test_a_rotated_key_fails_the_run_instead_of_leaving_it_running(
+    owner, settings_override, monkeypatch, caplog
+) -> None:
+    alice, pid = owner
+    settings_override(feature_flags="live_check", control_secret_key=Fernet.generate_key().decode())
+    check_id = _verified_run(alice, pid, monkeypatch, test_password="pw-for-ari-test")
+    # CONTROL_SECRET_KEY rotated between the request and the run: unseal raises InvalidToken.
+    settings_override(feature_flags="live_check", control_secret_key=Fernet.generate_key().decode())
+    with caplog.at_level("ERROR", logger="backend.live_check"):
+        assert live_check.run_check(check_id) == {"failed": "unexpected"}
+    row = _run_row(check_id)
+    assert row["state"] == "failed" and row["finished_at"] is not None
+    assert "unexpected error" in row["error"] and "InvalidToken" not in row["error"]
+    assert row["test_secret"] is None
+    assert any(check_id in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("exc", [KeyError("anon_key"), ValueError("Expecting value")])
+def test_any_unexpected_error_fails_the_run(owner, settings_override, monkeypatch, exc) -> None:
+    alice, pid = owner
+    settings_override(feature_flags="live_check")
+    check_id = _verified_run(alice, pid, monkeypatch)
+    real = live_check._ls()
+
+    def boom(*args, **kwargs):
+        raise exc
+
+    monkeypatch.setattr(real, "guarded_client", boom)
+    worker.drain(kinds=["live_check"])
+    row = _run_row(check_id)
+    assert row["state"] == "failed" and "unexpected error" in row["error"], dict(row)
+    seen = alice.get(_url(pid)).json()["checks"][0]
+    assert seen["state"] == "failed" and seen["finished_at"] is not None
+
+
+def test_no_supabase_in_the_javascript_keeps_its_plain_message(
+    owner, settings_override, monkeypatch
+) -> None:
+    alice, pid = owner
+    settings_override(feature_flags="live_check")
+    check_id = _verified_run(alice, pid, monkeypatch)
+
+    def nothing(*args, **kwargs):
+        raise LookupError("no Supabase URL and public key found")
+
+    monkeypatch.setattr(live_check._ls(), "guarded_client", nothing)
+    assert live_check.run_check(check_id) == {"failed": "no supabase"}
+    assert "found no Supabase address" in _run_row(check_id)["error"]
