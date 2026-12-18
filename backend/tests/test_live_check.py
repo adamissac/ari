@@ -298,3 +298,28 @@ def test_no_supabase_in_the_javascript_keeps_its_plain_message(
     monkeypatch.setattr(live_check._ls(), "guarded_client", nothing)
     assert live_check.run_check(check_id) == {"failed": "no supabase"}
     assert "found no Supabase address" in _run_row(check_id)["error"]
+
+
+def test_a_run_whose_password_was_swept_fails_instead_of_running_without_it(
+    owner, settings_override, monkeypatch
+) -> None:
+    from backend import maintenance
+
+    alice, pid = owner
+    settings_override(feature_flags="live_check", control_secret_key=Fernet.generate_key().decode())
+    check_id = _verified_run(alice, pid, monkeypatch, test_password="pw-for-ari-test")
+    with transaction() as conn:
+        conn.execute(
+            sa.update(live_checks)
+            .where(live_checks.c.id == check_id)
+            .values(created_at=live_checks.c.created_at - sa.text("interval '31 minutes'"))
+        )
+    assert maintenance.wipe_stale_live_check_secrets() == 1
+
+    def must_not_connect(*args, **kwargs):
+        raise AssertionError("no request may be sent")
+
+    monkeypatch.setattr(live_check._ls(), "guarded_client", must_not_connect)
+    assert live_check.run_check(check_id) == {"failed": "password expired"}
+    row = _run_row(check_id)
+    assert row["state"] == "failed" and "deleted the test password" in row["error"]

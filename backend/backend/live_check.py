@@ -331,6 +331,16 @@ def run_check(check_id: str) -> dict[str, Any]:
             check_id, "failed", error="The site changed or is no longer verified. Verify it again."
         )
         return {"failed": "not verified"}
+    if run["test_email"] and secret is None:
+        # Asked for with the test account, but the password was wiped before the run started
+        # (maintenance clears ones older than 30 minutes). Never run as less than was asked.
+        _finish(
+            check_id,
+            "failed",
+            error="This check waited too long to start, so Ari deleted the test password. "
+            "Run it again.",
+        )
+        return {"failed": "password expired"}
     ls = _ls()
     loop = allow_loopback()
     try:
