@@ -31,6 +31,7 @@ from backend.db import (
     monitoring_events,
     patch_candidates,
     reassessment_requests,
+    repositories,
     runtime_windows,
     sessions,
     snapshots,
@@ -1613,3 +1614,70 @@ def test_projects_without_rows(client_factory) -> None:
         "e_active_jobs": 0,
         "f_all_assessments": 0,
     }
+
+
+def test_reindexing_one_repo_prunes_superseded_payloads_with_default_policy(
+    client_factory, tmp_path
+) -> None:
+    """Production refilled index_payloads at ~7 MB per snapshot within hours of a cleanup.
+
+    Real indexing of seven commits of one repository into the Postgres payload store, the
+    oldest two days old (past nothing but the old seven-day grace): with the default policy
+    the superseded snapshots lose their payloads and only the newest
+    RETENTION_SNAPSHOTS_PER_REPO stay, still resolvable."""
+    from code_intelligence.api import RepositoryBinding, create_service
+
+    ids = _ids(client_factory)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git = ["git", "-C", str(repo), "-c", "user.email=t@example.com", "-c", "user.name=t"]
+    subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
+    shas = []
+    for i in range(7):
+        (repo / "app.py").write_text(
+            "\n".join(f"def handler_{i}_{n}(x):\n    return x + {n}\n" for n in range(40))
+        )
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", f"c{i}"], check=True)
+        shas.append(
+            subprocess.run(
+                [*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+            ).stdout.strip()
+        )
+    with transaction() as conn:
+        full_name = conn.execute(
+            sa.select(repositories.c.full_name).where(repositories.c.id == ids["repo"])
+        ).scalar_one()
+    service = create_service(
+        payload_store=PostgresPayloadStore(),
+        repositories=[RepositoryBinding(ids["project"], ids["repo"], full_name, repo)],
+    )
+    refs = [service.index_repository(ids["project"], ids["repo"], sha) for sha in shas]
+    assert len({r.snapshot_id for r in refs}) == 7
+    two_days_ago = datetime.now(UTC) - timedelta(days=2)
+    for i, ref in enumerate(refs):  # oldest first, all two days old
+        for table in (index_snapshots, index_payloads):
+            _age_scoped(
+                table,
+                ids["project"],
+                table.c.snapshot_id == ref.snapshot_id,
+                when=two_days_ago + timedelta(minutes=i),
+            )
+
+    defaults = Settings(_env_file=None)  # type: ignore[call-arg]
+    s = _settings(
+        retention_snapshots_per_repo=defaults.retention_snapshots_per_repo,
+        retention_snapshot_grace_days=defaults.retention_snapshot_grace_days,
+        retention_orphan_grace_hours=defaults.retention_orphan_grace_hours,
+    )
+    out = maintenance.run_retention(s=s)
+    per_project = out["deleted"]["index_payloads"][ids["project"]]
+    assert per_project["superseded_snapshots"] == 2
+    with transaction() as conn:
+        maintenance._scope_tenant(conn, ids["project"])
+        kept = set(conn.execute(sa.select(index_payloads.c.snapshot_id).distinct()).scalars())
+    assert kept == {r.snapshot_id for r in refs[2:]}
+    store = PostgresPayloadStore()
+    with pytest.raises(KeyError):
+        store.find_snapshot(ids["project"], ids["repo"], shas[0], refs[0].index_version)
+    assert store.find_snapshot(ids["project"], ids["repo"], shas[-1], refs[-1].index_version)

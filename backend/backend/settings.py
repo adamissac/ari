@@ -182,8 +182,10 @@ class Settings(BaseSettings):
     # index_snapshots rows; the snapshots metadata row stays as history.
     retention_snapshots_per_repo: int = Field(default=5, ge=1)
     # Payloads for a ready snapshot are never pruned younger than this, and never while
-    # a non-terminal assessment still references the snapshot.
-    retention_snapshot_grace_days: int = Field(default=7, ge=1)
+    # a non-terminal assessment still references the snapshot. One day, not seven: every
+    # indexed commit writes a full snapshot (~7 MB measured in production, refilling
+    # index_payloads at ~130 MB an hour), so a week of grace alone outgrows a 10 GB volume.
+    retention_snapshot_grace_days: int = Field(default=1, ge=1)
     retention_protect_assessment_snapshots: bool = True
     retention_assessment_snapshot_days: int = Field(default=30, ge=7)
     # Payloads written but never marked ready (failed/abandoned indexing) are pruned

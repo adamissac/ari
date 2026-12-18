@@ -82,7 +82,7 @@ minutes. If per-commit full runs are re-enabled, keep
 | `reassessment_requests` settled | 180 days | `queued`/`started` never touched |
 | `runtime_windows` | 30 days | RL signals only read the last ~24h |
 | `index_payloads` orphaned | 24h grace | payloads never marked ready (failed indexing) |
-| `index_payloads` superseded | keep 5 ready snapshots/repo, 7d grace | payloads + `index_snapshots` rows deleted; `snapshots` metadata kept |
+| `index_payloads` superseded | keep 5 ready snapshots/repo, 1d grace | payloads + `index_snapshots` rows deleted; `snapshots` metadata kept |
 | `assessment_events`/`agent_runs` | **disabled** (`RETENTION_ASSESSMENT_DETAIL_DAYS=0`) | pilot transcript evidence; opt-in only |
 | `audit_events` | **never** | append-only, enforced by DB triggers |
 | `findings`/`approvals`/`authorized_scopes`/`assessments` rows | **never** | customer evidence and approvals |
@@ -100,7 +100,8 @@ Hard protections in code (not just convention):
   snapshots become eligible after `RETENTION_ASSESSMENT_SNAPSHOT_DAYS` (default 30,
   minimum 7); snapshots with no assessment reference keep the existing seven-day grace.
 - Keep the newest `RETENTION_SNAPSHOTS_PER_REPO` ready snapshots (default 5) and keep
-  young snapshots for `RETENTION_SNAPSHOT_GRACE_DAYS` (default 7). Orphan payloads
+  young snapshots for `RETENTION_SNAPSHOT_GRACE_DAYS` (default 1; was 7, which at ~7 MB per
+  indexed commit outgrew the volume). Orphan payloads
   retain their separate 24-hour grace.
 - A ready snapshot is locked and all protections are rechecked in one short delete
   transaction. Assessment binding takes the matching shared lock, so cleanup cannot
