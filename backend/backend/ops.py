@@ -127,19 +127,35 @@ def require_workers(s: Settings) -> bool:
     return s.app_env in ("production", "staging")
 
 
+def _worker_mode(pool_alive: bool) -> tuple[str | None, int | None]:
+    """Worker deployment shape from the environment start.sh runs in."""
+    configured = int(os.environ.get("WORKER_PROCESSES") or 0) or None
+    on_demand = os.environ.get("WORKER_ON_DEMAND", "true").strip().lower() != "false"
+    if pool_alive or (configured and on_demand):
+        return "on_demand", configured
+    return ("resident", configured) if configured else (None, None)
+
+
 def workers_status(s: Settings, conn: sa.engine.Connection) -> dict[str, Any]:
     # With on-demand workers the pool's own ``pool:`` row is the one that is always here:
     # it polls the queue and starts a worker for whatever it finds (backend/worker_pool.py).
     rows = jobs.live_workers(conn, s.worker_liveness_s)
     counts = jobs.queue_counts(conn)
-    expected = int(os.environ.get("WORKER_PROCESSES") or 0) or None
+    pool_alive = any(str(r["worker_id"]).startswith("pool:") for r in rows)
+    mode, configured = _worker_mode(pool_alive)
     freshest = None
     if rows:
         age = (utcnow() - max(r["heartbeat_at"] for r in rows)).total_seconds()
         freshest = round(max(0.0, age), 1)
     return {
         "alive": len(rows),
-        "expected": expected,
+        # Scaling workers have no fixed count: reporting WORKER_PROCESSES here made two
+        # live rows read as "2 of 6", an outage, while the pool was simply idle.
+        "expected": configured if mode == "resident" else None,
+        "mode": mode,
+        "min_workers": 0 if mode == "on_demand" else configured,
+        "max_workers": configured,
+        "pool_alive": pool_alive if mode == "on_demand" else None,
         "busy": sum(1 for r in rows if r["current_job_id"]),
         "queued_jobs": counts["queued"],
         "running_jobs": counts["running"],
@@ -157,6 +173,10 @@ def readiness(s: Settings, *, include_details: bool = False) -> tuple[dict[str, 
     workers: dict[str, Any] = {
         "alive": 0,
         "expected": None,
+        "mode": None,
+        "min_workers": None,
+        "max_workers": None,
+        "pool_alive": None,
         "busy": 0,
         "queued_jobs": 0,
         "running_jobs": 0,
@@ -198,7 +218,11 @@ def readiness(s: Settings, *, include_details: bool = False) -> tuple[dict[str, 
             for cap in caps.values():
                 if isinstance(cap, dict) and "detail" in cap:
                     cap["detail"] = ""
-    workers_ok = workers["alive"] >= 1 if workers["required"] else True
+    # Ready needs something that will claim queued work: any live worker, or the on-demand
+    # pool (it starts one per waiting job). Idle workers leaving is normal, never an outage.
+    workers_ok = (
+        bool(workers["pool_alive"]) or workers["alive"] >= 1 if workers["required"] else True
+    )
     ready = db_ok and queue_ok and workers_ok
     caps_ready = bool(caps) and all(
         [
