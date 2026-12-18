@@ -96,9 +96,13 @@ class Settings(BaseSettings):
     worker_stale_s: int = 120
     job_stuck_pending_s: int = 900
     worker_finalize_retries: int = 3
-    # After a job, a worker whose resident memory exceeds this restarts itself in place so
-    # the memory goes back to the host. 0 disables it.
+    # A worker whose resident memory exceeds this after a job restarts (or, started by the
+    # pool, exits) once the queue has nothing for it, so the memory goes back to the host.
+    # Back-to-back jobs reuse the warm process. 0 disables it (backend/worker.py MemoryGuard).
     worker_max_rss_mb: int = Field(default=0, ge=0)
+    # Over the limit and this much above what the worker's first job left behind: a leak,
+    # so it restarts right after the job even with more queued. 0 disables the leak check.
+    worker_rss_growth_mb: int = Field(default=256, ge=0)
     # A worker with nothing to claim for this long exits. 0 = never. The worker pool sets it
     # for the workers it starts on demand (backend/worker_pool.py).
     worker_idle_exit_s: float = Field(default=0, ge=0)
@@ -181,8 +185,10 @@ class Settings(BaseSettings):
     # index_snapshots rows; the snapshots metadata row stays as history.
     retention_snapshots_per_repo: int = Field(default=5, ge=1)
     # Payloads for a ready snapshot are never pruned younger than this, and never while
-    # a non-terminal assessment still references the snapshot.
-    retention_snapshot_grace_days: int = Field(default=7, ge=1)
+    # a non-terminal assessment still references the snapshot. One day, not seven: every
+    # indexed commit writes a full snapshot (~7 MB measured in production, refilling
+    # index_payloads at ~130 MB an hour), so a week of grace alone outgrows a 10 GB volume.
+    retention_snapshot_grace_days: int = Field(default=1, ge=1)
     retention_protect_assessment_snapshots: bool = True
     retention_assessment_snapshot_days: int = Field(default=30, ge=7)
     # Payloads written but never marked ready (failed/abandoned indexing) are pruned

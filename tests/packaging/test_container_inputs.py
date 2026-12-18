@@ -116,3 +116,31 @@ def test_railway_resident_worker_count_and_cap_are_overridable(tmp_path: Path) -
     assert resident(WORKER_PROCESSES="5") == ["4"] * 5
     assert resident(WORKER_PROCESSES="4", JOB_MAX_RUNNING_GLOBAL="0") == ["0"] * 4
     assert resident(WORKER_PROCESSES="1") == ["unset"]
+
+
+def test_railway_preflight_warnings_are_reported_once(tmp_path: Path) -> None:
+    """start.sh's own preflight reports; the processes it starts see PREFLIGHT_REPORTED."""
+    seen = tmp_path / "seen"
+    report = f'echo "$(basename $0) ${{PREFLIGHT_REPORTED-unset}}" >> {seen}'
+    stubs = {
+        "hackatl-preflight": report,
+        "hackatl-migrate": "exit 0",
+        "python": "exit 0",
+        "hackatl-worker-pool": f"{report}\nexec sleep 30",
+        "hackatl-api": f"{report}\nsleep 1",
+    }
+    for name, body in stubs.items():
+        stub = tmp_path / name
+        stub.write_text(f"#!/bin/sh\n{body}\n")
+        stub.chmod(0o755)
+    subprocess.run(
+        ["sh", str(ROOT / "deploy/railway/start.sh")],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+        capture_output=True,
+        timeout=60,
+    )
+    assert sorted(seen.read_text().splitlines()) == [
+        "hackatl-api 1",
+        "hackatl-preflight unset",
+        "hackatl-worker-pool 1",
+    ]
