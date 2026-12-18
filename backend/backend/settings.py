@@ -96,9 +96,13 @@ class Settings(BaseSettings):
     worker_stale_s: int = 120
     job_stuck_pending_s: int = 900
     worker_finalize_retries: int = 3
-    # After a job, a worker whose resident memory exceeds this restarts itself in place so
-    # the memory goes back to the host. 0 disables it.
+    # A worker whose resident memory exceeds this after a job restarts (or, started by the
+    # pool, exits) once the queue has nothing for it, so the memory goes back to the host.
+    # Back-to-back jobs reuse the warm process. 0 disables it (backend/worker.py MemoryGuard).
     worker_max_rss_mb: int = Field(default=0, ge=0)
+    # Over the limit and this much above what the worker's first job left behind: a leak,
+    # so it restarts right after the job even with more queued. 0 disables the leak check.
+    worker_rss_growth_mb: int = Field(default=256, ge=0)
     # A worker with nothing to claim for this long exits. 0 = never. The worker pool sets it
     # for the workers it starts on demand (backend/worker_pool.py).
     worker_idle_exit_s: float = Field(default=0, ge=0)

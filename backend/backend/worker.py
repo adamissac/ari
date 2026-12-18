@@ -12,6 +12,9 @@ deadline exhaustion. Workers register in ``worker_heartbeats`` and periodically 
 from __future__ import annotations
 
 import argparse
+import ctypes
+import ctypes.util
+import gc
 import logging
 import os
 import signal
@@ -335,6 +338,69 @@ def rss_mb() -> float | None:
     return None
 
 
+def _load_malloc_trim() -> Callable[[int], int] | None:
+    try:
+        libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6")
+        trim: Callable[[int], int] = libc.malloc_trim
+    except (OSError, AttributeError):  # not glibc (macOS, musl): nothing to trim
+        return None
+    return trim
+
+
+_MALLOC_TRIM = _load_malloc_trim()
+
+
+def release_memory() -> None:
+    """Give a finished job's freed memory back to the OS where the allocator allows it.
+
+    A job's objects are garbage once it returns (the Python heap after a full index of
+    this repository holds under 1 MB), but CPython and glibc keep the freed pages:
+    ``gc.collect`` frees reference cycles and ``malloc_trim`` returns free glibc heap.
+    Fragmented pymalloc arenas stay with the process; only a restart returns those."""
+    gc.collect()
+    if _MALLOC_TRIM is not None:
+        _MALLOC_TRIM(0)
+
+
+@dataclass
+class MemoryGuard:
+    """When a worker should restart to hand memory back (``WORKER_MAX_RSS_MB``).
+
+    Over the limit after a job, a worker restarts only once it has nothing to claim: the
+    next job would grow the heap back to the same peak, so restarting between back-to-back
+    jobs costs a fresh process and saves nothing. The exception is a worker whose memory
+    after each job keeps climbing past what its first job left (``WORKER_RSS_GROWTH_MB``):
+    that is a leak, and it restarts right after the job even with more queued."""
+
+    limit_mb: int
+    growth_mb: int
+    baseline_mb: float | None = None
+    jobs: int = 0
+    over: bool = False
+
+    def after_job(self, used_mb: float | None) -> str | None:
+        """Record memory after a job. Returns why to restart now, else None."""
+        self.jobs += 1
+        if not self.limit_mb or used_mb is None:
+            return None
+        if self.baseline_mb is None:
+            self.baseline_mb = used_mb
+        self.over = used_mb > self.limit_mb
+        grew = used_mb - self.baseline_mb
+        if self.over and self.growth_mb and grew > self.growth_mb:
+            return f"grew {grew:.0f} MB over {self.jobs} jobs to {used_mb:.0f} MB"
+        return None
+
+    def when_idle(self, used_mb: float | None) -> str | None:
+        """Called when the queue had nothing to claim. Returns why to restart, else None."""
+        if not self.over:
+            return None
+        self.over = False  # checked once per job; a fresh process starts clean anyway
+        if used_mb is None or used_mb <= self.limit_mb:
+            return None
+        return f"idle at {used_mb:.0f} MB (limit {self.limit_mb} MB)"
+
+
 def over_memory_limit() -> bool:
     limit = get_settings().worker_max_rss_mb
     used = rss_mb()
@@ -399,7 +465,10 @@ def main(argv: list[str] | None = None) -> int:
     reconcile_safely()
     last_reconcile = last_seen = last_job = time.monotonic()
     _registry(owner, "idle")
-    recycle = False
+    s = get_settings()
+    guard = MemoryGuard(s.worker_max_rss_mb, s.worker_rss_growth_mb)
+    recycle: str | None = None
+    idle_exit = False
     while not stopping.is_set():
         s = get_settings()
         now = time.monotonic()
@@ -409,16 +478,33 @@ def main(argv: list[str] | None = None) -> int:
         if now - last_seen >= max(1.0, s.worker_stale_s / 4):
             _registry(owner, "idle")
             last_seen = now
-        if run_one(owner) is None:
+        try:
+            ran = run_one(owner)
+        except (sa_exc.OperationalError, sa_exc.InterfaceError, sa_exc.DisconnectionError):
+            # A database blip while claiming (or deferring) must not kill the worker: under
+            # start.sh a resident worker's exit restarts the whole service, API included.
+            # A job it had claimed is recovered by lease expiry and reconciliation.
+            log.warning("worker %s: database unavailable; retrying", owner, exc_info=True)
+            stopping.wait(max(s.worker_poll_interval_s, 5.0))
+            continue
+        if ran is None:
+            reason = guard.when_idle(rss_mb())
+            if reason:
+                recycle = reason
+                # A pool worker just leaves (the pool starts a fresh one for the next job);
+                # a resident worker restarts in place so its supervisor sees no exit.
+                idle_exit = bool(s.worker_idle_exit_s)
+                break
             if s.worker_idle_exit_s and time.monotonic() - last_job >= s.worker_idle_exit_s:
                 log.info("worker %s idle for %.0fs", owner, s.worker_idle_exit_s)
                 break
             stopping.wait(s.worker_poll_interval_s)
             continue
         last_job = time.monotonic()
-        if not stopping.is_set() and over_memory_limit():
-            # Python does not return a finished job's memory to the OS; a fresh process does.
-            recycle = True
+        release_memory()
+        reason = guard.after_job(rss_mb())
+        if reason and not stopping.is_set():
+            recycle = reason
             break
     try:
         with transaction() as conn:
@@ -426,8 +512,10 @@ def main(argv: list[str] | None = None) -> int:
             jobs.worker_stopped(conn, owner)
     except Exception:  # pragma: no cover - the stale row ages out of the active count
         log.warning("could not deregister worker %s", owner, exc_info=True)
-    if recycle and not stopping.is_set():
-        log.info("worker %s restarting to release %.0f MB", owner, rss_mb() or 0)
+    if recycle and idle_exit:
+        log.info("worker %s exiting to release memory: %s", owner, recycle)
+    elif recycle and not stopping.is_set():
+        log.info("worker %s restarting to release memory: %s", owner, recycle)
         _restart()
     log.info("worker %s stopped", owner)
     return 0
