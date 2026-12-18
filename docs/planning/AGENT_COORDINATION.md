@@ -20,6 +20,12 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 
 ## Claude Code: in flight
 
+- Updated 2026-12-18. `claude/reliability-1797586457` (not merged, no PR yet): worker memory
+  recycling (`backend/backend/worker.py` MemoryGuard, new `WORKER_RSS_GROWTH_MB`), `/readyz`
+  on-demand worker range (adds optional `mode`, `min_workers`, `max_workers`, `pool_alive` to
+  the shared `WorkerLiveness` contract; `expected` is null for on-demand workers), preflight
+  warnings once at warning level (`PREFLIGHT_REPORTED` from `start.sh`). No Codex-owned file
+  touched.
 - Updated 2026-12-18. `claude/index-clear-*` (PR #1223): migration **`0026a`**
   (`down_revision "0026"`) clears the code-intelligence index cache. Codex: chain your 0027
   after `0026a`. Details:
