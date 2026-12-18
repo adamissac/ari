@@ -1,6 +1,6 @@
 'use client';
 
-import type { Approval, ApprovalSubject, DeliveryAuthority, DeliveryMode } from '@hackatl/frontend-transport';
+import type { Approval, DeliveryAuthority, DeliveryMode } from '@hackatl/frontend-transport';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useProject } from '@/components/project';

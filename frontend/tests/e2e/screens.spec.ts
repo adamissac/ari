@@ -36,6 +36,10 @@ for (const [device, viewport] of [['desktop', { width: 1440, height: 900 }], ['p
     }
     await page.goto(`/projects/${project}/live`);
     await shoot(page, `${device}-7-live`);
+    for (const [index, route] of ['commits', 'approvals', 'monitoring', 'scopes', 'settings'].entries()) {
+      await page.goto(`/projects/${project}/${route}`);
+      await shoot(page, `${device}-${8 + index}-${route}`);
+    }
     expect(true).toBe(true);
   });
 }

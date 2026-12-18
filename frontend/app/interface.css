@@ -25,6 +25,11 @@
 :root:not(:has(.hero-full)) .page-title { padding-bottom: 28px; margin-bottom: 28px; }
 :root:not(:has(.hero-full)) .page-title h1 { font-size: 30px; line-height: 36px; }
 .btn { min-height: 36px; padding-inline: 12px; border-radius: 8px; font-size: 13px; }
+/* On phones and touch screens every button and primary link is at least a 44px tap target. */
+@media (max-width: 640px), (pointer: coarse) {
+  .btn, a.bg-brand, button.bg-brand { min-height: 44px; }
+  a.bg-brand, button.bg-brand { display: inline-flex; align-items: center; justify-content: center; }
+}
 .status-badge { font-size: 12px; }
 .empty-state { padding-block: 44px; border-radius: var(--ui-radius); line-height: 1.7; }
 :root:not(:has(.hero-full)) :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"]) { border-radius: 8px; min-height: 36px; }
