@@ -65,7 +65,7 @@ export function pillarLoop(input: LoopInput): LoopNode[] {
   const attack: LoopNode = {
     id: 'attack', pillar: 'Pillar 2', title: 'Test it like an attacker',
     question: 'Could someone break in or misuse it?',
-    status: input.activeScopeCount === null ? 'Scopes did not load.'
+    status: input.activeScopeCount === null ? 'Test permissions did not load.'
       : input.activeScopeCount === 0 ? 'Blocked until a person approves a safe test environment.'
       : confirmed === null || suspicions === null || inconclusive === null ? 'Findings did not load.'
       : !checked ? 'Not tested yet.'

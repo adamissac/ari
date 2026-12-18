@@ -37,20 +37,20 @@ describe('one finding classifier', () => {
     expect(loop({ findings: [{ kind: 'security', status: 'hypothesis' }] })[2]?.status).toBe('1 untested suspicion.');
     expect(loop({ findings: [{ kind: 'functional', status: 'hypothesis' }] })[1]?.status).toBe('1 untested suspicion.');
     const o = ov({ findings: [{ kind: 'security', status: 'hypothesis' }, { kind: 'security', status: 'inconclusive' }] });
-    expect(o.headline).toBe('The latest check finished. No confirmed open findings, but 1 untested suspicion and 1 inconclusive test result remain.');
+    expect(o.headline).toBe('The latest check finished. No proven problems, but 1 untested suspicion and 1 inconclusive test result remain.');
   });
 });
 
 describe('scopes still loading', () => {
   it('pillars: null scope count is unknown, not "blocked until a person approves"', () => {
     const attack = loop({ activeScopeCount: null })[2];
-    expect(attack?.status).toBe('Scopes did not load.');
+    expect(attack?.status).toBe('Test permissions did not load.');
     expect(attack?.tone).toBe('unknown');
     expect(attack?.status).not.toMatch(/Blocked/);
   });
   it('overview: null scope count does not claim no environment is approved', () => {
     const o = ov({ activeScopeCount: null });
-    expect(o.headline).toMatch(/Scopes did not load/);
+    expect(o.headline).toMatch(/Test permissions did not load/);
     expect(o.headline).not.toMatch(/No safe test environment/);
   });
 });

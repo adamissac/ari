@@ -51,40 +51,40 @@ export function projectOverview(input: OverviewInput): Overview {
   if (input.activeScopeCount === null) {
     return {
       ...base,
-      headline: 'A repository is connected. Scopes did not load.',
-      detail: 'Whether a safe test environment is approved is unknown until scopes load.',
-      action: { label: 'Open scopes', href: `/projects/${input.projectId}/scopes` },
+      headline: 'A repository is connected. Test permissions did not load.',
+      detail: 'Ari cannot tell whether testing is approved until they load.',
+      action: { label: 'Open test permissions', href: `/projects/${input.projectId}/scopes` },
     };
   }
   if (input.activeScopeCount === 0) {
     return {
       ...base,
       headline: 'A repository is connected. No safe test environment is approved.',
-      detail: 'Security checks stay blocked until a project owner approves a scope. Owners can approve their own sandbox-only scope.',
-      action: { label: 'Approve a safe test environment', href: `/projects/${input.projectId}/scopes` },
+      detail: 'Ari only tests a throwaway copy of your app, and only after a project owner says yes. Owners can approve their own.',
+      action: { label: 'Approve testing', href: `/projects/${input.projectId}/scopes` },
     };
   }
   if (!latest) {
     return {
       ...base,
       headline: 'Nothing has been checked yet.',
-      detail: 'A scope is approved. The next step is to run a review of one commit.',
-      action: { label: 'Run a review', href: `${projectBase}/commits#start-assessment` },
+      detail: 'Testing is approved. Next, check one commit.',
+      action: { label: 'Check a commit', href: `${projectBase}/commits#start-assessment` },
     };
   }
   if (RUNNING.has(latest.state)) {
     return {
       ...base,
       headline: 'A check is running.',
-      detail: 'Open it to see which agents have a recorded run. Nothing here is guessed ahead of those records.',
-      action: { label: 'View the run', href: `/projects/${input.projectId}/assessments/${latest.id}` },
+      detail: 'Open it to follow along. Each step shows up as it is recorded.',
+      action: { label: 'Watch the check', href: `/projects/${input.projectId}/assessments/${latest.id}` },
     };
   }
   if (latest.state === 'AWAITING_APPROVAL') {
     return {
       ...base,
-      headline: 'A check is paused for a human decision.',
-      detail: 'Approving lets a candidate fix be built and re-tested. Nothing is merged or deployed.',
+      headline: 'A check is waiting for your approval.',
+      detail: 'Approving lets Ari write a fix and re-test it. Nothing is merged or deployed.',
       action: { label: 'Review the proposed fix', href: `/projects/${input.projectId}/approvals` },
     };
   }
@@ -92,8 +92,8 @@ export function projectOverview(input: OverviewInput): Overview {
     return {
       ...base,
       headline: latest.state === 'FAILED' ? 'The latest check failed.' : `The latest check is ${latest.state === 'CANCELLED' ? 'cancelled' : 'out of budget'}.`,
-      detail: 'Open the run for the recorded error. This is not a clean result.',
-      action: { label: 'View the run', href: `/projects/${input.projectId}/assessments/${latest.id}` },
+      detail: 'Open the check to see what went wrong. This is not a clean result.',
+      action: { label: 'Open the check', href: `/projects/${input.projectId}/assessments/${latest.id}` },
     };
   }
   const open = codeOpen + securityOpen;
@@ -104,10 +104,10 @@ export function projectOverview(input: OverviewInput): Overview {
   return {
     ...base,
     headline: open > 0
-      ? `The latest check finished. ${open} confirmed open finding${open === 1 ? '' : 's'} still need a look${unsure ? `, plus ${unsure}` : ''}.`
-      : unsure ? `The latest check finished. No confirmed open findings, but ${unsure} remain.`
-      : 'The latest check finished. No open findings are in this list.',
-    detail: 'Verified means independent tests accepted a candidate fix. It does not mean the whole application is secure.',
-    action: { label: 'View results', href: `/projects/${input.projectId}/findings` },
+      ? `The latest check finished. ${open} proven problem${open === 1 ? '' : 's'} still need${open === 1 ? 's' : ''} a fix${unsure ? `, plus ${unsure}` : ''}.`
+      : unsure ? `The latest check finished. No proven problems, but ${unsure} remain.`
+      : 'The latest check finished. No open problems are in this list.',
+    detail: 'Proven fixed means Ari re-ran the tests after the fix and the problem was gone. It does not mean the whole app is safe.',
+    action: { label: 'See the problems', href: `/projects/${input.projectId}/findings` },
   };
 }

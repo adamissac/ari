@@ -45,7 +45,7 @@ export default function ProjectOverview() {
   });
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <PageTitle title="Overview" subtitle={selectedRepo?.full_name ?? 'No repository connected'} />
+      <PageTitle title="Overview" subtitle={selectedRepo?.full_name ?? 'No repository connected yet'} />
       <FixPath stops={stops} />
       {selectedRepo && (
         <section aria-labelledby="stranger-heading" className="flex min-w-0 flex-col gap-3">
@@ -62,11 +62,11 @@ export default function ProjectOverview() {
           No repository is connected. <Link className="text-brand hover:underline" href={`/projects/${project.id}/settings#connect-repo`}>Connect a repository</Link>.
         </Empty>
       ) : (
-        <Async resource={assessments} label="assessments">
+        <Async resource={assessments} label="checks">
           {assessmentPage => (
-            <Async resource={findings} label="findings">
+            <Async resource={findings} label="problems">
               {findingPage => (
-                <Async resource={snapshots} label="saved snapshots">
+                <Async resource={snapshots} label="code history">
                   {snapshotPage => {
                     const repoAssessments = assessmentPage.items.filter(assessment => assessment.repo_id === selectedRepo.id);
                     const repoFindings = findingPage.items;
@@ -105,7 +105,7 @@ export default function ProjectOverview() {
                             <>
                               <h2 className="text-xl font-semibold tracking-tight">{summary.headline}</h2>
                               <p className="mt-2 max-w-3xl text-sm text-muted">{summary.detail}</p>
-                              {scopes.status === 'error' && <div className="mt-3"><ErrorState error={scopes.error} onRetry={scopes.reload} context="Scope status unavailable" /></div>}
+                              {scopes.status === 'error' && <div className="mt-3"><ErrorState error={scopes.error} onRetry={scopes.reload} context="Could not load test permissions" /></div>}
                               {stale && <p role="status" className="mt-3 text-xs text-warn" data-testid="summary-stale">Could not refresh the latest records. The numbers above are from the last successful load and may be out of date.</p>}
                               <div className="mt-4"><Link href={summaryHref} className="inline-flex items-center rounded-lg bg-brand px-4 py-2 text-sm font-medium text-on-brand hover:bg-brand-deep">{summary.action.label}</Link></div>
                             </>
@@ -115,22 +115,22 @@ export default function ProjectOverview() {
                           <div data-testid="analytics-stats" className="grid grid-cols-2 sm:grid-cols-4">
                             <StatCell label="Commits checked" value={analytics.commitsChecked} />
                             <StatCell label="Checks run" value={analytics.checksRun} className="border-l border-line" />
-                            <StatCell label="Open findings" value={analytics.openFindings} className="border-t border-line sm:border-l sm:border-t-0" />
-                            <StatCell label="Fixes verified" value={analytics.fixesVerified} className="border-l border-t border-line sm:border-t-0" />
+                            <StatCell label="Open problems" value={analytics.openFindings} className="border-t border-line sm:border-l sm:border-t-0" />
+                            <StatCell label="Fixes proven" value={analytics.fixesVerified} className="border-l border-t border-line sm:border-t-0" />
                           </div>
                         </Panel>
                         <p className="-mt-4 text-xs text-faint">
                           From Ari&apos;s saved records for {selectedRepo.full_name}
-                          {truncated && <> · based on the latest {assessmentPage.items.length} checks and {findingPage.items.length} findings loaded</>}
+                          {truncated && <> · based on the latest {assessmentPage.items.length} checks and {findingPage.items.length} problems loaded</>}
                         </p>
                         <Panel title="Checks per day">
                           <ChecksChart days={analytics.checksPerDay} />
                         </Panel>
                         <div className="grid min-w-0 gap-6 lg:grid-cols-2">
-                          <Panel title="Findings by severity">
+                          <Panel title="Problems by how serious they are">
                             <BreakdownRows
                               rows={(Object.keys(analytics.bySeverity) as (SeverityLevel | 'unassessed')[]).map(level => ({
-                                label: level === 'unassessed' ? 'Unassessed' : SEVERITY[level].label,
+                                label: level === 'unassessed' ? 'Not rated' : SEVERITY[level].label,
                                 value: analytics.bySeverity[level],
                                 tone: level === 'critical' || level === 'high' ? 'var(--color-bad)'
                                   : level === 'medium' ? 'var(--color-warn)'
@@ -139,7 +139,7 @@ export default function ProjectOverview() {
                               }))}
                             />
                           </Panel>
-                          <Panel title="Findings by status">
+                          <Panel title="Problems by status">
                             <BreakdownRows rows={[
                               { label: 'Open', value: analytics.byStatusGroup.open, tone: 'var(--color-bad)' },
                               { label: 'Fixed', value: analytics.byStatusGroup.fixed, tone: 'var(--color-ok)' },
@@ -147,12 +147,12 @@ export default function ProjectOverview() {
                             ]} />
                           </Panel>
                         </div>
-                        <Panel title="Typical check duration">
+                        <Panel title="How long a check usually takes">
                           <p className="font-mono text-3xl font-semibold text-ink">{analytics.medianDurationMs === null ? '—' : durationLabel(analytics.medianDurationMs)}</p>
                           {analytics.medianDurationMs === null && <p className="mt-2 text-sm text-muted">No completed checks yet</p>}
                         </Panel>
-                        <Panel title="Top open findings">
-                          {analytics.topOpen.length === 0 ? <Empty>No open findings for this repository.</Empty> : (
+                        <Panel title="Most serious open problems">
+                          {analytics.topOpen.length === 0 ? <Empty>No open problems in this repository.</Empty> : (
                             <ul className="divide-y divide-line">
                               {analytics.topOpen.map(finding => <FindingRow key={finding.id} finding={finding} projectId={project.id} repoId={selectedRepo.id} />)}
                             </ul>
@@ -209,7 +209,7 @@ function BreakdownRows({ rows }: { rows: { label: string; value: number; tone: s
       {rows.map(row => (
         <li key={row.label} className="flex items-center gap-3 py-2.5 text-sm">
           <span className="w-24 shrink-0 text-muted">{row.label}</span>
-          <span className="h-1.5 min-w-0 flex-1 bg-panel-2" role="meter" aria-label={`${row.label} findings`} aria-valuemin={0} aria-valuemax={max} aria-valuenow={row.value}>
+          <span className="h-1.5 min-w-0 flex-1 bg-panel-2" role="meter" aria-label={`${row.label} problems`} aria-valuemin={0} aria-valuemax={max} aria-valuenow={row.value}>
             <span className="block h-full" style={{ width: `${row.value / max * 100}%`, backgroundColor: row.tone }} />
           </span>
           <span className="w-8 text-right font-mono text-ink">{row.value}</span>
@@ -227,7 +227,7 @@ function FindingRow({ finding, projectId, repoId }: { finding: Finding; projectI
         <span className="mt-1 block text-xs text-muted"><span className="font-mono">{shortSha(finding.commit_sha)}</span> · <Time iso={finding.updated_at} /></span>
       </Link>
       <span className="flex flex-wrap items-center gap-2">
-        {finding.severity ? <Badge view={SEVERITY[finding.severity.level]} /> : <span className="text-xs text-faint">unassessed</span>}
+        {finding.severity ? <Badge view={SEVERITY[finding.severity.level]} /> : <span className="text-xs text-faint">not rated</span>}
         <Badge view={FINDING_STATUS[finding.status]} />
       </span>
     </li>
