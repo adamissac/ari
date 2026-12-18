@@ -166,3 +166,18 @@ deploy logs after the change show why: a worker ends every assessment holding ab
 The image ships CPU-only torch and the retrained protocol-v1 policy
 (`rl-defense/results/protocol-v1-retrain/`); `start.sh` pins its path, topology and sha256.
 `POST /api/v1/projects/{id}/defense-recommendations` enqueues `rl_recommend`.
+
+## Test-only sign-in (off by default)
+
+For automated real-browser tests of a deployed copy without a GitHub account. Set both, and
+remove them to turn it off:
+
+- `TEST_LOGIN_TOKEN_SHA256`: SHA-256 hex digest of a random token of at least 32 characters
+  (`python -c "import secrets;print(secrets.token_urlsafe(32))"`, then `sha256sum`). The token
+  itself is never stored on the server; the test runner sends it as `X-Ari-Test-Token` to
+  `POST /api/v1/auth/test/login`.
+- `TEST_LOGIN_REPOS`: comma-separated `owner/name` the test user may connect. The Ari GitHub
+  App must be installed on them.
+
+The user is always `ari_test_user`. Preflight logs a warning while this is on. See
+`backend/backend/test_login.py` for the boundaries.
