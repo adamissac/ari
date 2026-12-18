@@ -62,7 +62,7 @@ it('rejects both sibling repositories and other commits', () => {
 it('shows an honest empty state instead of inventing work when nothing has run', () => {
   render(<CommitRunWorkspace assessmentId={null} repoId="repo_one" sha="abc" fullName="acme/one" />);
   expect(screen.getByText(/Nothing to review yet/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: '7 agents' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Security check' }));
   expect(screen.getByTestId('commit-agent-map').textContent).toContain('No replay yet');
 });
 
@@ -77,7 +77,7 @@ it('shows quick-read agent outcomes in a compact preview before revealing its re
   };
   render(<CommitRunWorkspace assessmentId={null} repoId="repo_one" sha="abc" fullName="acme/one" liveView={liveView} />);
 
-  fireEvent.click(screen.getByRole('tab', { name: '7 agents' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Security check' }));
   const summary = screen.getByTestId('commit-agent-summary');
   expect(screen.getByTestId('commit-agent-map').textContent).toContain('Preview · nothing executed');
   expect([...summary.querySelectorAll('li > span:first-child')].map(node => node.textContent)).toEqual([
@@ -96,7 +96,7 @@ it('can cancel the selected active run without leaving the commit', async () => 
   state.detail.assessment.state = 'FUNCTIONAL_REVIEW';
   state.cancel.mockResolvedValue({ cancelled: false });
   render(<CommitRunWorkspace assessmentId="asm_one" repoId="repo_one" sha="abc" fullName="acme/one" />);
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel assessment' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel check' }));
   expect((await screen.findByTestId('cancel-assessment-result')).textContent).toContain('Stop requested');
   expect(state.cancel).toHaveBeenCalledWith('asm_one');
 });
@@ -112,7 +112,7 @@ it('plays the recorded tool calls back on the sector map in saved order', () => 
     ],
   }] as unknown as AssessmentDetail['agent_runs'];
   render(<CommitRunWorkspace assessmentId="asm_one" repoId="repo_one" sha="abc" fullName="acme/one" />);
-  fireEvent.click(screen.getByRole('tab', { name: '7 agents' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Security check' }));
   expect(screen.getByTestId('commit-agent-summary').querySelectorAll('li')).toHaveLength(7);
   expect(screen.queryByTestId('demo-agent-now')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Watch the replay' }));

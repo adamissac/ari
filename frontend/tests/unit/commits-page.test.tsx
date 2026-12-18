@@ -49,7 +49,7 @@ it('merges GitHub and assessment-only commits and switches to the recorded agent
   render(<CommitsPage />);
   expect(screen.getByTestId(`commit-row-${'a'.repeat(40)}`)).toBeTruthy();
   expect(screen.getByTestId(`commit-row-${state.sha}`)).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: '7 agents' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Security check' }));
   const recordedMap = screen.getByTestId('commit-agent-map');
   expect(recordedMap.querySelector('.amap-grid-compact')).toBeNull();
   expect([...screen.getByTestId('commit-agent-summary').querySelectorAll('li > span:first-child')].map(node => node.textContent)).toEqual([
@@ -85,7 +85,7 @@ it('a commit with no proven problem is one line, and the filter hides it from Fo
   render(<CommitsPage />);
   expect(screen.getByTestId('commit-clean').textContent).toContain('No issues found');
   expect(screen.getByTestId('commit-clean').textContent).toContain('1 suspicion was flagged but not proven');
-  expect(screen.queryByRole('tab', { name: '7 agents' })).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Security check' })).toBeNull();
   expect(screen.getByTestId('commit-filter-found').textContent).toBe('Found something0');
   expect(screen.getByTestId('commit-filter-clean').textContent).toBe('No issues1');
   fireEvent.click(screen.getByTestId('commit-filter-found'));

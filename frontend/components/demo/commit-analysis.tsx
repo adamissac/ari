@@ -21,7 +21,7 @@ type Status = 'queued' | 'running' | 'done' | 'skipped' | 'failed';
 type Tab = 'review' | 'agents';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'review', label: 'Code review' },
-  { id: 'agents', label: '7 agents' },
+  { id: 'agents', label: 'Security check' },
 ];
 
 export interface Timeline {

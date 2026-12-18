@@ -44,7 +44,7 @@ export function AssessmentOutcome({
           <div className="flex flex-wrap items-center gap-4">
             <Link href={retry} className="inline-flex h-9 items-center rounded-lg bg-brand px-3.5 text-sm font-medium text-on-brand hover:bg-brand-deep" data-testid="outcome-retry">Start a new check of commit {shortSha(a.commit_sha)}</Link>
             {(a.state === 'BUDGET_EXHAUSTED' || a.error?.code === 'BUDGET_EXHAUSTED') && <Link href={`/projects/${projectId}/settings`} className="text-sm text-brand hover:underline">Assessment budget in Settings →</Link>}
-            {a.error?.code === 'SCOPE_DENIED' && <Link href={`/projects/${projectId}/scopes`} className="text-sm text-brand hover:underline">Authorized scopes →</Link>}
+            {a.error?.code === 'SCOPE_DENIED' && <Link href={`/projects/${projectId}/scopes`} className="text-sm text-brand hover:underline">Test permissions →</Link>}
           </div>
           <p className="text-xs text-muted">Starting again uses your project&apos;s approved sandbox testing scope; you confirm it before anything runs.</p>
         </div>

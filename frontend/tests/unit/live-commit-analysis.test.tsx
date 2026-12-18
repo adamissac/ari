@@ -55,7 +55,7 @@ it('renders a live analysis through every tab without claiming execution', () =>
 it('shows exactly two tabs, opens on review, and reveals the real-run slot only in agents', () => {
   render(<CommitAnalysis repo={repo} commit={commit} analysis={analysis} realRun={<p>real-run-slot</p>} />);
   const tabs = screen.getAllByRole('tab');
-  expect(tabs.map(tab => tab.textContent)).toEqual(['Code review', '7 agents']);
+  expect(tabs.map(tab => tab.textContent)).toEqual(['Code review', 'Security check']);
   expect(screen.getByTestId('demo-tab-review').getAttribute('aria-selected')).toBe('true');
   expect(screen.getByTestId('demo-tab-agents').getAttribute('aria-selected')).toBe('false');
   expect(screen.queryByText('real-run-slot')).toBeNull();

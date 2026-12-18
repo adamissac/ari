@@ -19,7 +19,7 @@ export function CancelButton({ id, onDone, compact = false }: { id: string; onDo
           setResult(cancelAssessmentResult(response.cancelled));
           onDone();
         } catch (err) { setError(err); } finally { setBusy(false); }
-      }}>Cancel assessment</Button>
+      }}>Cancel check</Button>
       {compact ? <details className="text-xs text-muted"><summary>About cancellation</summary><p className="mt-2" data-testid="cancel-assessment-note">{CANCEL_ASSESSMENT_NOTE}</p></details> : <p className="text-right text-xs text-muted" data-testid="cancel-assessment-note">{CANCEL_ASSESSMENT_NOTE}</p>}
       {result !== null && <p className="text-right text-xs text-ink" data-testid="cancel-assessment-result" role="status">{result}</p>}
       {error !== null && <ErrorState error={error} context="Cancel" />}

@@ -128,7 +128,7 @@ test('repo activity and commits stay scoped to seeded payments-lite data', async
     await page.goto(`/projects/${project()}/commits?repo=${repoId}&commit=${commit}`);
     await expect(page.getByRole('heading', { name: 'Commits', exact: true })).toBeVisible();
     await expect(page.getByTestId(`commit-row-${commit}`)).toBeVisible();
-    await page.getByRole('tab', { name: '7 agents', exact: true }).click();
+    await page.getByRole('tab', { name: 'Security check', exact: true }).click();
     const agents = page.getByTestId('agent-team');
     await expect(agents).toBeVisible();
     for (const agent of ['scout', 'probe', 'trace', 'diagnose', 'patch', 'verify', 'fortify']) {

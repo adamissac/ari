@@ -45,7 +45,7 @@ test('workspace design stays navigable and fits desktop and phone', async ({ bro
     await expect(page).toHaveURL(`/connect/${org}/${repo}`);
     await page.getByRole('link', { name: /Validate payment boundaries/ }).click();
     await expect(page.getByRole('tab')).toHaveCount(2);
-    await page.getByRole('tab', { name: '7 agents' }).click();
+    await page.getByRole('tab', { name: 'Security check' }).click();
     await expect(page.getByTestId('commit-agent-map')).toBeVisible();
     await expectNoSideScroll(page);
     if (screenshots) await page.screenshot({ animations: 'disabled', path: `${screenshots}/agents-${width}.png`, fullPage: true });

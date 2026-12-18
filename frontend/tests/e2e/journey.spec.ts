@@ -22,10 +22,10 @@ test('one real assessment from scope approval to verified patch', async ({ brows
   await alice.goto(`/projects/${project()}/scopes?repo=${repo()}`);
   await alice.getByLabel('Name').fill('payments-lite sandbox');
   await expect(alice.getByTestId('scope-selected-repo')).toContainText(env('E2E_REPO'));
-  await alice.getByRole('button', { name: 'Request scope' }).click();
+  await alice.getByRole('button', { name: 'Ask for permission' }).click();
   const scopeRow = alice.locator('[data-testid^="scope-"]').filter({ hasText: 'payments-lite sandbox' });
   await expect(scopeRow.getByText('Pending approval')).toBeVisible();
-  await expect(scopeRow.getByRole('button', { name: 'Approve scope' })).toBeEnabled();
+  await expect(scopeRow.getByRole('button', { name: 'Approve', exact: true })).toBeEnabled();
 
   // Bob approves it.
   await bob.goto(`/projects/${project()}/scopes?repo=${repo()}`);
@@ -33,16 +33,16 @@ test('one real assessment from scope approval to verified patch', async ({ brows
     .filter({ hasText: 'payments-lite sandbox' })
     .filter({ hasText: 'Pending approval' });
   const bobScopeId = await bobPendingScope.getAttribute('data-testid');
-  await bobPendingScope.getByRole('button', { name: 'Approve scope' }).click();
+  await bobPendingScope.getByRole('button', { name: 'Approve', exact: true }).click();
   const bobRow = bob.getByTestId(bobScopeId!);
   await expect(bobRow.getByText('Active')).toBeVisible();
 
   // Alice starts the assessment at the exact commit.
   await alice.goto(`/projects/${project()}/commits?repo=${env('E2E_REPO_ID')}`);
-  await alice.getByLabel('Authorized scope').selectOption({ label: 'payments-lite sandbox' });
-  await alice.getByLabel('Commit SHA').fill(env('E2E_COMMIT'));
+  await alice.getByLabel('Test permission').selectOption({ label: 'payments-lite sandbox' });
+  await alice.getByLabel('Commit ID').fill(env('E2E_COMMIT'));
   const assessmentStartedAt = Date.now() - 5000;
-  await alice.getByRole('button', { name: 'Start assessment' }).click();
+  await alice.getByRole('button', { name: 'Start a check' }).click();
   await alice.waitForURL(/\/assessments\/asm_/);
   const asmUrl = alice.url();
 

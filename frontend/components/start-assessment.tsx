@@ -57,14 +57,14 @@ export function StartAssessment({ onStarted }: { onStarted: () => void }) {
   };
 
   return (
-    <Panel title="Start an assessment" id="start-assessment">
+    <Panel title="Check a commit" id="start-assessment">
       <p className="mb-3 text-sm text-muted" data-testid="start-assessment-note">{START_ASSESSMENT_NOTE}</p>
       {!selectedRepo ? <Empty>Connect a repository first.</Empty> : (
         <>
           <p className="mb-3 text-sm text-muted">Repository <Mono className="text-ink">{selectedRepo.full_name}</Mono></p>
           <form onSubmit={submit} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Field label="Authorized scope" hint={scopes.status === 'ready' && selection.scopes.length === 0
-              ? 'No active scope covers this repository.'
+            <Field label="Test permission" hint={scopes.status === 'ready' && selection.scopes.length === 0
+              ? 'No approved test permission covers this repository yet.'
               : undefined}>
               <select className={inputClass} value={selection.scopeId} onChange={event => setScopeId(event.target.value)} required name="scope">
                 <option value="">Select…</option>
@@ -72,22 +72,22 @@ export function StartAssessment({ onStarted }: { onStarted: () => void }) {
               </select>
             </Field>
             {scopes.status === 'ready' && selection.scopes.length === 0 && (
-              <p className="text-xs text-muted sm:col-span-3">Request and approve a scope under <Link className="text-brand hover:underline" href={`/projects/${project.id}/scopes?repo=${encodeURIComponent(selectedRepo.id)}`}>More → Authorized scopes</Link>.</p>
+              <p className="text-xs text-muted sm:col-span-3">Ask for and approve one under <Link className="text-brand hover:underline" href={`/projects/${project.id}/scopes?repo=${encodeURIComponent(selectedRepo.id)}`}>More → Test permissions</Link>.</p>
             )}
-            <Field label="Commit SHA" hint="Blank = latest commit on the default branch.">
+            <Field label="Commit ID" hint="Leave blank to check the newest commit on your main branch.">
               <input className={`${inputClass} font-mono`} value={sha} onChange={event => setSha(cleanSha(event.target.value))} pattern="[0-9a-f]{7,40}" name="commit_sha" placeholder="optional" />
             </Field>
             <div className="flex items-end">
-              <Button type="submit" variant="primary" disabled={busy || !selection.scopeId || (sha !== '' && !SHA.test(sha))}>Start assessment</Button>
+              <Button type="submit" variant="primary" disabled={busy || !selection.scopeId || (sha !== '' && !SHA.test(sha))}>Start a check</Button>
             </div>
             {error !== null && <div className="sm:col-span-3">
-              <ErrorState error={error} context="Assessment not started" />
+              <ErrorState error={error} context="Check not started" />
               {conflict && <div className="mt-2 text-sm">
-                <p>Check the assessment list before starting a separate action. The previous key belongs to another request; retrying unchanged will keep returning this conflict.</p>
+                <p>This looks like a repeat of an earlier request. Look at the list of checks first: the earlier one may already be running.</p>
                 <Button type="button" className="mt-2" disabled={busy} onClick={() => { setKey(null); setError(null); }}>
-                  Prepare a new assessment action
+                  Start fresh
                 </Button>
-                <p className="mt-1 text-xs text-muted">This only resets the action key. Press Start assessment to submit a new action; it may create another assessment.</p>
+                <p className="mt-1 text-xs text-muted">Then press Start a check again. This may start a second check.</p>
               </div>}
             </div>}
           </form>

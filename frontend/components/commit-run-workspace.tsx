@@ -31,7 +31,7 @@ export interface LiveState { status: 'loading' | 'error' | 'ready'; error?: stri
 type Tab = 'review' | 'agents';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'review', label: 'Code review' },
-  { id: 'agents', label: '7 agents' },
+  { id: 'agents', label: 'Security check' },
 ];
 
 export function CommitRunWorkspace({ assessmentId, repoId, sha, fullName, liveView = null, liveState = null }: {

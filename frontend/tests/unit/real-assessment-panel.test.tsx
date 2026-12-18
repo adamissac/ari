@@ -32,7 +32,7 @@ it('lets an owner explicitly approve sandbox authorization and then offers the r
   });
   render(view());
   fireEvent.click(await screen.findByRole('button', { name: 'Approve sandbox authorization' }));
-  expect(await screen.findByRole('button', { name: 'Run the 7 agents' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Run the security check' })).toBeTruthy();
   expect(mocks.approveScope).toHaveBeenCalledWith('scp_test');
   expect(mocks.push).not.toHaveBeenCalled(); // Approval never starts or spends on an assessment.
 });
@@ -43,7 +43,7 @@ it('refreshes approval changes in place instead of staying stuck on pending', as
   expect(screen.getByRole('button', { name: 'Approve sandbox authorization' })).toBeTruthy();
   mocks.scopes.mockResolvedValue({ items: [{ ...scope, status: 'active' }], next_cursor: null });
   await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
-  expect(screen.getByRole('button', { name: 'Run the 7 agents' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Run the security check' })).toBeTruthy();
   expect(screen.queryByText('Loading…')).toBeNull();
 });
 
@@ -52,7 +52,7 @@ it('rechecks approval when returning from another tab', async () => {
   await screen.findByRole('button', { name: 'Approve sandbox authorization' });
   mocks.scopes.mockResolvedValue({ items: [{ ...scope, status: 'active' }], next_cursor: null });
   fireEvent.focus(window);
-  expect(await screen.findByRole('button', { name: 'Run the 7 agents' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Run the security check' })).toBeTruthy();
 });
 
 it('starts only this commit and stays in its workspace', async () => {
@@ -60,9 +60,9 @@ it('starts only this commit and stays in its workspace', async () => {
   mocks.scopes.mockResolvedValue({ items: [{ ...scope, status: 'active' }], next_cursor: null });
   mocks.startAssessment.mockResolvedValue({ id: 'asm_selected', repo_id: 'repo_test', commit_sha: 'a'.repeat(40), state: 'CREATED' });
   render(<RealAssessmentPanel org="alice" repo={repo} sha={'a'.repeat(40)} onConnected={vi.fn()} onRunSelected={selected} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Run the 7 agents' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Run the security check' }));
   await screen.findByText('Last run: Created');
-  expect(screen.queryByRole('button', { name: 'Run the 7 agents' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Run the security check' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Run again' })).toBeNull();
   expect(mocks.startAssessment).toHaveBeenCalledWith('prj_test', expect.objectContaining({ repo_id: 'repo_test', commit_sha: 'a'.repeat(40) }), expect.any(String));
   expect(selected).toHaveBeenCalledWith('asm_selected');
@@ -100,9 +100,9 @@ it('shows automatic mode without a manual start and switches to manual only afte
   render(view());
   const toggle = await screen.findByRole('switch', { name: 'Automatic runs' });
   await screen.findByText(/Waiting for an automatic run/);
-  expect(screen.queryByRole('button', { name: 'Run the 7 agents' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Run the security check' })).toBeNull();
   expect(mocks.startAssessment).not.toHaveBeenCalled();
   fireEvent.click(toggle);
-  expect(await screen.findByRole('button', { name: 'Run the 7 agents' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Run the security check' })).toBeTruthy();
   expect(mocks.updateRepository).toHaveBeenCalledWith('repo_test', { automatic_assessments: false });
 });

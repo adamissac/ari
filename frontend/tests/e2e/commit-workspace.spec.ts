@@ -40,7 +40,7 @@ test('organization → repository → commit keeps real agent work and replay in
   if (await automation.getAttribute('aria-checked') === 'true') await automation.click();
   await expect(automation).toHaveAttribute('aria-checked', 'false');
   const runAgain = panel.getByRole('button', { name: 'Run again', exact: true });
-  const runAgents = panel.getByRole('button', { name: 'Run the 7 agents', exact: true });
+  const runAgents = panel.getByRole('button', { name: 'Run the security check', exact: true });
   const accepted = page.waitForResponse(response => response.url().includes('/assessments') && response.request().method() === 'POST' && response.status() === 202);
   if (await runAgain.isVisible()) {
     await runAgain.click();
@@ -56,7 +56,7 @@ test('organization → repository → commit keeps real agent work and replay in
   const assessmentId = acceptedBody.assessment.id as string;
   await expect(panel).toContainText('Last run:');
   await expect(page).toHaveURL(`${base}/commit/${sha}`);
-  await page.getByRole('tab', { name: '7 agents', exact: true }).click();
+  await page.getByRole('tab', { name: 'Security check', exact: true }).click();
   const map = page.getByTestId('commit-agent-map');
   await expect(page.getByTestId('commit-agent-summary')).toBeVisible();
   await page.getByRole('button', { name: 'Watch the replay' }).click();
@@ -85,7 +85,7 @@ test('organization → repository → commit keeps real agent work and replay in
     await expect(page.getByTestId('commit-reviewer')).toBeVisible();
     await page.screenshot({ path: `${screenshotDir}/commit-review-${width}.png`, fullPage: true });
 
-    await page.getByRole('tab', { name: '7 agents', exact: true }).click();
+    await page.getByRole('tab', { name: 'Security check', exact: true }).click();
     const summary = page.getByTestId('commit-agent-summary');
     await expect(summary).toBeVisible();
     await expect(page.getByRole('button', { name: 'Watch the replay' })).toHaveAttribute('aria-expanded', 'false');
@@ -103,7 +103,7 @@ test('organization → repository → commit keeps real agent work and replay in
   }
   await page.goto(`${base}/commit/${otherSha}`);
   await expect(page.getByRole('heading', { name: 'A different commit' })).toBeVisible();
-  await page.getByRole('tab', { name: '7 agents', exact: true }).click();
+  await page.getByRole('tab', { name: 'Security check', exact: true }).click();
   const previewMap = page.getByTestId('commit-agent-map');
   const previewSummary = page.getByTestId('commit-agent-summary');
   if (await previewSummary.isVisible()) {

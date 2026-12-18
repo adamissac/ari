@@ -7,10 +7,10 @@ import { effectiveScopeStatus } from '@/lib/status';
 describe('start assessment note', () => {
   it('names the enqueue and does not claim merge, deploy, or a secure finish', () => {
     expect(START_ASSESSMENT_NOTE).toContain('Queues a check');
-    expect(START_ASSESSMENT_NOTE).toContain('approved scope');
+    expect(START_ASSESSMENT_NOTE).toContain('test permission you approved');
     expect(START_ASSESSMENT_NOTE).toContain('never merges');
     expect(START_ASSESSMENT_NOTE).toContain('deploy');
-    expect(START_ASSESSMENT_NOTE).toContain('not proof of security');
+    expect(START_ASSESSMENT_NOTE).toContain('not proof that nothing is wrong');
   });
 });
 

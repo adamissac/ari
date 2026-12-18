@@ -191,7 +191,7 @@ export function RealAssessmentPanel({
           )}
           {data.status === 'ready' && !data.automatic && !latest && scopeState?.kind === 'active' && (
             <>
-              <button type="button" className="rounded-lg bg-brand px-3 py-2 text-sm font-medium text-on-brand hover:bg-brand-deep disabled:opacity-50" disabled={busy} onClick={() => void startAssessment(data.projectId, scopeState.scope.id)}>Run the 7 agents</button>
+              <button type="button" className="rounded-lg bg-brand px-3 py-2 text-sm font-medium text-on-brand hover:bg-brand-deep disabled:opacity-50" disabled={busy} onClick={() => void startAssessment(data.projectId, scopeState.scope.id)}>Run the security check</button>
               <span className="text-xs text-white/50">Uses real Claude spend.</span>
             </>
           )}

@@ -43,16 +43,16 @@ test('a conflicting action requires explicit preparation before a single new sub
   });
   await alice.goto(`/projects/${project.id}/commits?repo=${encodeURIComponent(repo.id)}`);
   await expect(alice.getByTestId('repo-switcher')).toContainText('owned/conflict-recovery');
-  await alice.getByLabel('Authorized scope').selectOption(scope.id);
-  await alice.getByLabel('Commit SHA').fill(env('E2E_COMMIT'));
-  const start = alice.getByRole('button', { name: 'Start assessment' });
+  await alice.getByLabel('Test permission').selectOption(scope.id);
+  await alice.getByLabel('Commit ID').fill(env('E2E_COMMIT'));
+  const start = alice.getByRole('button', { name: 'Start a check' });
   await start.click();
   await expect(alice.getByTestId('error-state')).toContainText('IDEMPOTENCY_CONFLICT');
   await start.click();
   await expect.poll(() => keys.length).toBe(2);
   await expect(start).toBeEnabled();
   expect(keys[1]).toBe(keys[0]); expect(accepted).toHaveLength(1);
-  await alice.getByRole('button', { name: 'Prepare a new assessment action' }).click();
+  await alice.getByRole('button', { name: 'Start fresh' }).click();
   expect(keys).toHaveLength(2); // preparing alone sends nothing
   await start.click();
   await alice.waitForURL(/\/assessments\/asm_/);
