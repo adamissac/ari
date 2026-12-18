@@ -71,7 +71,7 @@ All production Live check tests are limited to verifying its disabled state.
 | Area | Work starting | Paths under `backend/backend/` |
 |---|---|---|
 | Workers and queue | Worker lifecycle, recovery and shutdown | `worker_pool.py`, `worker.py` |
-| Scan status | Reconcile failed, cancelled and completed runs with the progress users see | `api/assessments.py`, status handling only |
+| Scan status | Reconcile failed, cancelled and completed runs with the progress users see | `api/routes.py`, assessment status and events only |
 | Fix it | Check repeat requests and repair status with saved results | `api/fixes.py` |
 | Live check | Verify the off switch and cancellation or cleanup of stale state | `api/live_check.py`, `live_check.py` lifecycle only |
 | Webhooks | Verify delivery, deduplication and failure recovery | `api/webhooks.py`, `redeliver.py` |
