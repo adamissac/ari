@@ -542,10 +542,10 @@ def decide(
             else f"your {_n(plan.fixes)} proven {_plural(plan.fixes, 'fix', 'fixes')} {this}"
         )
         return Decision(False, f"You've used {what}. Buy more fixes or upgrade.", "fixes")
-    left = plan.fixes - u.fixes_used
+    fixes_left = plan.fixes - u.fixes_used
     return Decision(
         True,
-        f"Within your {plan.label} plan: {left} proven {_plural(left, 'fix', 'fixes')} left {this}.",
+        f"Within your {plan.label} plan: {fixes_left} proven {_plural(fixes_left, 'fix', 'fixes')} left {this}.",
     )
 
 

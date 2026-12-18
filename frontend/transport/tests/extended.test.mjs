@@ -141,6 +141,20 @@ test('automation status is validated and keeps every reason', async () => {
   }
 });
 
+test('usage summary is validated: counts, plan and month', async () => {
+  const body = {
+    org_id: 'org_1', plan: 'starter', plan_label: 'Starter', period: 'month', month: '2026-12',
+    lines_used: 1200, lines_allowed: 100000, checks_used: 2, checks_allowed: null, checks_measuring: 0,
+    fixes_used: 1, fixes_allowed: 10, apps_used: 1, apps_allowed: 1, limits_enforced: false, message: null,
+  };
+  const ok = await client(() => json(body)).usage();
+  assert.equal(ok.lines_used, 1200);
+  assert.equal(ok.lines_allowed, 100000);
+  for (const bad of [{ ...body, plan: 'gold' }, { ...body, lines_used: -1 }, { ...body, month: 'December' }, { ...body, fixes_allowed: undefined }]) {
+    await assert.rejects(client(() => json(bad)).usage(), ProtocolError);
+  }
+});
+
 test('repository commits are validated: full SHAs and https links only', async () => {
   const commit = { sha: 'a'.repeat(40), message: 'feat: x', author: 'alice', committed_at: '2026-10-17T00:00:00Z', html_url: 'https://github.com/acme/shop/commit/aaa' };
   const ok = await client(() => json({ items: [commit], next_cursor: null, available: true, reason: null })).repositoryCommits('rep_12345678');
