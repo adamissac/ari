@@ -11,10 +11,10 @@ import { groupByOrg } from '@/lib/github-orgs';
 import { useResource } from '@/lib/use-resource';
 
 const PERMISSIONS: Array<[string, string]> = [
-  ['Contents: read & write', 'Reads code to review. Writes only the build-recipe PR and fixes you approve'],
+  ['Contents: read & write', 'Reads your code to check it. Writes only the start-up file Ari proposes and fixes you approve'],
   ['Pull requests: read & write', 'Opens those PRs and leaves review comments if you turn them on'],
   ['Metadata: read-only', 'Repository names, branches and visibility'],
-  ['Events: push, pull request, repository', 'Used only for reviews you enable. Automatic reviews are off by default'],
+  ['Events: push, pull request, repository', 'Tells Ari when you push, so it can check again. Off until you turn it on'],
 ];
 
 /** After GitHub sign-in: choose the organization (App installation account) to work in. */
@@ -24,7 +24,7 @@ export default function ConnectOrgsPage() {
   return (
     <SetupLayout current={1}>
       <div className="flex min-w-0 flex-col gap-6" data-testid="connect-orgs">
-        <PageTitle title="Organizations" subtitle="Choose an organization to see its repositories" actions={<RefreshFromGitHub />} />
+        <PageTitle title="Organizations" subtitle="Pick the GitHub account or organization that owns your app." actions={<RefreshFromGitHub />} />
         {list.status === 'loading' && <Loading label="Loading your GitHub organizations" />}
         {list.status === 'error' && <ErrorState error={list.error} onRetry={list.reload} context="Could not list your GitHub repositories" />}
         {list.status === 'ready' && (() => {
@@ -80,9 +80,9 @@ export default function ConnectOrgsPage() {
         </section>
         <Details summary="What happens when you connect a repository">
           <ol className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="What happens next" data-testid="connect-next-steps">
-            <li className="rounded-lg border border-line p-3"><p className="font-medium text-ink">1 · Nothing runs yet</p><p className="mt-1 text-muted">Connecting records the repository. If it has no build recipe, Ari proposes one as a pull request on <code className="font-mono text-xs">ari/build-recipe</code>. No tests run and nothing is pushed to your default branch.</p></li>
-            <li className="rounded-lg border border-line p-3"><p className="font-medium text-ink">2 · You answer setup questions</p><p className="mt-1 text-muted">Including sandbox testing approval and how verified fixes reach you. Automatic reviews stay off unless you turn them on.</p></li>
-            <li className="rounded-lg border border-line p-3"><p className="font-medium text-ink">3 · You start the first check</p><p className="mt-1 text-muted">The agents review one commit in an isolated copy and record findings with evidence. You approve any fix before it is built.</p></li>
+            <li className="rounded-lg border border-line p-3"><p className="font-medium text-ink">1 · Nothing runs yet</p><p className="mt-1 text-muted">Ari remembers the repository. If it needs a start-up file to run your app, it proposes one as a pull request. No tests run and nothing changes on your main branch.</p></li>
+            <li className="rounded-lg border border-line p-3"><p className="font-medium text-ink">2 · You answer setup questions</p><p className="mt-1 text-muted">Including whether Ari may test a throwaway copy, and how fixes reach you. Push checks stay off unless you turn them on.</p></li>
+            <li className="rounded-lg border border-line p-3"><p className="font-medium text-ink">3 · You start the first check</p><p className="mt-1 text-muted">Ari checks one commit on a throwaway copy and lists what it proved, in plain words. You decide what happens with each fix.</p></li>
           </ol>
         </Details>
       </div>

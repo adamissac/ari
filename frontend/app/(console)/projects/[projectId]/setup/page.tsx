@@ -355,7 +355,7 @@ function Walkthrough({
                   </div>
                   {runError !== null && (
                     <div className="mt-3 flex flex-col gap-2" data-testid="setup-start-failed">
-                      <ErrorState error={runError} onRetry={() => void startAssessment()} context="The first assessment did not start" />
+                      <ErrorState error={runError} onRetry={() => void startAssessment()} context="The first check did not start" />
                       <p className="text-sm text-muted">
                         Your setup choices are saved. You can retry, re-check GitHub access from{' '}
                         <Link className="font-semibold text-brand" href="/connect">Organizations → Refresh from GitHub</Link>, or finish setup and start a review later from{' '}
@@ -363,7 +363,7 @@ function Walkthrough({
                       </p>
                     </div>
                   )}
-                  {startedAssessmentId && <p role="status" className="mt-3 text-sm text-ok">Assessment started. <Link className="font-semibold text-brand" href={`/projects/${project.id}/assessments/${startedAssessmentId}?repo=${encodeURIComponent(repo.id)}`}>Open assessment</Link></p>}
+                  {startedAssessmentId && <p role="status" className="mt-3 text-sm text-ok">Check started. <Link className="font-semibold text-brand" href={`/projects/${project.id}/assessments/${startedAssessmentId}?repo=${encodeURIComponent(repo.id)}`}>Watch it run</Link></p>}
                 </>
               )}
             </div>

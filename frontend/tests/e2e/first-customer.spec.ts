@@ -44,7 +44,7 @@ test('a failed first assessment explains recovery, then findings, analytics, and
     : route.continue());
   await page.getByRole('button', { name: /Start the first check now/ }).click();
   const failed = page.getByTestId('setup-start-failed');
-  await expect(failed).toContainText('The first assessment did not start');
+  await expect(failed).toContainText('The first check did not start');
   await expect(failed.getByTestId('error-recovery')).toContainText('nothing was started');
   await expect(failed.getByRole('link', { name: /Refresh from GitHub/ })).toHaveAttribute('href', '/connect');
   await expect(failed.getByRole('link', { name: 'Checked commits' })).toHaveAttribute('href', `/projects/${projectId}/commits?${repoQuery}#start-assessment`);

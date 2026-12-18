@@ -101,7 +101,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   if (state.status === 'error') {
     return (
       <div className="mx-auto max-w-lg p-10">
-        <ErrorState error={state.error} onRetry={refresh} context="Session check failed" />
+        <ErrorState error={state.error} onRetry={refresh} context="Could not check whether you are signed in" />
       </div>
     );
   }
@@ -126,8 +126,8 @@ function SignIn({ onSignedIn }: { onSignedIn: (me: MeResponse) => void }) {
   };
   return (
     <AuthStage
-      title="Sign in to your workspace"
-      subtitle="Connect GitHub to pick an organization, a repository and the commits to assess"
+      title="Sign in to check your app"
+      subtitle="Sign in with GitHub, then pick the repository your app lives in."
       testId="signin"
       footnote={<><LockIcon /><span>Signing in only reads your GitHub profile. You choose which repositories {BRAND_NAME} can open when you install its GitHub App. No token is kept in your browser.</span></>}
     >

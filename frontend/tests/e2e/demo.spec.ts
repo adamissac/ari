@@ -47,7 +47,7 @@ test('the access-code demo walks the real signed-in flow on simulated, offline d
   await expect(page.getByText('PR opened')).toBeVisible();
   await answerSetupSteps(page);
   await page.getByRole('button', { name: 'Start the first check now' }).click();
-  await expect(page.getByText('Assessment started.')).toBeVisible();
+  await expect(page.getByText('Check started.')).toBeVisible();
 
   // The paused recorded check on payments-api: approve the fix, then watch the agents finish.
   await page.goto(`/projects/${projectId}?repo=${repoId}`);
