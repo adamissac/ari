@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -27,6 +28,16 @@ def verify_signature(secret: bytes, raw_body: bytes, header: str | None) -> bool
 def sign(secret: bytes, raw_body: bytes) -> str:
     """Produce a valid signature header (local fixtures and replay tooling)."""
     return "sha256=" + hmac.new(secret, raw_body, hashlib.sha256).hexdigest()
+
+
+def _object(response: httpx.Response) -> dict[str, Any]:
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise httpx.DecodingError("invalid GitHub JSON") from exc
+    if not isinstance(data, dict):
+        raise httpx.DecodingError("missing GitHub response object")
+    return data
 
 
 class GitHubNotConfigured(RuntimeError):
@@ -99,9 +110,11 @@ class GitHubApp:
             | ({"repositories": [repository]} if repository else {}),
         )
         r.raise_for_status()
-        data = r.json()
-        self._tokens[key] = _Token(data["token"], time.time() + 3000)
-        return data["token"]
+        token = _object(r).get("token")
+        if not isinstance(token, str) or not token.strip():
+            raise httpx.DecodingError("missing GitHub installation token")
+        self._tokens[key] = _Token(token, time.time() + 3000)
+        return token
 
     def open_pull_request(
         self, installation_id: int, full_name: str, *, head: str, base: str, title: str, body: str
@@ -308,7 +321,7 @@ class GitHubApp:
         if r.status_code == 404:
             return None
         r.raise_for_status()
-        return r.json()
+        return _object(r)
 
     def repo_installation_id(self, full_name: str) -> int | None:
         """This App's installation id for a repository, or None when it is not installed."""
@@ -328,24 +341,11 @@ class GitHubApp:
 
     def installation_repositories(self, installation_id: int) -> list[dict[str, Any]]:
         """List repositories selected for one installation, capped at 1000."""
-        repos: list[dict[str, Any]] = []
-        for page in range(1, 11):
-            data = self._get(installation_id, "/installation/repositories", per_page=100, page=page)
-            batch = data.get("repositories") or []
-            for repo in batch:
-                full_name = repo.get("full_name")
-                if isinstance(full_name, str):
-                    repos.append(
-                        {
-                            "full_name": full_name,
-                            "installation_id": installation_id,
-                            "default_branch": repo.get("default_branch") or "main",
-                            "private": bool(repo.get("private")),
-                        }
-                    )
-            if len(batch) < 100:
-                break
-        return repos
+
+        def fetch(page: int) -> Any:
+            return self._get(installation_id, "/installation/repositories", per_page=100, page=page)
+
+        return [_repository(repo, installation_id) for repo in _pages(fetch, "repositories")]
 
     def compare_commits(
         self, installation_id: int, full_name: str, base: str, head: str
@@ -413,6 +413,55 @@ class GitHubApp:
         return self._get(installation_id, f"/repos/{full_name}/commits/{sha}")
 
 
+def _pages(fetch: Callable[[int], Any], key: str) -> list[dict[str, Any]]:
+    """Never interpret an incomplete provider response as confirmed removal."""
+    out: list[dict[str, Any]] = []
+    expected = None
+    for page in range(1, 11):
+        try:
+            data = fetch(page)
+        except ValueError as exc:
+            raise httpx.DecodingError("invalid GitHub page") from exc
+        batch = data.get(key) if isinstance(data, dict) else None
+        if not isinstance(batch, list) or not all(isinstance(row, dict) for row in batch):
+            raise httpx.DecodingError("invalid GitHub installation page")
+        out.extend(batch)
+        total = data.get("total_count")
+        if total is not None and (type(total) is not int or total < len(out)):
+            raise httpx.DecodingError("inconsistent GitHub page count")
+        if page == 1:
+            expected = total
+        elif total != expected:
+            raise httpx.DecodingError("GitHub listing changed during pagination")
+        if len(batch) < 100:
+            if total is not None and total != len(out):
+                raise httpx.DecodingError("incomplete GitHub repository list")
+            break
+        if total == len(out):
+            break
+    return out
+
+
+def _repository(repo: dict[str, Any], inst_id: int) -> dict[str, Any]:
+    name = repo.get("full_name")
+    branch = repo.get("default_branch")
+    private = repo.get("private")
+    if (
+        not isinstance(name, str)
+        or name.count("/") != 1
+        or not all(name.split("/"))
+        or type(private) is not bool
+        or (branch is not None and not isinstance(branch, str))
+    ):
+        raise httpx.DecodingError("invalid GitHub repository metadata")
+    return {
+        "full_name": name,
+        "installation_id": inst_id,
+        "default_branch": branch or "main",
+        "private": private,
+    }
+
+
 def user_repositories(
     access_token: str, settings: Settings | None = None, client: httpx.Client | None = None
 ) -> list[dict[str, Any]]:
@@ -423,7 +472,10 @@ def user_repositories(
     installed on. Capped at 1000 repositories.
     """
     s = settings or get_settings()
-    http = client or httpx.Client(base_url=s.github_api_url, timeout=20.0)
+    if client is None:
+        with httpx.Client(base_url=s.github_api_url, timeout=20.0) as http:
+            return user_repositories(access_token, settings=s, client=http)
+    http = client
     headers = {
         "Authorization": f"Bearer {access_token}",
         "Accept": "application/vnd.github+json",
@@ -431,30 +483,22 @@ def user_repositories(
     }
 
     def pages(path: str, key: str) -> list[dict[str, Any]]:
-        out: list[dict[str, Any]] = []
-        for page in range(1, 11):
+        def fetch(page: int) -> Any:
             r = http.get(path, params={"per_page": 100, "page": page}, headers=headers)
             r.raise_for_status()
-            batch = r.json().get(key) or []
-            out.extend(batch)
-            if len(batch) < 100:
-                break
-        return out
+            return r.json()
+
+        return _pages(fetch, key)
 
     repos: list[dict[str, Any]] = []
     for inst in pages("/user/installations", "installations"):
         inst_id = inst.get("id")
-        if not isinstance(inst_id, int):
+        if type(inst_id) is not int or not 0 < inst_id < 2**63:
+            raise httpx.DecodingError("invalid GitHub installation identity")
+        if inst.get("suspended_at") is not None:
             continue
         for repo in pages(f"/user/installations/{inst_id}/repositories", "repositories"):
-            name = repo.get("full_name")
-            if isinstance(name, str):
-                repos.append(
-                    {
-                        "full_name": name,
-                        "installation_id": inst_id,
-                        "default_branch": repo.get("default_branch") or "main",
-                        "private": bool(repo.get("private")),
-                    }
-                )
-    return repos[:1000]
+            repos.append(_repository(repo, inst_id))
+            if len(repos) == 1000:
+                return repos
+    return repos

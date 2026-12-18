@@ -17,6 +17,7 @@ from security_agents.checks.supabase_fix import (
     prove_policy_fix,
     prove_rls_fix,
 )
+from security_agents.checks.supabase_pr import render_fix_pr
 from security_agents.checks.supabase_static import scan
 
 pgserver = pytest.importorskip("pgserver")
@@ -85,18 +86,49 @@ def test_the_fix_is_proven_on_a_real_database(tmp_path: Path, dsn: str) -> None:
     assert proof.before == {
         "anon_reads": 2,
         "anon_updates": 2,
+        "anon_inserts": 2,
+        "anon_deletes": 2,
+        "alice_inserts_own_rows": 1,
+        "alice_inserts_bobs_rows": 1,
+        "alice_deletes_own_rows": 1,
+        "alice_deletes_bobs_rows": 1,
+        "bob_inserts_own_rows": 1,
+        "bob_inserts_alices_rows": 1,
+        "bob_deletes_own_rows": 1,
+        "bob_deletes_alices_rows": 1,
         "alice_reads_owners": ["alice", "bob"],
         "alice_updates_bobs_rows": 1,
+        "bob_reads_owners": ["alice", "bob"],
+        "bob_updates_alices_rows": 1,
+        "bob_updates_own_rows": 1,
         "alice_updates_own_rows": 1,
     }
     # Strangers lose access; the owner keeps reading and changing their own row.
     assert proof.after == {
         "anon_reads": 0,
         "anon_updates": 0,
+        "anon_inserts": 0,
+        "anon_deletes": 0,
+        "alice_inserts_own_rows": 1,
+        "alice_inserts_bobs_rows": 0,
+        "alice_deletes_own_rows": 1,
+        "alice_deletes_bobs_rows": 0,
+        "bob_inserts_own_rows": 1,
+        "bob_inserts_alices_rows": 0,
+        "bob_deletes_own_rows": 1,
+        "bob_deletes_alices_rows": 0,
         "alice_reads_owners": ["alice"],
         "alice_updates_bobs_rows": 0,
+        "bob_reads_owners": ["bob"],
+        "bob_updates_alices_rows": 0,
+        "bob_updates_own_rows": 1,
         "alice_updates_own_rows": 1,
     }
+
+    pr = render_fix_pr([(fix, proof)], head_sha="a" * 40)
+    assert pr and "Rows visible to Bob by owner — Alice, Bob → Bob" in pr.body
+    assert "| Visitor | 2 → 0 | 2 → 0 | 2 → 0 |" in pr.body
+    assert "| Bob, own | 1 → 1 | 1 → 1 | 1 → 1 |" in pr.body
     # The new migration really sorts last, so Supabase would apply it after the table exists.
     (root / fix.path).write_text(fix.sql, encoding="utf-8")
     assert scan(root).exposures == []
@@ -119,7 +151,7 @@ def test_a_wrong_fix_is_not_proven(tmp_path: Path, dsn: str) -> None:
     proof = prove_rls_fix(dsn, root, broken)
     assert not proof.proven
     assert "after the fix a user does not see exactly their own rows" in proof.problems
-    assert "after the fix a user can change another user's rows" in proof.problems
+    assert "after the fix someone can still update another user's row" in proof.problems
 
 
 LOVABLE = (
@@ -170,6 +202,12 @@ def test_an_open_write_policy_gets_an_owner_only_fix_proven(tmp_path: Path, dsn:
     assert proof.before["anon_updates"] == 2 and proof.before["alice_updates_bobs_rows"] == 1
     assert proof.after["anon_updates"] == 0 and proof.after["alice_updates_bobs_rows"] == 0
     assert proof.after["alice_updates_own_rows"] == 1
+    pr = render_fix_pr([(fix, proof)], head_sha="a" * 40)
+    assert pr
+    summary = pr.body.split("<details>")[0]
+    assert "**Still public.**" in summary and "personal fields" in summary
+    assert "Only owners could edit their rows." in summary
+    assert "shared lists" not in summary
     assert proof.after["anon_reads"] == 2  # the public read the app asked for is kept
     (root / fix.path).write_text(fix.sql, encoding="utf-8")
     assert [e.kind for e in scan(root).exposures] == []
@@ -186,3 +224,82 @@ def test_an_open_write_policy_without_an_owner_is_left_to_a_person(tmp_path: Pat
     )
     result = draft_policy_fix(root, "settings")
     assert isinstance(result, NoFix) and "a person must decide" in result.reason
+
+
+@pytest.mark.parametrize(("command", "condition"), [("insert", "with check"), ("delete", "using")])
+def test_single_action_preserves_other_restrictions(
+    tmp_path: Path, dsn: str, command: str, condition: str
+) -> None:
+    sql = PROFILES.replace("for update using", f"for {command} {condition}")
+    root = _repo(tmp_path, {"1.sql": sql})
+    fix = draft_policy_fix(root, "profiles")
+    assert isinstance(fix, PolicyFix)
+    proof = prove_policy_fix(dsn, root, fix)
+    assert proof.proven, proof.problems
+    pr = render_fix_pr([(fix, proof)], head_sha="a" * 40)
+    verb = "create" if command == "insert" else "delete"
+    assert pr and f"Only owners could {verb} their rows." in pr.body
+    assert "could edit" not in pr.body
+    assert proof.before[f"anon_{command}s"] == 2
+    assert proof.after[f"anon_{command}s"] == 0
+    for user in ("alice", "bob"):
+        assert proof.after[f"{user}_{command}s_own_rows"] == 1
+        assert proof.after[f"{user}_updates_own_rows"] == 0
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("select count(*) from public.profiles").fetchone() == (2,)
+
+
+@pytest.mark.parametrize("command", ["insert", "delete"])
+def test_proof_rejects_lost_owner_access(tmp_path: Path, dsn: str, command: str) -> None:
+    from dataclasses import replace
+
+    root = _repo(tmp_path, {"1.sql": NOTES})
+    fix = draft_rls_fix(root, "notes")
+    assert isinstance(fix, RlsFix)
+    broken = replace(fix, sql=fix.sql + f'drop policy "notes: owners {command}" on public.notes;')
+    proof = prove_rls_fix(dsn, root, broken)
+    assert not proof.proven
+    assert f"bob: unexpected {command} access to their own row" in proof.problems
+
+
+def test_shared_reads_are_distinct_from_public_reads(tmp_path: Path, dsn: str) -> None:
+    sql = PROFILES.replace("for select using", "for select to authenticated using")
+    root = _repo(tmp_path, {"1.sql": sql})
+    fix = draft_policy_fix(root, "profiles")
+    assert isinstance(fix, PolicyFix)
+    proof = prove_policy_fix(dsn, root, fix)
+    assert proof.proven, proof.problems
+    pr = render_fix_pr([(fix, proof)], head_sha="a" * 40)
+    assert pr and "Shared reads remain" in pr.body
+    assert "Still public" not in pr.body and "personal fields" not in pr.body
+
+
+@pytest.mark.parametrize(
+    ("latest", "expected"),
+    [
+        ("20261231_more.sql", "20270101000000"),
+        ("20240228235959_more.sql", "20240229000000"),
+        ("20251231235959_more.sql", "20260101000000"),
+        ("20251102123059_more.sql", "20251102123100"),
+    ],
+)
+def test_draft_runs_last_across_calendar_boundaries(tmp_path: Path, latest: str, expected: str) -> None:
+    root = _repo(tmp_path, {"20240101000000_init.sql": NOTES, latest: "-- later"})
+    fix = draft_rls_fix(root, "notes")
+    assert isinstance(fix, RlsFix)
+    assert Path(fix.path).name.startswith(expected + "_")
+    assert Path(fix.path).name > latest
+
+
+def test_mixed_versions_on_same_day(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {"20250301_init.sql": PROFILES, "20250301120000_more.sql": "-- later"})
+    fix = draft_policy_fix(root, "profiles")
+    assert isinstance(fix, PolicyFix)
+    assert Path(fix.path).name.startswith("20250302000000_")
+
+
+@pytest.mark.parametrize("name", ["20260230121212_bad.sql", "99991231235959_last.sql", "9_later.sql"])
+def test_no_unsafe_order_guess(tmp_path: Path, name: str) -> None:
+    root = _repo(tmp_path, {name: NOTES + PROFILES})
+    assert isinstance(draft_rls_fix(root, "notes"), NoFix)
+    assert isinstance(draft_policy_fix(root, "profiles"), NoFix)
