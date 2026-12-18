@@ -25,18 +25,23 @@ const plexMono = localFont({ src: [
   { path: './fonts/ibm-plex-mono-latin-600-normal.woff2', weight: '600', style: 'normal' },
 ], display: 'swap', variable: '--font-ibm-plex-mono' });
 
+const DESCRIPTION = 'Built your app with Lovable, Cursor or Claude Code? Ari checks it the way a stranger would, shows in plain words what anyone can see, and opens a pull request with a fix tested on a throwaway copy of your database.';
+const SHARE_TITLE = `${BRAND_NAME}: see what strangers can see in your app, and fix it`;
+const SHARE_DESCRIPTION = 'A safety net for apps built with AI tools. Ari finds what is exposed, explains it in plain words, and sends a tested fix as a pull request.';
+
 export const metadata: Metadata = {
-  title: `${BRAND_NAME} Console`,
-  description: 'Code intelligence, functional review, seven-agent security investigation and monitoring — backed by persisted evidence.',
+  title: `${BRAND_NAME}: a safety net for apps built with AI`,
+  description: DESCRIPTION,
   openGraph: {
-    title: `${BRAND_NAME} — Find the flaw. Prove the fix.`,
+    title: SHARE_TITLE,
     siteName: BRAND_NAME,
-    description: 'Code intelligence, review, repair and independent verification.',
+    description: SHARE_DESCRIPTION,
+    type: 'website',
   },
   twitter: {
     card: 'summary',
-    title: `${BRAND_NAME} — Find the flaw. Prove the fix.`,
-    description: 'Code intelligence, review, repair and independent verification.',
+    title: SHARE_TITLE,
+    description: SHARE_DESCRIPTION,
   },
 };
 

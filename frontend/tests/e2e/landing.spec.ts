@@ -48,9 +48,9 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 1024, height: 76
     page.on('pageerror', error => errors.push(error.message));
     await page.setViewportSize(viewport);
     await page.goto('/'); // public: no sign-in needed
-    await expect(page).toHaveTitle('ARI Console');
+    await expect(page).toHaveTitle('ARI: a safety net for apps built with AI');
     await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute('content', 'ARI');
-    await expect(page.locator('meta[name="twitter:title"]')).toHaveAttribute('content', 'ARI — Find the flaw. Prove the fix.');
+    await expect(page.locator('meta[name="twitter:title"]')).toHaveAttribute('content', 'ARI: see what strangers can see in your app, and fix it');
     const heading = page.getByRole('heading', { level: 1 });
     await expect(heading).toHaveText('See what a stranger can see in your app.');
     await expect(page.locator('.hero-content p.hero-plain-sub')).toContainText('opens a pull request with the fix');
