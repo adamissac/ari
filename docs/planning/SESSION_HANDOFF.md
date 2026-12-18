@@ -30,6 +30,30 @@ adds an entry before ending.
 - **Not done:** no PR, no merge, no deploy. The 7xx MB production figure comes from the logs; it was
   not reproduced locally (no production repo checkout here).
 
+### 2026-12-18 — Claude (agent) — Fix it hardening from the security audit (`claude/fix-hardening-1797580094`)
+
+- **Scope:** `backend/backend/fixes.py`, `settings.py` (`FIX_PROOF_TIMEOUT_S`, default 90 s),
+  `maintenance.py` (sweep). Codex files untouched; no request to Codex was needed (FYI added to
+  `AGENT_COORDINATION.md`). Not merged, not deployed; Fix it is still off in production.
+- **H1:** repository SQL runs as a per-proof login role `ari_proof_r_<time>_<rand>` (NOSUPERUSER
+  NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT, connection limit 2, role-level
+  statement/lock/idle timeouts) owning only `ari_proof_<time>_<rand>` (CONNECT revoked from
+  PUBLIC). A watchdog thread on a separate admin connection terminates the role's sessions after
+  the wall-clock limit; database and role are always dropped; the maintenance retention pass
+  drops `ari_proof_*` leftovers older than an hour (name carries the creation time).
+- **H2:** the guard compares `pg_control_system().system_identifier` of the proof server with
+  Ari's `DATABASE_URL` and `MIGRATION_DATABASE_URL` (fallback: address/port/data directory), and
+  outside dev/test refuses loopback, `localhost`, DNS names resolving to loopback and unix
+  sockets, before and after connecting. Verdicts are cached per process; connection failures
+  are not.
+- **M1/M2/L1/L2/L6:** abandoned requests (stale past deadline + 5 min, or job over) become
+  failed and can be asked for again; the last attempt marks the row failed; fix branches are
+  `ari/fix-<key16>-<files hash10>` and are verified against the proven files after the push;
+  concurrent first clicks share one row (`ON CONFLICT DO NOTHING`); migration errors read "Your
+  migrations failed on a fresh database: …"; `git archive` streams to a temp file, capped at 200 MB.
+- **Tests:** `backend/tests/test_fixes.py` (11) and `backend/tests/test_fix_proof.py` (27), plus
+  `test_maintenance.py`; e2e `fix-it.spec.ts`.
+
 ### 2026-12-13 (late) — Claude (agent, Adam) — Fix it path, one-path console (`claude/ari-excellent-1797159940`)
 
 - **Branch:** cut from `origin/main` (8fb9797f) with `claude/tender-bohr-0rx9ho` merged in. Not merged

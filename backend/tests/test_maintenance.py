@@ -1681,3 +1681,80 @@ def test_reindexing_one_repo_prunes_superseded_payloads_with_default_policy(
     with pytest.raises(KeyError):
         store.find_snapshot(ids["project"], ids["repo"], shas[0], refs[0].index_version)
     assert store.find_snapshot(ids["project"], ids["repo"], shas[-1], refs[-1].index_version)
+
+
+def test_stale_live_check_test_passwords_are_wiped(client_factory) -> None:
+    from backend.db import live_checks
+
+    c = client_factory("alice")
+    pid = c.post("/api/v1/projects", json={"name": "live"}).json()["id"]
+    now = datetime.now(UTC)
+    rows = {
+        # (state, age): kept?
+        "lck_fresh_queued": ("queued", timedelta(minutes=5), True),
+        "lck_stale_queued": ("queued", timedelta(minutes=31), False),
+        "lck_fresh_done": ("completed", timedelta(minutes=1), False),
+        "lck_fresh_failed": ("failed", timedelta(minutes=1), False),
+        "lck_fresh_running": ("running", timedelta(minutes=1), False),
+    }
+    with transaction() as conn:
+        for rid, (state, age, _) in rows.items():
+            conn.execute(
+                sa.insert(live_checks).values(
+                    id=rid,
+                    project_id=pid,
+                    state=state,
+                    requested_by="usr_x",
+                    origin="https://myapp.example",
+                    test_email="dev+ari-test@myapp.example",
+                    test_secret=b"sealed-" + rid.encode(),
+                    created_at=now - age,
+                )
+            )
+    assert maintenance.wipe_stale_live_check_secrets() == 4
+    with transaction() as conn:
+        left = dict(conn.execute(sa.select(live_checks.c.id, live_checks.c.test_secret)).all())
+    for rid, (_, _, kept) in rows.items():
+        assert (left[rid] is not None) is kept, rid
+    assert maintenance.wipe_stale_live_check_secrets() == 0  # idempotent
+
+
+def test_maintenance_cycle_wipes_live_check_secrets_even_in_dry_run(
+    client_factory, settings_override, monkeypatch
+) -> None:
+    from backend.db import live_checks
+
+    settings_override(retention_dry_run="true")
+    c = client_factory("alice")
+    pid = c.post("/api/v1/projects", json={"name": "live"}).json()["id"]
+    with transaction() as conn:
+        conn.execute(
+            sa.insert(live_checks).values(
+                id="lck_old",
+                project_id=pid,
+                state="queued",
+                requested_by="usr_x",
+                origin="https://myapp.example",
+                test_email="dev+ari-test@myapp.example",
+                test_secret=b"sealed",
+                created_at=datetime.now(UTC) - timedelta(hours=2),
+            )
+        )
+    monkeypatch.setattr(maintenance, "storage_report", lambda engine, s: _fake_report())
+    report = maintenance.run_once()
+    assert report["live_check_secrets_wiped"] == 1
+    with transaction() as conn:
+        assert conn.execute(sa.select(live_checks.c.test_secret)).scalar_one() is None
+
+
+def _fake_report() -> dict[str, Any]:
+    return {
+        "database": {"size_bytes": 0},
+        "wal_bytes": 0,
+        "tables": [],
+        "volume": {"pct_used": None},
+        "data_volume": {"pct_used": None, "path": "/data", "used_bytes": 0, "limit_bytes": None},
+        "filesystem": {},
+        "generated_at": datetime.now(UTC).isoformat(),
+        "reclaimable": {},
+    }
