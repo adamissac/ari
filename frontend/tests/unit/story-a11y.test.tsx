@@ -16,10 +16,13 @@ describe('story a11y in non-sticky mode', () => {
     expect(items).toHaveLength(3);
     items.forEach(i => expect(i.hasAttribute('aria-hidden')).toBe(false));
   });
-  it('renders key walkthrough labels as real text', () => {
+  it('shows everything the stranger saw as a real table, fully filled in', () => {
     render(<Walkthrough />);
-    expect(screen.getByText('root cause · create_refund', { selector: 'span.block' })).toBeTruthy();
-    expect(screen.getByText('verified · replay 2 / 2', { selector: 'span.block' })).toBeTruthy();
+    const table = screen.getByRole('table', { name: 'What a stranger could read from the sample app' });
+    expect(table.querySelectorAll('tbody tr[data-seen]')).toHaveLength(3);
+    expect(screen.getByRole('rowheader', { name: 'public.profiles' }).parentElement?.textContent).toContain('3 emails');
+    expect(screen.getByText('A stranger could read 3 users’ emails.')).toBeTruthy();
+    expect(screen.getByText(/our own sample app/).textContent).toContain('switched off for new projects');
   });
   it('shows Zero rather than a zero counter', () => {
     render(<ProofStats />);

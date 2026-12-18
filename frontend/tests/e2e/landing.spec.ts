@@ -53,7 +53,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 1024, height: 76
     await expect(page.locator('meta[name="twitter:title"]')).toHaveAttribute('content', 'ARI — Find the flaw. Prove the fix.');
     const heading = page.getByRole('heading', { level: 1 });
     await expect(heading).toHaveText('See what a stranger can see in your app.');
-    await expect(page.locator('.hero-content p.hero-plain-sub')).toContainText('opens a pull request with the fix');
+    await expect(page.locator('.hero-content p.hero-plain-sub')).toContainText('opens one pull request with a fix it has already proven');
     await expectContrastAtLeastAA(page.getByRole('link', { name: 'Check my app', exact: true }).first(), 'hero CTA');
     await expectContrastAtLeastAA(page.getByTestId('problem-count'), 'problem count');
     await expectContrastAtLeastAA(page.getByTestId('story-events-line'), 'events card line');
@@ -176,14 +176,14 @@ test('reduced motion keeps the hero, logo and menu visible', async ({ page }) =>
   await expect(page).toHaveURL(/\/connect$/);
 });
 
-test('problem chapter eases to the short change-check headline', async ({ page }) => {
+test('problem chapter eases to the every-push headline', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await page.locator('.story-track-3').evaluate(el => {
     const top = el.getBoundingClientRect().top + window.scrollY;
     window.scrollTo(0, top + (el.clientHeight - window.innerHeight) * 0.9);
   });
-  await expect(page.getByText('Changes, checked', { exact: true })).toBeVisible();
+  await expect(page.getByText('Every push, checked.', { exact: true })).toBeVisible();
   await expect(page.getByTestId('story-timeline-capsule')).toHaveCSS('color', 'rgb(237, 243, 245)');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440);
 });
