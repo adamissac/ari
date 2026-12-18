@@ -50,6 +50,18 @@ class Settings(BaseSettings):
     llm_max_usd_per_assessment: float = 10.0
     llm_request_timeout_s: float = 600.0
     llm_max_retries: int = 4
+    # Which model provider runs the agents. "anthropic" (Claude, the default) or "open":
+    # free hosted open-weight models over OpenAI-compatible APIs, tried in LLM_OPEN_CHAIN
+    # order. Entries whose provider has no key are skipped; on a rate or daily limit the
+    # next entry is tried. See backend/backend/llm_open.py and docs/deploy/FREE_MODELS.md.
+    llm_provider: Literal["anthropic", "open"] = "anthropic"
+    llm_open_chain: str = (
+        "groq:openai/gpt-oss-120b,openrouter:openai/gpt-oss-120b:free,groq:openai/gpt-oss-20b"
+    )
+    llm_open_max_output_tokens: int = Field(default=32_000, ge=1_000)
+    groq_api_key: SecretStr | None = None
+    openrouter_api_key: SecretStr | None = None
+    cerebras_api_key: SecretStr | None = None
 
     # GitHub
     github_app_id: str | None = None
@@ -207,6 +219,9 @@ class Settings(BaseSettings):
     @field_validator(
         "anthropic_api_key",
         "anthropic_model_fast",
+        "groq_api_key",
+        "openrouter_api_key",
+        "cerebras_api_key",
         "github_app_id",
         "github_app_private_key_path",
         "github_app_private_key",

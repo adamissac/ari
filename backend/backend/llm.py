@@ -82,6 +82,8 @@ class LLMTransport(Protocol):
 
 
 def cost_usd(model: str, usage: dict[str, Any]) -> float:
+    if model.startswith("open:"):  # free open-weight tiers (backend.llm_open): $0
+        return 0.0
     pin, pout, pcache = PRICING.get(model, _CONSERVATIVE)
     return (
         (usage.get("input_tokens") or 0) * pin
@@ -596,7 +598,14 @@ def build_gateway(
 ) -> LLMGateway:
     settings = settings or get_settings()
     if transport is None:
-        transport = TRANSPORT_OVERRIDE() if TRANSPORT_OVERRIDE else AnthropicTransport(settings)
+        if TRANSPORT_OVERRIDE:
+            transport = TRANSPORT_OVERRIDE()
+        elif settings.llm_provider == "open":
+            from backend.llm_open import OpenChainTransport
+
+            transport = OpenChainTransport(settings)
+        else:
+            transport = AnthropicTransport(settings)
     return LLMGateway(settings=settings, transport=transport, **hooks)
 
 
@@ -604,5 +613,9 @@ def llm_mode(settings: Settings | None = None) -> str:
     settings = settings or get_settings()
     if TRANSPORT_OVERRIDE is not None:
         return "fake"
+    if settings.llm_provider == "open":
+        from backend.llm_open import configured_chain
+
+        return "live" if configured_chain(settings) else "unavailable"
     key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else ""
     return "live" if key and key != "replace-me" else "unavailable"
