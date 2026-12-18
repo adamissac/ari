@@ -17,6 +17,7 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `security-agents/security_agents/checks/supabase_pr.py`
 - `backend/backend/jobs.py`
 - `backend/backend/cost_watch.py`
+- Codex on codex/repair-access integrates the migration-free core from #1231 with Claude’s new restricted proof runner and guards against new owner write permissions. Own security-agents/security_agents/checks/supabase_fix.py and security-agents/tests/test_supabase_fix.py. Leave the runner untouched.
 
 ## Claude Code: in flight
 
