@@ -313,3 +313,32 @@ def test_quiet_checks_skip_alert_lookup(client_factory, settings_override, monke
     assert check_project(pid, reader) == {"drifts": [], "first_check": False}
     assert _row(pid)["last_status"] == "checked"
     assert _exposures(pid) == []
+
+
+def test_recovery_is_recorded_once_per_subject_across_quiet_checks(
+    client_factory, settings_override
+):
+    settings_override(supabase_watch_enabled="true")
+    pid = _watched_project(client_factory)
+    exposed = obs(
+        ["receipts"],
+        ["public.notes"],
+        ["rls_disabled_in_public:public.notes", "other:public.notes"],
+    )
+    reader = Scripted(exposed, obs(["pictures"]), obs(["pictures"]))
+    for _ in range(3):
+        check_project(pid, reader)
+    with transaction() as conn:
+        events = conn.scalars(
+            sa.select(audit_events.c.doc).where(
+                audit_events.c.project_id == pid,
+                audit_events.c.doc["action"].astext == "supabase_watch.cleared",
+            )
+        ).all()
+    assert sorted(e["details"]["subject"] for e in events) == [
+        "other:public.notes",
+        "public.notes",
+        "receipts",
+    ]
+    change = _row(pid)["observation"]["last_change"]
+    assert change["added"] == 1 and change["cleared"] == 3

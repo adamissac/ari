@@ -45,18 +45,28 @@ def page(project_id: str, request: Request, result: str = "") -> HTMLResponse:
     with transaction() as conn:
         user = require_user(conn, request)
         require_project(conn, user, project_id, MemberRole.owner)
-        ref = conn.scalar(
-            sa.select(grants.c.project_ref).where(
-                grants.c.project_id == project_id, grants.c.active
+        data = conn.execute(
+            sa.select(
+                grants.c.project_ref,
+                watches.c.last_status,
+                watches.c.observed_at,
+                watches.c.observation,
             )
-        )
-        status = conn.scalar(
-            sa.select(watches.c.last_status).where(watches.c.project_id == project_id)
-        )
+            .outerjoin(
+                watches,
+                sa.and_(
+                    watches.c.project_id == grants.c.project_id,
+                    watches.c.project_ref == grants.c.project_ref,
+                ),
+            )
+            .where(grants.c.project_id == project_id, grants.c.active)
+        ).first()
     return HTMLResponse(
         supabase_page.render(
-            ref=ref,
-            status=status or "never_checked",
+            ref=data.project_ref if data else None,
+            status=data.last_status if data else "never_checked",
+            observation=data.observation if data else None,
+            observed_at=data.observed_at if data else None,
             csrf=user.csrf_token,
             result=result if result in ("connected", "cancelled", "failed") else "",
         ),

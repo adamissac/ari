@@ -1,7 +1,11 @@
 """Private connection page served through Ari's same-origin API proxy."""
 
 import secrets
+from datetime import UTC, datetime
 from html import escape
+from typing import Any
+
+from backend.supabase_watch import Observation, diff
 
 _CSS = """
 * { box-sizing:border-box }
@@ -72,7 +76,50 @@ window.addEventListener('pageshow', event => {
 """
 
 
-def render(*, ref: str | None, status: str, csrf: str, result: str) -> str:
+def _report(data: dict[str, Any] | None, observed_at: datetime | None, status: str) -> str:
+    snapshot = Observation.from_json(data)
+    if snapshot is None or observed_at is None or data is None:
+        return ""
+    when = observed_at.astimezone(UTC).strftime("%d %b %Y, %H:%M UTC")
+    findings = diff(None, snapshot)
+    parts = [f"<h2>Last successful check</h2><small>{when}</small>"]
+    if status != "checked":
+        parts.append("<p>These results may be out of date.</p>")
+    if findings:
+        parts.append(f"<p>Warnings at that check ({len(findings)})</p><ul>")
+        for finding in findings[:10]:
+            parts.append(f"<li>{escape(finding.message)}</li>")
+        parts.append("</ul>")
+        if len(findings) > 10:
+            parts.append(f"<p>Showing 10 of {len(findings)}. Review the rest in Supabase.</p>")
+    else:
+        parts.append("<p>No public buckets or security advisor warnings at that check.</p>")
+    change = data.get("last_change")
+    if change:
+        changed_at = datetime.fromisoformat(change["at"]).astimezone(UTC)
+        parts.append(f"<h3>Most recent change</h3><small>{changed_at:%d %b %Y, %H:%M UTC}</small>")
+        parts.append(f"<p>{change['added']} new · {change['cleared']} no longer reported</p>")
+        for subject in change.get("new_subjects", []):
+            parts.append(f"<p>New warning for {escape(subject)}</p>")
+        for message in change["messages"]:
+            parts.append(f"<p>{escape(message)}</p>")
+        if change["cleared"] > len(change["messages"]):
+            parts.append("<p>Showing the first five cleared warnings.</p>")
+    parts.append(
+        "<aside>These checks read settings. A cleared warning does not prove that access is blocked.</aside>"
+    )
+    return "".join(parts)
+
+
+def render(
+    *,
+    ref: str | None,
+    status: str,
+    csrf: str,
+    result: str,
+    observation: dict[str, Any] | None = None,
+    observed_at: datetime | None = None,
+) -> str:
     nonce = secrets.token_urlsafe(24)
     feedback = {
         "cancelled": "Authorization cancelled. No new connection was made.",
@@ -82,12 +129,13 @@ def render(*, ref: str | None, status: str, csrf: str, result: str) -> str:
         title = "Supabase connected"
         check = {
             "checked": "The last check completed.",
-            "read_failed": "The last check failed. Check your permissions in Supabase.",
+            "read_failed": "The last check failed. If this continues, check your Supabase permissions.",
             "no_read_access": "Access unavailable. Disconnect and reconnect to authorize Ari.",
         }.get(status, "Waiting for the first check.")
         controls = f"""
         <code>{escape(ref)}</code>
         <p>{check}</p>
+        {_report(observation, observed_at, status)}
         <aside>Disconnecting stops checks in Ari. To revoke the app's permission as well,
         remove Ari in Supabase.</aside>
         <button class="secondary" disabled>Disconnect from Ari</button>"""
