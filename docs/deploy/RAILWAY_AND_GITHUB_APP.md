@@ -155,8 +155,14 @@ deploy logs after the change show why: a worker ends every assessment holding ab
 - `start.sh` sets `JOB_MAX_RUNNING_GLOBAL` to one below the worker count (2), so ordinary
   jobs never hold every worker. Emergency stop, rollback and expiry are claimed outside
   that cap and always find a free one. An explicit `JOB_MAX_RUNNING_GLOBAL` wins.
-- `WORKER_MAX_RSS_MB` defaults to 250 in `start.sh` (0 = off, the default elsewhere). A
-  worker above it after a job re-executes itself: same pid, memory back to about 90 MB.
+- `WORKER_MAX_RSS_MB` defaults to 250 in `start.sh` (0 = off, the default elsewhere).
+  After every job a worker runs `gc` + `malloc_trim`. Still above the limit, it gives the
+  memory back once the queue has nothing for it: a pool worker exits, a resident one
+  re-executes itself (same pid, about 60 MB fresh). Back-to-back jobs reuse the warm
+  process, because the next job grows the heap back to the same peak (an index of this
+  repository peaks near 590 MB and leaves about 285 MB). Memory more than
+  `WORKER_RSS_GROWTH_MB` (256) above what the first job left is treated as a leak and
+  restarts the worker right after the job.
 - Storage: set `RETENTION_DRY_RUN=false` once a storage report has been reviewed
   ([POSTGRES_STORAGE.md](POSTGRES_STORAGE.md)); until then nothing is deleted and the
   Postgres volume only grows. At the measured 8.7 GB that is about $1.30 a month.

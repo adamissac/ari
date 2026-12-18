@@ -83,8 +83,9 @@ access logs take the same path. Implemented in `backend/ops_logging.py`.
 - Railway: `WORKER_PROCESSES` (default 3; the worker pool starts them when jobs wait and
   they exit after `WORKER_IDLE_EXIT_S` idle) bounds concurrency; ordinary
   jobs use at most one fewer (`JOB_MAX_RUNNING_GLOBAL`), leaving a worker for emergency stop;
-  `WORKER_MAX_RSS_MB` (default 250 on Railway) restarts a worker in place after a job
-  that left it above that size;
+  `WORKER_MAX_RSS_MB` (default 250 on Railway) hands a worker's memory back once the
+  queue is empty if a job left it above that size, and `WORKER_RSS_GROWTH_MB` restarts
+  one whose memory keeps growing across jobs;
   `LLM_MAX_TOKENS_PER_ASSESSMENT` / `LLM_MAX_USD_PER_ASSESSMENT` /
   `AUTOMATIC_USD_PER_DAY` bound spend; sandbox bounds are in
   `SANDBOX_*` and enforced by the driver, not this file.
@@ -219,7 +220,11 @@ Railway service (single container, deploy/railway/start.sh)
 
 Every worker heartbeats into `worker_heartbeats` (upsert per poll while idle, and from
 the lease-heartbeat thread while a job runs). `/readyz` counts a worker as alive when
-its heartbeat is fresher than `WORKER_LIVENESS_S` (default 30s).
+its heartbeat is fresher than `WORKER_LIVENESS_S` (default 30s). With on-demand workers
+`workers` reads `mode=on_demand`, `expected=null`, `min_workers=0`,
+`max_workers=WORKER_PROCESSES` and `pool_alive`: the pool's own row keeps readiness
+passing while no worker runs, so idle workers leaving is not an outage. Resident workers
+(`WORKER_ON_DEMAND=false`) report `mode=resident` and `expected=WORKER_PROCESSES`.
 
 ## Safe configuration checklist (names only — never values)
 

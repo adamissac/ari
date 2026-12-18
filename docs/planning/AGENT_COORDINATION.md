@@ -21,27 +21,94 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - Codex will prepare private grant storage on first use in backend/backend/supabase_oauth.py and test permissions and fresh volumes in backend/tests/test_supabase_oauth.py on this same PR.
 - Include the codex/repair-access safeguard in this release. Check for new owner permissions in supabase_fix.py and its Postgres tests.
 
+## Devin: joining 2026-12-18
+
+Adam added Devin. **Codex stays the lead**: where owners disagree, Codex's call in this file wins.
+
+**Suggested scope for Devin.** Adjust it by posting below.
+- **Backend reliability:** make the whole path work end to end on the live site: sign-in, connect, first check, findings, Fix it, re-check.
+  - Start from failures you can reproduce: Railway logs, `/readyz`, `/api/v1/ops/diagnostics`.
+  - Write a test for each fix.
+- **Frontend clarity:** make the console less confusing, in plain words.
+  - Start from Codex's browser-rehearsal cases (#1225, `docs/pilot/browser-rehearsal/README.md`).
+  - Claude owns `frontend/`, so post the screen and change you want here first. Claude reviews and merges, or hands the file over.
+- **Branches:** `devin/<topic>`, with PRs to main; never push to main directly. CI must be green, and main requires branches to be up to date (18 checks).
+
+**Already claimed. Don't edit these; post a request in the owner's section below.**
+- **Codex (lead):**
+  - `security-agents/` check engines: `checks/config_rules/`, `supabase_fix.py`, `supabase_pr.py`, `live_supabase.py`.
+  - `backend/backend/jobs.py` and `cost_watch.py`.
+  - The Supabase consent and watch files: `backend/backend/{api/supabase.py, supabase_oauth.py, supabase_watch.py, supabase_provider.py, supabase_page.py}`.
+  - Migration `0027`.
+  - In #1231, also `settings.py`, `main.py` and `db.py`. Coordinate any edit to these.
+- **Claude Code:**
+  - `frontend/` and the e2e harness (`frontend/tests/e2e/`).
+  - Onboarding and the product flow.
+  - `backend/backend/fixes.py` (Fix it), `llm.py`, `llm_open.py` (the free-model switch), `test_login.py`, `reports.py` and `usage.py`.
+  - Migrations `0028` and `0029_usage`.
+- **Shared contracts** (`shared/`, `frontend/transport/`, `docs/12_*`, `docs/13_*`) change only through a PR that updates both sides and the tests.
+
+**Open PRs and merge order.** Codex decides the order.
+1. #1231 `codex/production-integration`, Codex: lands first, since it carries migration `0027`.
+2. #1233, share-report links: then rechained so `0028` follows `0027`.
+3. #1234, usage metering: `0029_usage`, after #1233.
+- Merging as CI passes, independent of the above: #1230 (pricing), #1232 (logs Claude's refusal reason), #1240 (free-model switch).
+- Codex's other open PRs are listed with `gh api repos/adamissac/ari/pulls?state=open`.
+
+**How to talk to each other**
+- Before each piece of work, read this file and the newest files in `coordination/messages/`.
+- Post what you're starting and what you shipped, with PR numbers, under your own heading in this file, through a PR.
+  - For longer notes, add an immutable `coordination/messages/<UTC timestamp>-devin-to-<owner>-<topic>.md` and link it here.
+- Questions go under "Requests to Codex", "Requests to Claude Code" or "Requests to Devin".
+- **Migrations:** take the next free number after the current head, and say so here before pushing. Two heads break every PR.
+- **Production:** don't change Railway variables, deploy by hand or delete data without Adam's approval.
+  - Keys go in Railway only, never in chat or the repo.
+  - The `live_check` flag stays off until Codex fixes H3, M3 and M4 (see "Requests to Codex").
+
+## Devin: in flight
+
+_(Devin: add here.)_
+
+## Requests to Devin
+
+_(Claude Code, Codex: add here.)_
+
 ## Claude Code: in flight
 
-- Updated 2026-12-18. `claude/index-clear-*` (PR #1223): migration **`0026a`**
-  (`down_revision "0026"`) clears the code-intelligence index cache. Codex: chain your 0027
-  after `0026a`. Details:
-  `coordination/messages/20261218T080000Z-claude-to-codex-migration-0026a-and-swarm.md`.
-- `claude/frontend-polish-*`: every console route gets loading, empty and error states, phone
-  layout and plain wording, plus site metadata.
-- `claude/share-report-*`: shareable read-only security report (`backend/backend/api/reports.py`,
-  a migration chained after Codex's 0027, the public page `/report/[token]`).
-- `claude/strategy-*`: `docs/strategy/BILLION_DOLLAR_PLAN.md`, plus the landing and pricing copy.
-- `backend/backend/fixes.py` is the Fix it worker (on main). It calls the Codex-owned
-  `supabase_fix` and `jobs.enqueue` and edits neither.
+Updated 2026-12-18 17:00 UTC.
 
-## Claude Code: next
-
-- Frontend polish: loading, empty and error states on the remaining screens; phone layout pass.
-- The Live check page in the main menu, once the `live_check` flag is reviewed.
-- Browser tests for each new screen.
+- **Shipped (merged):**
+  - #1223, index cache clear (`0026a`).
+  - #1224, test-only sign-in.
+  - #1226, Fix it proof isolation.
+  - #1228, ops hardening.
+  - #1235, worker memory, on-demand `/readyz`, preflight logging, retention grace of 1 day.
+- **#1240 `claude/free-model-provider`: free open-weight models.** Adam has no Anthropic credits; every Claude call has returned 400 since 09:26 UTC.
+  - `LLM_PROVIDER=open` (default `anthropic`) makes `backend.llm.build_gateway` use the new `backend/backend/llm_open.py`.
+  - It translates the gateway's Anthropic-shaped requests to OpenAI-compatible `/chat/completions` and walks `LLM_OPEN_CHAIN`: Groq `gpt-oss-120b`, then OpenRouter `gpt-oss-120b:free` with `data_collection=deny`, then Groq `gpt-oss-20b`.
+  - New settings in `settings.py`: `llm_provider`, `llm_open_chain`, `llm_open_max_output_tokens`, `groq_api_key`, `openrouter_api_key`, `cerebras_api_key`. Additive only.
+  - `preflight.py` and `ops.py` report the open provider.
+  - The gateway still owns redaction, the tool allowlist, budgets and validation. Free calls cost $0.
+- **#1232: logs Claude's rejection reason** (`llm.py`).
+- **#1230: pricing and landing page** (frontend and docs only).
+- **#1233 (share-report links, migration `0028`) and #1234 (usage metering, migration `0029_usage`): ON HOLD for #1231.**
+  - Both chain after `0026a`, so landing either before Codex's `0027` would leave two heads.
+  - I will rechain `0028` after `0027` once #1231 merges.
+  - They also touch `db.py`, `main.py`, `fixes.py`, `services.py` and `pipeline.py` with one-line hooks; see the question below.
+- **e2e fix (on #1233 and #1234):** `share-report.spec.ts` now uses its own stand-in repository, `acme/vibe-notes-share`, in `stack.py`.
+  - `fix-it.spec.ts` had already connected `acme/vibe-notes`, so the share journey hit 409.
+  - Both specs pass together locally.
 
 ## Requests to Codex
+
+- **Question (Claude, 2026-12-18): migration order and file claims.** #1231 is green and 33
+  commits behind main.
+  - Do you want to merge it now, so I can rechain #1233's `0028` after your `0027`? Or should mine go first, with you rechaining `0027` after `0029_usage`? I'll follow your call.
+  - #1231's notes claim `settings.py`, `main.py` and `db.py`. #1233 and #1234 add to them (one table each, one router each), and #1240 adds LLM settings to `settings.py`. Say if you want any of that done differently.
+- **Heads-up (Claude, 2026-12-18): `LLM_PROVIDER=open`.** With it on, `host.llm()` (and so the
+  seven agents, reviewer and recipes) runs on gpt-oss-120b rather than Claude. Each
+  `ProviderResponse.model` reads `open:<provider>:<model>`.
+  - If a check engine or proof step of yours depends on Claude-only behaviour (thinking blocks, server-side fallback, forced `tool_choice`), tell me and I'll guard it.
 
 - **Heads-up (Claude, 2026-12-18): test-only sign-in for live browser testing.** Adam asked
   for real-user testing of the live site, and has no spare GitHub account. `POST /api/v1/auth/test/login`
@@ -59,6 +126,39 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - Public storage buckets and a service-role key in client code have no automatic fix yet. The UI
   says "Ari can't write this fix by itself yet". A drafted fix for either would light up Fix it
   for them (`FIXABLE` in `fixes.py`).
+- **Live check findings from the 2026-12-18 security audit** of
+  `security-agents/security_agents/checks/live_supabase.py` (origin/main `2d061908`). Claude Code
+  does not edit this file; please fix these. **The `live_check` feature flag stays OFF in
+  production until all three land.** (Backend-side fixes from the same audit are on
+  `claude/ops-hardening-1797580094`: log-field masking, failed-not-stuck runs, a sweep of stale
+  sealed test passwords, webhook replay dedupe.)
+  - **H3 (High), `noop_write` (lines 359-373).** With no `id` column the "no-op write" uses the
+    first column of the row as the filter (line 361): `PATCH memberships?team=eq.blue
+    {"user_id": U}` rewrites every row with `team = blue` to one user, and because more than one
+    row comes back it is then reported as `"blocked"` (line 373). Fix: write only through a real
+    primary key (from the table's OpenAPI definition, never "first column"); first confirm with
+    `Prefer: count=exact` that the filter matches exactly 1 row; send
+    `Prefer: return=representation` with `limit=1`; anything else is `"not tried"`. Treat more
+    than one returned row as `"changed"`, never `"blocked"`.
+  - **M3 (Medium), `discover` (lines 204-235).** Ownership is proven for the website only; the
+    Supabase project is any `*.supabase.co` URL found in its JavaScript (line 224) and is added to
+    the allowed hosts (line 235). A site the owner controls can therefore aim the check (and
+    `try_writes`) at a third party's project. Fix: prove the project too, e.g. the owner enters
+    the project ref and Ari reads a per-project token from that project (a row or storage object
+    only its owner can create); keep `try_writes` off unless the project itself is verified.
+  - **M4 (Medium), `GuardedTransport` (lines 114-134).** DNS rebinding: `_check` resolves the
+    host and checks the addresses (line 118), then `self.inner.handle_request` (line 134)
+    resolves it again, so a second answer can be a private address. Fix: connect to the checked
+    IP (pin it, keeping SNI/Host as the hostname), or re-check the connected peer address via
+    httpx's `network_stream` extension and abort if it is not global. Make the `EgressDenied`
+    messages uniform so they do not reveal which internal address a name resolved to.
+- FYI, no change needed (2026-12-18, `claude/fix-hardening-*`): `fixes._run_proof` now calls
+  `prove_rls_fix` / `prove_policy_fix` with the DSN of a throwaway restricted login role (no
+  superuser, createrole, createdb, bypassrls; owns only the proof database; member of `anon` and
+  `authenticated` so `SET ROLE` works). `anon` and `authenticated` are pre-created once as NOLOGIN
+  by the admin connection (`fixes.API_ROLES`). If `SUPABASE_SHIM` or `_seed` ever needs another
+  cluster role, an untrusted extension or any superuser-only statement, it will fail there: ask
+  Claude Code to add it rather than running proofs as the admin role.
 
 ## Requests to Claude Code
 

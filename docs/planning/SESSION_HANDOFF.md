@@ -3,6 +3,57 @@
 Append-only. Newest entry at the top. Every development session (human or agent)
 adds an entry before ending.
 
+### 2026-12-18 — Claude (agent) — production worker reliability (`claude/reliability-1797586457`)
+
+- **Memory restarts (root cause):** `WORKER_MAX_RSS_MB=250` in `start.sh` sat below what one
+  normal job leaves resident, so every job ended in an in-place restart. Measured: indexing this
+  repository peaks at 593 MB and leaves ~410 MB, ~285 MB after `gc` + `malloc_trim`, flat over five
+  consecutive jobs in one process (+8 MB). `tracemalloc` shows the Python heap holding 0.8 MB after
+  the job: freed memory the allocator keeps, not a leak. A replay seven-agent run stays at ~97 MB.
+- **Fix:** after each job the worker runs `release_memory()` (gc + malloc_trim). Over the limit it
+  restarts (pool workers exit) only when the queue is empty; a worker whose post-job memory grows
+  more than `WORKER_RSS_GROWTH_MB` (256) past the first job's restarts right after the job.
+  A database error while claiming no longer kills the worker loop.
+- **/readyz:** on-demand workers report `expected=null`, `mode=on_demand`, `min_workers=0`,
+  `max_workers=WORKER_PROCESSES`, `pool_alive`. Required readiness passes with the pool or any
+  worker live. Contract fields are optional additions; `make contracts` regenerated.
+- **Preflight:** warnings go through the `backend.preflight` logger at warning level; `start.sh`
+  exports `PREFLIGHT_REPORTED=1` after its own preflight so the API, pool and workers stay quiet.
+- **Index retention:** `RETENTION_SNAPSHOT_GRACE_DAYS` default 7 → 1; at ~7 MB per indexed commit a
+  week of grace alone outgrew the 10 GB volume. Test indexes seven real commits and proves the two
+  superseded snapshots' payloads go away. Still open for the operator: `RETENTION_DRY_RUN` ships
+  `true` (nothing is deleted until set `false`), and `RETENTION_PROTECT_ASSESSMENT_SNAPSHOTS=true`
+  keeps every assessed commit's snapshot forever, so growth stays ~1 snapshot per assessed commit
+  until that is turned off (then terminal-only snapshots expire after
+  `RETENTION_ASSESSMENT_SNAPSHOT_DAYS`, minimum 7). `index_snapshots` has no branch column, so
+  "latest per branch" is not expressible; retention keeps the newest 5 per repository.
+- **Not done:** no PR, no merge, no deploy. The 7xx MB production figure comes from the logs; it was
+  not reproduced locally (no production repo checkout here).
+
+### 2026-12-18 — Claude (agent) — Fix it hardening from the security audit (`claude/fix-hardening-1797580094`)
+
+- **Scope:** `backend/backend/fixes.py`, `settings.py` (`FIX_PROOF_TIMEOUT_S`, default 90 s),
+  `maintenance.py` (sweep). Codex files untouched; no request to Codex was needed (FYI added to
+  `AGENT_COORDINATION.md`). Not merged, not deployed; Fix it is still off in production.
+- **H1:** repository SQL runs as a per-proof login role `ari_proof_r_<time>_<rand>` (NOSUPERUSER
+  NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT, connection limit 2, role-level
+  statement/lock/idle timeouts) owning only `ari_proof_<time>_<rand>` (CONNECT revoked from
+  PUBLIC). A watchdog thread on a separate admin connection terminates the role's sessions after
+  the wall-clock limit; database and role are always dropped; the maintenance retention pass
+  drops `ari_proof_*` leftovers older than an hour (name carries the creation time).
+- **H2:** the guard compares `pg_control_system().system_identifier` of the proof server with
+  Ari's `DATABASE_URL` and `MIGRATION_DATABASE_URL` (fallback: address/port/data directory), and
+  outside dev/test refuses loopback, `localhost`, DNS names resolving to loopback and unix
+  sockets, before and after connecting. Verdicts are cached per process; connection failures
+  are not.
+- **M1/M2/L1/L2/L6:** abandoned requests (stale past deadline + 5 min, or job over) become
+  failed and can be asked for again; the last attempt marks the row failed; fix branches are
+  `ari/fix-<key16>-<files hash10>` and are verified against the proven files after the push;
+  concurrent first clicks share one row (`ON CONFLICT DO NOTHING`); migration errors read "Your
+  migrations failed on a fresh database: …"; `git archive` streams to a temp file, capped at 200 MB.
+- **Tests:** `backend/tests/test_fixes.py` (11) and `backend/tests/test_fix_proof.py` (27), plus
+  `test_maintenance.py`; e2e `fix-it.spec.ts`.
+
 ### 2026-12-13 (late) — Claude (agent, Adam) — Fix it path, one-path console (`claude/ari-excellent-1797159940`)
 
 - **Branch:** cut from `origin/main` (8fb9797f) with `claude/tender-bohr-0rx9ho` merged in. Not merged

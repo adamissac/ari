@@ -50,6 +50,18 @@ class Settings(BaseSettings):
     llm_max_usd_per_assessment: float = 10.0
     llm_request_timeout_s: float = 600.0
     llm_max_retries: int = 4
+    # Which model provider runs the agents. "anthropic" (Claude, the default) or "open":
+    # free hosted open-weight models over OpenAI-compatible APIs, tried in LLM_OPEN_CHAIN
+    # order. Entries whose provider has no key are skipped; on a rate or daily limit the
+    # next entry is tried. See backend/backend/llm_open.py and docs/deploy/FREE_MODELS.md.
+    llm_provider: Literal["anthropic", "open"] = "anthropic"
+    llm_open_chain: str = (
+        "groq:openai/gpt-oss-120b,openrouter:openai/gpt-oss-120b:free,groq:openai/gpt-oss-20b"
+    )
+    llm_open_max_output_tokens: int = Field(default=32_000, ge=1_000)
+    groq_api_key: SecretStr | None = None
+    openrouter_api_key: SecretStr | None = None
+    cerebras_api_key: SecretStr | None = None
 
     # GitHub
     github_app_id: str | None = None
@@ -96,9 +108,13 @@ class Settings(BaseSettings):
     worker_stale_s: int = 120
     job_stuck_pending_s: int = 900
     worker_finalize_retries: int = 3
-    # After a job, a worker whose resident memory exceeds this restarts itself in place so
-    # the memory goes back to the host. 0 disables it.
+    # A worker whose resident memory exceeds this after a job restarts (or, started by the
+    # pool, exits) once the queue has nothing for it, so the memory goes back to the host.
+    # Back-to-back jobs reuse the warm process. 0 disables it (backend/worker.py MemoryGuard).
     worker_max_rss_mb: int = Field(default=0, ge=0)
+    # Over the limit and this much above what the worker's first job left behind: a leak,
+    # so it restarts right after the job even with more queued. 0 disables the leak check.
+    worker_rss_growth_mb: int = Field(default=256, ge=0)
     # A worker with nothing to claim for this long exits. 0 = never. The worker pool sets it
     # for the workers it starts on demand (backend/worker_pool.py).
     worker_idle_exit_s: float = Field(default=0, ge=0)
@@ -166,6 +182,9 @@ class Settings(BaseSettings):
     # it, so it must NOT be Ari's own database server. Unset: fixes are drafted, not proven,
     # and no pull request is opened.
     fix_proof_database_url: SecretStr | None = None
+    # Hard wall-clock limit for one proof (the repository's migrations plus Ari's fix). Enforced
+    # from outside the proof's session: after it, Ari terminates the proof role's backends.
+    fix_proof_timeout_s: float = Field(default=90.0, gt=0, le=900)
     # True by default: the loop reports what it WOULD delete without deleting until an
     # operator reviews a report and sets RETENTION_DRY_RUN=false (or runs --apply).
     retention_dry_run: bool = True
@@ -181,8 +200,10 @@ class Settings(BaseSettings):
     # index_snapshots rows; the snapshots metadata row stays as history.
     retention_snapshots_per_repo: int = Field(default=5, ge=1)
     # Payloads for a ready snapshot are never pruned younger than this, and never while
-    # a non-terminal assessment still references the snapshot.
-    retention_snapshot_grace_days: int = Field(default=7, ge=1)
+    # a non-terminal assessment still references the snapshot. One day, not seven: every
+    # indexed commit writes a full snapshot (~7 MB measured in production, refilling
+    # index_payloads at ~130 MB an hour), so a week of grace alone outgrows a 10 GB volume.
+    retention_snapshot_grace_days: int = Field(default=1, ge=1)
     retention_protect_assessment_snapshots: bool = True
     retention_assessment_snapshot_days: int = Field(default=30, ge=7)
     # Payloads written but never marked ready (failed/abandoned indexing) are pruned
@@ -201,6 +222,9 @@ class Settings(BaseSettings):
     @field_validator(
         "anthropic_api_key",
         "anthropic_model_fast",
+        "groq_api_key",
+        "openrouter_api_key",
+        "cerebras_api_key",
         "github_app_id",
         "github_app_private_key_path",
         "github_app_private_key",

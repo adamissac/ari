@@ -34,10 +34,20 @@ class HealthStatus(StrictModel):
 
 
 class WorkerLiveness(StrictModel):
-    """Live worker processes for /readyz (worker_heartbeats table)."""
+    """Live worker processes for /readyz (worker_heartbeats table).
 
-    alive: int
-    expected: int | None
+    With on-demand workers (deploy/railway/start.sh, WORKER_ON_DEMAND) the pool starts a
+    worker per waiting job and each leaves after WORKER_IDLE_EXIT_S, so any count from
+    ``min_workers`` to ``max_workers`` is normal and ``expected`` is None."""
+
+    alive: int = Field(description="live heartbeat rows, the on-demand pool's own row included")
+    expected: int | None = Field(description="fixed worker count; None when workers scale")
+    mode: ShortText | None = Field(default=None, description="on_demand | resident | None")
+    min_workers: int | None = None
+    max_workers: int | None = None
+    pool_alive: bool | None = Field(
+        default=None, description="on-demand pool polling the queue (None: no pool)"
+    )
     busy: int
     queued_jobs: int
     running_jobs: int

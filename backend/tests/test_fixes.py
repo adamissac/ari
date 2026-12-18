@@ -213,3 +213,151 @@ def test_proof_refuses_ari_own_server_outside_dev(settings_override):
     settings_override(app_env="production", fix_proof_database_url=get_settings().database_url)
     with pytest.raises(fixes.FixError, match="refuses"):
         fixes._proof_db()
+
+
+# --------------------------------------------------------------------------- request lifecycle
+
+
+def _fix_row(fix_id: str) -> dict:
+    from backend.db import fix_requests
+
+    with transaction() as conn:
+        return dict(
+            conn.execute(sa.select(fix_requests).where(fix_requests.c.id == fix_id))
+            .mappings()
+            .one()
+        )
+
+
+def test_a_stale_request_is_failed_and_can_be_asked_for_again(scanned):
+    from backend.db import fix_requests
+
+    notes = _problems(scanned)["rls_disabled"]
+    first = scanned["alice"].post(f"/api/v1/findings/{notes['finding_id']}/fix").json()
+    assert first["state"] == "queued"
+    # The worker never got to it (crashed, hung): untouched past the job deadline.
+    with transaction() as conn:
+        conn.execute(
+            sa.update(fix_requests)
+            .where(fix_requests.c.id == first["id"])
+            .values(state="proving", updated_at=datetime.now(UTC) - timedelta(hours=2))
+        )
+    again = scanned["alice"].post(f"/api/v1/findings/{notes['finding_id']}/fix").json()
+    assert again["id"] != first["id"] and again["state"] == "queued"
+    old = _fix_row(first["id"])
+    assert old["state"] == "failed" and old["message"] == fixes.ABANDONED
+    # The abandoned run, if it ever wakes, stops instead of racing the new request.
+    with pytest.raises(fixes._Superseded):
+        fixes._set(first["id"], "opening_pr", "Opening the pull request.")
+    assert _fix_row(first["id"])["state"] == "failed"
+
+
+def test_a_dead_job_frees_its_request(scanned):
+    notes = _problems(scanned)["rls_disabled"]
+    first = scanned["alice"].post(f"/api/v1/findings/{notes['finding_id']}/fix").json()
+    same = scanned["alice"].post(f"/api/v1/findings/{notes['finding_id']}/fix").json()
+    assert same["id"] == first["id"]  # job still queued: the request is in progress
+    with transaction() as conn:
+        conn.execute(
+            sa.text(
+                "UPDATE jobs SET status = 'dead' WHERE kind = 'fix_request' "
+                "AND payload->>'fix_id' = :id"
+            ),
+            {"id": first["id"]},
+        )
+    again = scanned["alice"].post(f"/api/v1/findings/{notes['finding_id']}/fix").json()
+    assert again["id"] != first["id"]
+    assert _fix_row(first["id"])["state"] == "failed"
+
+
+def test_the_last_attempt_ends_the_request_as_failed(scanned, settings_override, monkeypatch):
+    from backend import checkouts
+
+    _proof_db(settings_override)
+    with transaction() as conn:
+        conn.execute(
+            sa.update(repositories)
+            .where(repositories.c.id == scanned["rid"])
+            .values(installation_id=4242)
+        )
+
+    def always_502(repo, commit, branch, pr):
+        request = httpx.Request("POST", "https://api.github.com/x")
+        raise httpx.HTTPStatusError(
+            "bad gateway", request=request, response=httpx.Response(502, request=request)
+        )
+
+    monkeypatch.setattr(fixes, "_open_pr", always_502)
+    monkeypatch.setattr(checkouts, "ensure_checkout", lambda *a, **k: None)
+    notes = _problems(scanned)["rls_disabled"]
+    fix = scanned["alice"].post(f"/api/v1/findings/{notes['finding_id']}/fix").json()
+    for _ in range(4):
+        worker.drain(kinds=["fix_request"])
+        with transaction() as conn:
+            conn.execute(sa.text("UPDATE jobs SET run_after = now() WHERE kind = 'fix_request'"))
+    row = _fix_row(fix["id"])
+    assert row["state"] == "failed", row
+    assert "after several tries" in row["message"]
+    with transaction() as conn:
+        status = conn.execute(
+            sa.text("SELECT status, attempts FROM jobs WHERE payload->>'fix_id' = :id"),
+            {"id": fix["id"]},
+        ).one()
+    assert tuple(status) == ("dead", 3)
+
+
+def test_concurrent_first_clicks_get_the_same_request(scanned, monkeypatch):
+    import threading
+
+    notes = _problems(scanned)["rls_disabled"]
+    user_id = scanned["alice"].me["user"]["id"]
+    both_checked = threading.Barrier(2, timeout=10)
+    real_kind = fixes.finding_kind
+
+    def kind_then_wait(conn, finding_id):
+        kind = real_kind(conn, finding_id)
+        both_checked.wait()  # both requests look for an open one before either inserts
+        return kind
+
+    monkeypatch.setattr(fixes, "finding_kind", kind_then_wait)
+    results: list[dict] = []
+    errors: list[BaseException] = []
+
+    def click() -> None:
+        try:
+            with transaction() as conn:
+                results.append(fixes.request_fix(conn, notes["finding_id"], user_id))
+        except BaseException as exc:  # noqa: BLE001 - surfaced by the assertion below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=click) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    assert errors == []
+    assert len(results) == 2 and results[0]["id"] == results[1]["id"]
+    with transaction() as conn:
+        assert conn.execute(sa.text("SELECT count(*) FROM fix_requests")).scalar_one() == 1
+        jobs_made = conn.execute(
+            sa.text("SELECT count(*) FROM jobs WHERE kind = 'fix_request'")
+        ).scalar_one()
+    assert jobs_made == 1
+
+
+def test_repository_migration_error_says_so(scanned, settings_override, monkeypatch):
+    from backend import checkouts
+
+    _proof_db(settings_override)
+    monkeypatch.setattr(checkouts, "ensure_checkout", lambda *a, **k: None)
+    monkeypatch.setattr(fixes, "_open_pr", lambda *a: pytest.fail("no PR may be opened"))
+    (scanned["app"] / "supabase" / "migrations" / "20250310000000_broken.sql").write_text(
+        "create table public.oops (id uuid references public.missing (id));\n", encoding="utf-8"
+    )
+    notes = _problems(scanned)["rls_disabled"]
+    scanned["alice"].post(f"/api/v1/findings/{notes['finding_id']}/fix")
+    worker.drain(kinds=["fix_request"])
+    fix = _problems(scanned)["rls_disabled"]["fix"]
+    assert fix["state"] == "failed", fix
+    assert fix["message"].startswith("Your migrations failed on a fresh database: ")
+    assert "missing" in fix["message"] and "Ari's side" not in fix["message"]
