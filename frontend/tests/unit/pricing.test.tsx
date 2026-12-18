@@ -14,14 +14,17 @@ it('shows the four plans, the FAQ and the preview-pricing note', () => {
   expect(screen.getByRole('table')).toBeTruthy(); // one grouped comparison table
   expect(screen.getByTestId('plan-growth').textContent).toContain('5 million');
   expect(screen.getByText('Recommended')).toBeTruthy();
-  expect(screen.getByText('Does ARI ever change our code on its own?')).toBeTruthy();
+  expect(screen.getByText('Does Ari ever change our code on its own?')).toBeTruthy();
   expect(screen.getByTestId('pricing-preview').textContent).toContain('nothing can be purchased');
   expect(screen.getByTestId('pricing-proposal').textContent).toContain('proposals');
-  const cta = screen.getByRole('heading', { name: 'See what your code really does before an attacker does.' }).parentElement;
+  const cta = screen.getByRole('heading', { name: 'See what a stranger can see, before a stranger does.' }).parentElement;
   expect(cta?.classList.contains('pricing-cta')).toBe(true);
   expect(cta?.classList.contains('hero-ink')).toBe(false);
   expect(screen.queryByText(/free trial/i)).toBeNull();
   expect(screen.queryByText(/SSO/)).toBeNull();
+  // One primary action, the same as the landing page.
+  for (const link of screen.getAllByRole('link', { name: 'Check my app' })) expect(link.getAttribute('href')).toBe('/connect');
+  expect(screen.queryByText('Open the console')).toBeNull();
 });
 
 it('matches the owner\'s price table, and the per-assessment price is computed from it', () => {
