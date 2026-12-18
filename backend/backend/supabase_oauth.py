@@ -25,9 +25,11 @@ def vault() -> tuple[Path, Fernet]:
     if not (root and root.is_absolute() and s.supabase_grant_key):
         raise provider.ProviderError("Supabase grant storage is not configured")
     try:
+        cipher = Fernet(s.supabase_grant_key.get_secret_value())
+        root.mkdir(mode=0o700, exist_ok=True)
         if root.is_symlink() or not root.is_dir() or root.stat().st_mode & 0o077:
             raise ValueError
-        return root, Fernet(s.supabase_grant_key.get_secret_value())
+        return root, cipher
     except (OSError, ValueError):
         raise provider.ProviderError("Supabase grant storage is unavailable") from None
 

@@ -409,3 +409,28 @@ def test_owner_sees_current_risks_and_persistent_recovery_receipt(connection, mo
     assert "New warning for insurance" not in page
     assert owner.delete(url).status_code == 204
     assert "insurance" not in owner.get(url).text
+
+
+@pytest.mark.parametrize("state", ["fresh", "shared", "link", "missing_mount"])
+def test_private_volume_setup(tmp_path, settings_override, state):
+    from backend.supabase_oauth import vault
+
+    root = tmp_path / "grants"
+    if state == "shared":
+        root.mkdir()
+        root.chmod(0o755)
+    elif state == "link":
+        root.symlink_to(tmp_path, target_is_directory=True)
+    elif state == "missing_mount":
+        root = tmp_path / "missing" / "grants"
+    settings_override(
+        supabase_grant_dir=str(root), supabase_grant_key=Fernet.generate_key().decode()
+    )
+    if state == "fresh":
+        assert vault()[0] == vault()[0] == root
+        assert root.stat().st_mode & 0o777 == 0o700
+    else:
+        with pytest.raises(provider.ProviderError):
+            vault()
+        if state == "missing_mount":
+            assert not root.parent.exists()
