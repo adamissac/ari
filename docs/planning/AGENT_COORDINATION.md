@@ -18,6 +18,8 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `backend/backend/jobs.py`
 - `backend/backend/cost_watch.py`
 
+- Codex on codex/dedicated-proof owns backend/backend/proof_readiness.py and backend/tests/test_proof_readiness.py. Verify a synthetic repair and cleanup on a distinct PostgreSQL cluster before enabling customer repairs.
+
 ## Claude Code: in flight
 
 - Updated 2026-12-18. `claude/reliability-1797586457` (not merged, no PR yet): worker memory
