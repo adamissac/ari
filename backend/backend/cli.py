@@ -56,5 +56,8 @@ def migrate() -> None:
 
 def preflight() -> None:
     from backend import preflight as pf
+    from backend.ops_logging import configure_logging
+
+    configure_logging()
 
     raise SystemExit(pf.run())

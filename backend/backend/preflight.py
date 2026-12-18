@@ -11,6 +11,8 @@ degrading in production. In development/test nothing here blocks startup.
 from __future__ import annotations
 
 import argparse
+import logging
+import os
 import sys
 from dataclasses import dataclass, field
 
@@ -19,6 +21,8 @@ from alembic.script import ScriptDirectory
 
 from backend.migrate import alembic_config
 from backend.settings import Settings, get_settings
+
+log = logging.getLogger("backend.preflight")
 
 # Credentials that appear in docker-compose.yml / .env.example. They are fine on a
 # developer laptop; they must never authenticate a staging or production database.
@@ -178,6 +182,31 @@ def check_migrations() -> PreflightResult:
     return r
 
 
+# Set by deploy/railway/start.sh once its own `hackatl-preflight` has reported. Every process
+# it then starts (API, worker pool, each on-demand worker) runs the same checks, and before
+# this each printed every warning to stderr again, which the platform shows at error level.
+REPORTED_ENV = "PREFLIGHT_REPORTED"
+
+# Set for a worker that re-executes itself (worker._restart) or is started by the worker
+# pool. The migration check passed when the first process started; a newer deploy may have
+# migrated the database since, and exiting on that would make the supervisor stop this
+# container before its planned handoff.
+RECYCLED_ENV = "WORKER_RECYCLED"
+
+
+def _already_reported() -> bool:
+    return bool(os.environ.get(REPORTED_ENV) or os.environ.get(RECYCLED_ENV))
+
+
+def _report(result: PreflightResult, *, warnings: bool = True) -> None:
+    """Warnings at warning level, once per boot; errors always, at error level."""
+    if warnings and not _already_reported():
+        for w in result.warnings:
+            log.warning("preflight: %s", w)
+    for e in result.errors:
+        log.error("preflight: %s", e)
+
+
 def run(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="hackatl-preflight")
     p.add_argument("--config", action="store_true", help="configuration checks only (no DB)")
@@ -189,34 +218,25 @@ def run(argv: list[str] | None = None) -> int:
         mig = check_migrations()
         result.errors += mig.errors
         result.warnings += mig.warnings
-    print(result.render())
+    if logging.getLogger().handlers:  # an entrypoint configured logging: leveled records
+        _report(result)
+        print("preflight: FAIL" if result.errors else "preflight: PASS", flush=True)
+    else:
+        print(result.render())
     return 0 if result.ok else 1
 
 
 def require_config(*, worker: bool = False) -> None:
     """Entrypoint guard: exit loudly when the environment is misconfigured."""
     result = validate_config(get_settings(), worker=worker)
-    for w in result.warnings:
-        print(f"[WARN]  {w}", file=sys.stderr)
+    _report(result)
     if not result.ok:
-        for e in result.errors:
-            print(f"[ERROR] {e}", file=sys.stderr, flush=True)
         raise SystemExit("preflight configuration check failed")
-
-
-# Set for a worker that re-executes itself (worker._restart) or is started by the worker
-# pool. The migration check passed when the first process started; a newer deploy may have
-# migrated the database since, and exiting on that would make the supervisor stop this
-# container before its planned handoff.
-RECYCLED_ENV = "WORKER_RECYCLED"
 
 
 def require_migrated() -> None:
     """Worker guard: refuse to claim jobs on a schema the code did not migrate."""
     result = check_migrations()
-    for w in result.warnings:
-        print(f"[WARN]  {w}", file=sys.stderr)
+    _report(result)
     if not result.ok:
-        for e in result.errors:
-            print(f"[ERROR] {e}", file=sys.stderr, flush=True)
         raise SystemExit("preflight migration check failed")

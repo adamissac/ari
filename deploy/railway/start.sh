@@ -16,6 +16,9 @@ export LLM_SERVER_FALLBACKS=false
 # Fail fast on a misconfigured deploy (missing secrets, dev-only settings in
 # production) before touching the database; the worker re-checks migrations itself.
 hackatl-preflight --config --worker
+# Reported once, here: the API, the pool and every worker re-run these checks but stay quiet
+# about warnings (errors still stop them). backend/preflight.py REPORTED_ENV.
+export PREFLIGHT_REPORTED=1
 
 hackatl-migrate
 
