@@ -61,19 +61,24 @@ def _record_names(monkeypatch) -> list[tuple[str, str]]:
 # --------------------------------------------------------------------------- H1
 
 
+def _admin_role() -> str:
+    """The cluster admin's name: postgres locally, whatever TEST_DATABASE_URL uses in CI."""
+    return str(conninfo_to_dict(fixes._libpq(str(conftest._ADMIN_URL))).get("user") or "postgres")
+
+
 ESCALATIONS = {
     "alter_self_superuser": 'ALTER ROLE "{role}" SUPERUSER',
     "alter_self_createrole": 'ALTER ROLE "{role}" CREATEROLE',
     "alter_self_bypassrls": 'ALTER ROLE "{role}" BYPASSRLS',
-    "alter_admin_password": "ALTER ROLE postgres PASSWORD 'pwned'",
+    "alter_admin_password": "ALTER ROLE \"{admin}\" PASSWORD 'pwned'",
     "alter_anon_login": "ALTER ROLE anon LOGIN SUPERUSER",
     "create_role": "CREATE ROLE ari_evil LOGIN",
     "create_database": "CREATE DATABASE ari_evil",
     "copy_to_program": "COPY (select 1) TO PROGRAM 'id'",
     "copy_from_program": "COPY pg_temp_x FROM PROGRAM 'id'",
     "read_server_file": "select pg_read_file('/etc/passwd')",
-    "session_authorization": "SET SESSION AUTHORIZATION postgres",
-    "set_role_admin": "SET ROLE postgres",
+    "session_authorization": 'SET SESSION AUTHORIZATION "{admin}"',
+    "set_role_admin": 'SET ROLE "{admin}"',
     "untrusted_language": "CREATE EXTENSION plpython3u",
 }
 
@@ -93,7 +98,7 @@ def test_proof_role_cannot_escalate_and_is_dropped(proof):
             out["timeout"] = c.execute("show statement_timeout").fetchone()[0]
             for name, stmt in ESCALATIONS.items():
                 try:
-                    c.execute(stmt.format(role=seen["role"]))
+                    c.execute(stmt.format(role=seen["role"], admin=_admin_role()))
                     out[name] = "ran"
                 except psycopg.errors.InsufficientPrivilege:
                     out[name] = "denied"
@@ -235,12 +240,15 @@ def test_guard_compares_server_identity_not_url_text():
     text) is still Ari's own server: compared by what the server reports, not the URL."""
     own = get_settings().database_url
     other_spelling = fixes._libpq(str(conftest._ADMIN_URL))  # same server, database "postgres"
-    socket_dir = conninfo_to_dict(other_spelling)["host"]
-    with_slash = other_spelling.replace(
-        socket_dir.replace("/", "%2F"), (socket_dir + "/").replace("/", "%2F")
-    )
-    assert with_slash != other_spelling
-    for url in (other_spelling, with_slash):
+    spellings = [other_spelling]
+    socket_dir = str(conninfo_to_dict(other_spelling).get("host") or "")
+    if socket_dir.startswith("/"):  # embedded server: also try the socket path with a slash
+        with_slash = other_spelling.replace(
+            socket_dir.replace("/", "%2F"), (socket_dir + "/").replace("/", "%2F")
+        )
+        assert with_slash != other_spelling
+        spellings.append(with_slash)
+    for url in spellings:
         fixes._GUARD_CACHE.clear()
         with pytest.raises(fixes.FixError, match="refuses"):
             fixes._check_proof_server(url, [own], strict=False)
