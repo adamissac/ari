@@ -347,6 +347,10 @@ def prove_rls_fix(dsn: str, root: Path, fix: RlsFix) -> RlsProof:
         proof.problems.append("before the fix anon could not read both rows: the exposure did not reproduce")
     if proof.after.get("anon_reads") != 0:
         proof.problems.append("after the fix anon can still read rows")
+    for user in ("alice", "bob"):
+        key = f"{user}_reads_owners"
+        if user in proof.after[key] and user not in proof.before[key]:
+            proof.problems.append(f"{user}: the fix would grant a new permission to read their own row")
     if proof.after.get("alice_reads_owners") != ["alice"]:
         proof.problems.append("after the fix a user does not see exactly their own rows")
     if proof.after.get("bob_reads_owners") != ["bob"]:
@@ -367,7 +371,11 @@ def _check_writes(proof: RlsProof, commands: tuple[str, ...] = ("all",)) -> None
         for user in ("alice", "bob"):
             key = f"{user}_{command}s_own_rows"
             expected = 1 if required else proof.before[key]
-            if proof.after[key] != expected:
+            if proof.after[key] > proof.before[key]:
+                proof.problems.append(
+                    f"{user}: the fix would grant a new permission to {command} their own row"
+                )
+            elif proof.after[key] != expected:
                 proof.problems.append(f"{user}: unexpected {command} access to their own row")
 
 
