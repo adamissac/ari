@@ -6,16 +6,21 @@ import { ChecksChart } from '@/components/checks-chart';
 import { FixPath, fixInProgress, pathStops, ProblemsSection } from '@/components/fix-path';
 import { PillarLoopSection, ProjectJourney } from '@/components/project-progress';
 import { useProject } from '@/components/project';
+import { useSession } from '@/components/session';
+import { ShareReport } from '@/components/share-report';
 import { Async, Badge, Empty, ErrorState, Loading, PageTitle, Panel, Time } from '@/components/ui';
 import { api } from '@/lib/api';
 import { shortSha } from '@/lib/format';
 import { projectOverview } from '@/lib/overview';
+import { isProjectOwner } from '@/lib/report-share';
 import { repoAnalytics } from '@/lib/repo-analytics';
 import { effectiveScopeStatus, FINDING_STATUS, SEVERITY } from '@/lib/status';
 import { useResource } from '@/lib/use-resource';
 
 export default function ProjectOverview() {
   const { project, selectedRepo } = useProject();
+  const { me } = useSession();
+  const owner = isProjectOwner(me, project);
   const repoId = selectedRepo?.id;
   const assessments = useResource(`asm:${project.id}:${repoId}`, signal => api().assessments(project.id, { signal, ...(repoId ? { repoId } : {}) }), 5000);
   const findings = useResource(`fnd:${project.id}:${repoId}`, signal => api().findings(project.id, { signal, dedupe: true, ...(repoId ? { repoId } : {}) }), 10000);
@@ -57,6 +62,7 @@ export default function ProjectOverview() {
           <p className="text-sm text-muted">Is your app already live? <Link className="text-brand hover:underline" href={`/projects/${project.id}/live?repo=${encodeURIComponent(selectedRepo.id)}`}>Check the live site from the outside</Link>.</p>
         </section>
       )}
+      {selectedRepo && owner && <ShareReport projectId={project.id} />}
       {!selectedRepo ? (
         <Empty>
           No repository is connected. <Link className="text-brand hover:underline" href={`/projects/${project.id}/settings#connect-repo`}>Connect a repository</Link>.
