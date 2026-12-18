@@ -19,6 +19,14 @@ adds an entry before ending.
   worker live. Contract fields are optional additions; `make contracts` regenerated.
 - **Preflight:** warnings go through the `backend.preflight` logger at warning level; `start.sh`
   exports `PREFLIGHT_REPORTED=1` after its own preflight so the API, pool and workers stay quiet.
+- **Index retention:** `RETENTION_SNAPSHOT_GRACE_DAYS` default 7 → 1; at ~7 MB per indexed commit a
+  week of grace alone outgrew the 10 GB volume. Test indexes seven real commits and proves the two
+  superseded snapshots' payloads go away. Still open for the operator: `RETENTION_DRY_RUN` ships
+  `true` (nothing is deleted until set `false`), and `RETENTION_PROTECT_ASSESSMENT_SNAPSHOTS=true`
+  keeps every assessed commit's snapshot forever, so growth stays ~1 snapshot per assessed commit
+  until that is turned off (then terminal-only snapshots expire after
+  `RETENTION_ASSESSMENT_SNAPSHOT_DAYS`, minimum 7). `index_snapshots` has no branch column, so
+  "latest per branch" is not expressible; retention keeps the newest 5 per repository.
 - **Not done:** no PR, no merge, no deploy. The 7xx MB production figure comes from the logs; it was
   not reproduced locally (no production repo checkout here).
 
