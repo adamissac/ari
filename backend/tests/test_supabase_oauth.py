@@ -368,3 +368,44 @@ def test_refresh_outage_exhausts_retry_budget(connection, monkeypatch):
                     .where(job_table.c.id == row.id)
                     .values(run_after=sa.func.now())
                 )
+
+
+def test_owner_sees_current_risks_and_persistent_recovery_receipt(connection, monkeypatch):
+    owner, pid, url = connection
+    monkeypatch.setattr(provider, "exchange", lambda *_: secrets.token_urlsafe())
+    assert finish(owner, start(owner, url), code="test").status_code == 303
+    assert "Last successful check" not in owner.get(url).text
+
+    class Reader:
+        current = watch.Observation(frozenset({"<invoices>"}), frozenset({"public.orders"}))
+
+        def read(self, ref):
+            if self.current is None:
+                raise RuntimeError("unavailable")
+            return self.current
+
+    reader = Reader()
+    watch.check_project(pid, reader)
+    page = owner.get(url).text
+    assert "Warnings at that check (2)" in page and "&lt;invoices&gt;" in page
+    assert "<invoices>" not in page and "Most recent change" not in page
+    reader.current = None
+    watch.check_project(pid, reader)
+    page = owner.get(url).text
+    assert "out of date" in page and "Most recent change" not in page
+    reader.current = watch.Observation()
+    for _ in range(2):
+        watch.check_project(pid, reader)
+        page = owner.get(url).text
+        assert "0 new · 2 no longer reported" in page
+        assert "&lt;invoices&gt; is no longer listed as public" in page
+        assert "no longer flags missing row security on public.orders" in page
+        assert "does not prove" in page
+    reader.current = watch.Observation(frozenset({"insurance"}))
+    watch.check_project(pid, reader)
+    page = owner.get(url).text
+    assert "1 new · 0 no longer reported" in page and "insurance is public" in page
+    assert "invoices" not in page
+    assert "New warning for insurance" in page
+    assert owner.delete(url).status_code == 204
+    assert "insurance" not in owner.get(url).text

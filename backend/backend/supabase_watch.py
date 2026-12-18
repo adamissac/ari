@@ -117,6 +117,22 @@ def diff(previous: Observation | None, current: Observation) -> list[Drift]:
 # --------------------------------------------------------------------------- reading
 
 
+def cleared(previous: Observation | None, current: Observation) -> list[Drift]:
+    """A missing warning is evidence of a change, not a verified repair."""
+    if previous is None:
+        return []
+    changes = []
+    for d in diff(current, previous):
+        if d.kind == "bucket_made_public":
+            message = f"{d.subject} is no longer listed as public. It may be private or removed."
+        elif d.kind == "rls_turned_off":
+            message = f"Supabase no longer flags missing row security on {d.subject}."
+        else:
+            message = f"Supabase no longer reports {d.subject}."
+        changes.append(Drift("warning_cleared", d.subject, message))
+    return changes
+
+
 class SupabaseReader(Protocol):
     def read(self, project_ref: str) -> Observation: ...
 
@@ -329,11 +345,24 @@ def check_project(
 
         previous = Observation.from_json(saved.observation)
         drifts = diff(previous, current)
+        resolved = cleared(previous, current)
+        snapshot: dict[str, Any] = dict(current.to_json())
+        # Keep one bounded change summary across quiet days, scoped to this watch.
+        if previous is not None and (drifts or resolved):
+            snapshot["last_change"] = {
+                "at": row["started_at"].isoformat(timespec="seconds"),
+                "added": len(drifts),
+                "cleared": len(resolved),
+                "new_subjects": [d.subject[:200] for d in drifts[:5]],
+                "messages": [d.message[:500] for d in resolved[:5]],
+            }
+        elif saved.observation and "last_change" in saved.observation:
+            snapshot["last_change"] = saved.observation["last_change"]
         changed = conn.execute(
             sa.update(supabase_watches)
             .where(same_watch)
             .values(
-                observation=current.to_json(),
+                observation=snapshot,
                 observed_at=row["started_at"],
                 last_status="checked",
                 last_detail=f"{len(drifts)} new exposure(s)" if drifts else "no new exposure",
@@ -341,17 +370,19 @@ def check_project(
         )
         if not changed.rowcount:
             return {"skipped": "connection changed"}
-        if not drifts:
+        if not drifts and not resolved:
             return {"drifts": [], "first_check": previous is None}
         org_id = project_org(conn, project_id)
-        for d in drifts:
+        for d in drifts + resolved:
             audit.record(
                 conn,
                 org_id=org_id,
                 project_id=project_id,
                 actor_type=ActorType.system,
                 actor_id="supabase-watch",
-                action="supabase_watch.exposure",
+                action="supabase_watch.cleared"
+                if d.kind == "warning_cleared"
+                else "supabase_watch.exposure",
                 subject_type="supabase_project",
                 subject_id=row["project_ref"],
                 details={
