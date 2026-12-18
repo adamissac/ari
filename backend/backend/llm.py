@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import random
 import time
 from collections.abc import Callable, Sequence
@@ -33,6 +34,8 @@ from backend.settings import Settings, get_settings
 from shared.assessment import ToolCallOutcome, ToolCallRecord
 from shared.errors import ErrorCode
 from shared.tenancy import Usage
+
+log = logging.getLogger(__name__)
 
 # USD per million tokens: (input, output, cache_read). Unknown models are charged
 # at the most expensive known rate so budgets stay conservative.
@@ -143,11 +146,25 @@ class AnthropicTransport:
                 ErrorCode.LLM_UNAVAILABLE, f"model or endpoint not found: {payload.get('model')}"
             ) from e
         except a.BadRequestError as e:
+            # The provider's reason (e.g. an exhausted credit balance or a retired beta) is the
+            # only way to tell why every call fails; callers often degrade quietly.
+            log.warning(
+                "Claude rejected a request (model=%s, status=%s): %s",
+                payload.get("model"),
+                e.status_code,
+                redact(str(e.message))[:500],
+            )
             raise LLMError(
                 ErrorCode.SCHEMA_INVALID, f"provider rejected request: {e.message}"[:500]
             ) from e
         except a.APIStatusError as e:
             retry = e.status_code >= 500 or e.status_code in (408, 409, 429)
+            log.warning(
+                "Claude API error (model=%s, status=%s): %s",
+                payload.get("model"),
+                e.status_code,
+                redact(str(e.message))[:500],
+            )
             raise LLMError(
                 ErrorCode.LLM_UNAVAILABLE, f"provider error {e.status_code}", retryable=retry
             ) from e

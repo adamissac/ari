@@ -454,3 +454,32 @@ def test_reads_after_a_write_run_side_by_side_once_the_write_is_done() -> None:
     assert result.final is not None and order[0] == "edit" and sorted(order[1:]) == ["a", "b"]
     first = transport.requests[1]["messages"][-1]["content"]
     assert [r["tool_use_id"] for r in first] == ["t1", "t2", "t3"]
+
+
+def test_provider_rejection_reason_is_logged_redacted(caplog) -> None:
+    """A 400 from Claude (e.g. no credit left) must leave its reason in the logs, secrets masked."""
+    from types import SimpleNamespace
+
+    import anthropic
+    import httpx
+
+    from backend.llm import AnthropicTransport, LLMError
+
+    t = AnthropicTransport(Settings(_env_file=None, anthropic_api_key="sk-test"))
+    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    response = httpx.Response(400, request=request)
+
+    def reject(**_kw):
+        raise anthropic.BadRequestError(
+            "Your credit balance is too low (key sk-ant-api03-abcdefghijklmnopqrstuvwxyz)",
+            response=response,
+            body=None,
+        )
+
+    t._client = SimpleNamespace(messages=SimpleNamespace(create=reject), beta=None)
+    caplog.set_level("WARNING", logger="backend.llm")
+    with pytest.raises(LLMError):
+        t.create({"model": "claude-haiku-5-5", "max_tokens": 10, "messages": []})
+    text = caplog.text
+    assert "credit balance is too low" in text and "status=400" in text
+    assert "sk-ant-api03" not in text
