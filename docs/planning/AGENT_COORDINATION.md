@@ -18,6 +18,7 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `backend/backend/jobs.py`
 - `backend/backend/cost_watch.py`
 - Codex on `codex/watch-order` owns `backend/backend/supabase_watch.py` and `backend/tests/test_supabase_watch.py` for overlapping reads. Order observations by database read start, compare against committed evidence, and test late success, failure and duplicate alerts on local Postgres.
+- Codex on `codex/watch-recovery` owns backend/backend/{supabase_watch,supabase_page,api/supabase}.py and backend/tests/test_supabase_{watch,oauth,page}.py for an owner-only exposure summary, timestamp and recovery history. No frontend/ or shared changes.
 
 ## Claude Code: in flight
 
