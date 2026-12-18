@@ -18,6 +18,7 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `backend/backend/jobs.py`
 - `backend/backend/cost_watch.py`
 - Codex on codex/production-integration combines the pending Codex PRs for release. Own conflict resolution for job queue, checks, Supabase consent and migration 0027 after 0026a, account sync and related tests. Preserve Claude test-login restrictions. Simplify the backend owner connection page. No frontend source edits.
+- Codex will prepare private grant storage on first use in backend/backend/supabase_oauth.py and test permissions and fresh volumes in backend/tests/test_supabase_oauth.py on this same PR.
 - Include the codex/repair-access safeguard in this release. Check for new owner permissions in supabase_fix.py and its Postgres tests.
 
 ## Claude Code: in flight
