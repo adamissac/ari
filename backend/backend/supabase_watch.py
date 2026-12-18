@@ -263,7 +263,11 @@ def check_project(
                 return {"skipped": "connection changed"}
         row = (
             conn.execute(
-                sa.select(supabase_watches).where(supabase_watches.c.project_id == project_id)
+                sa.select(
+                    supabase_watches.c.project_ref,
+                    supabase_watches.c.created_at,
+                    sa.func.clock_timestamp().label("started_at"),
+                ).where(supabase_watches.c.project_id == project_id)
             )
             .mappings()
             .first()
@@ -291,44 +295,54 @@ def check_project(
         supabase_watches.c.project_ref == row["project_ref"],
         supabase_watches.c.created_at == row["created_at"],
     )
+    failure: dict[str, Any] = {}
     try:
         current = reader.read(row["project_ref"])
-    except Exception as exc:  # recorded, not raised: a failed read must not hide old results
-        with transaction() as conn:
-            changed = conn.execute(
-                supabase_watches.update()
-                .where(same_watch)
-                .values(
-                    last_status="read_failed", last_detail="Supabase could not complete the read"
-                )
-            )
-            if not changed.rowcount:
-                return {"skipped": "connection changed"}
-        log.warning("supabase watch read failed for %s: %s", project_id, type(exc).__name__)
+    except Exception as exc:
+        current = None
+        failure["error"] = type(exc).__name__
         if isinstance(exc, httpx.TransportError) or (
             isinstance(exc, httpx.HTTPStatusError)
             and (exc.response.status_code in (408, 429) or exc.response.is_server_error)
         ):
-            return {"error": type(exc).__name__, "retryable": True}
-        return {"error": type(exc).__name__}
+            failure["retryable"] = True
     finally:
         if owned_reader is not None:
             owned_reader.close()
-    previous = Observation.from_json(row["observation"])
-    drifts = diff(previous, current)
+
+    # Never hold a watch lock over provider I/O. Use the database clock across
+    # workers and compare against the latest committed evidence under the lock.
     with transaction() as conn:
+        saved = conn.execute(
+            sa.select(supabase_watches.c.observed_at, supabase_watches.c.observation)
+            .where(same_watch)
+            .with_for_update()
+        ).first()
+        if saved is None:
+            return {"skipped": "connection changed"}
+        if saved.observed_at is not None and saved.observed_at >= row["started_at"]:
+            return {"skipped": "newer observation"}
+        if current is None:
+            _set_status(conn, project_id, "read_failed", "Supabase could not complete the read")
+            log.warning("supabase watch read failed for %s: %s", project_id, failure.get("error"))
+            return failure or {"error": "invalid_observation"}
+
+        previous = Observation.from_json(saved.observation)
+        drifts = diff(previous, current)
         changed = conn.execute(
             sa.update(supabase_watches)
             .where(same_watch)
             .values(
                 observation=current.to_json(),
-                observed_at=utcnow(),
+                observed_at=row["started_at"],
                 last_status="checked",
                 last_detail=f"{len(drifts)} new exposure(s)" if drifts else "no new exposure",
             )
         )
         if not changed.rowcount:
             return {"skipped": "connection changed"}
+        if not drifts:
+            return {"drifts": [], "first_check": previous is None}
         org_id = project_org(conn, project_id)
         for d in drifts:
             audit.record(

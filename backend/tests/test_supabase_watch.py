@@ -251,3 +251,65 @@ def test_missing_rls_does_not_prove_access_or_hide_distinct_warnings() -> None:
     assert "table permissions" in rls.message and "did not test access" in rls.message
     assert warning.subject == "other_warning:public.notes"
     assert diff(obs(rls_off=["public.notes"]), current) == [warning]
+
+
+@pytest.mark.parametrize("late", [obs(), obs(["invoices"]), RuntimeError("outage")])
+def test_late_response_cannot_replace_newer_evidence(client_factory, settings_override, late):
+    settings_override(supabase_watch_enabled="true")
+    pid = _watched_project(client_factory)
+    newest = obs(["invoices"])
+
+    class Delayed:
+        def read(self, ref: str) -> Observation:
+            assert check_project(pid, Scripted(newest))["first_check"]
+            self.saved = _row(pid)
+            return Scripted(late).read(ref)
+
+    delayed = Delayed()
+    assert check_project(pid, delayed) == {"skipped": "newer observation"}
+    assert _row(pid) == delayed.saved
+    assert [d["subject"] for d in _exposures(pid)] == ["invoices"]
+
+
+def test_overlapping_checks_compare_with_last_committed_result(client_factory, settings_override):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    settings_override(supabase_watch_enabled="true")
+    pid = _watched_project(client_factory)
+    started, finish = Event(), Event()
+
+    class First:
+        def read(self, ref: str) -> Observation:
+            started.set()
+            assert finish.wait(10)
+            return obs(["invoices"])
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        older = pool.submit(check_project, pid, First())
+        assert started.wait(10)
+
+        class Second:
+            def read(self, ref: str) -> Observation:
+                finish.set()
+                assert older.result(timeout=10)["first_check"]
+                return obs(["invoices", "receipts"])
+
+        result = check_project(pid, Second())
+    assert result == {"first_check": False, "drifts": ["bucket_made_public"]}
+    assert [d["subject"] for d in _exposures(pid)] == ["invoices", "receipts"]
+
+
+def test_quiet_checks_skip_alert_lookup(client_factory, settings_override, monkeypatch) -> None:
+    settings_override(supabase_watch_enabled="true")
+    pid = _watched_project(client_factory)
+
+    def unexpected_lookup(*args):
+        pytest.fail("No organization lookup needed without new evidence")
+
+    monkeypatch.setattr("backend.supabase_watch.project_org", unexpected_lookup)
+    reader = Scripted(obs(), obs())
+    assert check_project(pid, reader) == {"drifts": [], "first_check": True}
+    assert check_project(pid, reader) == {"drifts": [], "first_check": False}
+    assert _row(pid)["last_status"] == "checked"
+    assert _exposures(pid) == []
