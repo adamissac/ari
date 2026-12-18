@@ -56,10 +56,10 @@ export default function FindingPage() {
           <PageTitle
             title={<span className="flex flex-wrap items-center gap-2">{d.finding.title} <Badge view={FINDING_STATUS[d.finding.status]} /></span>}
             subtitle={<>
-              <Tag tone={d.finding.kind === 'security' ? 'bad' : 'info'}>{d.finding.kind}</Tag>{' '}
-              <Mono>{d.finding.id}</Mono> · commit <Mono>{shortSha(d.finding.commit_sha)}</Mono> · from{' '}
-              <Link className="text-accent hover:underline" href={`/projects/${project.id}/assessments/${d.finding.assessment_id}`}>{d.finding.assessment_id}</Link>
-              {' '}· confidence {(d.finding.confidence * 100).toFixed(0)}%
+              <Tag tone={d.finding.kind === 'security' ? 'bad' : 'info'}>{d.finding.kind === 'security' ? 'Security problem' : 'Bug'}</Tag>{' '}
+              found in commit <Mono>{shortSha(d.finding.commit_sha)}</Mono> ·{' '}
+              <Link className="text-accent hover:underline" href={`/projects/${project.id}/assessments/${d.finding.assessment_id}`}>See the check that found it</Link>
+              {' '}· {(d.finding.confidence * 100).toFixed(0)}% sure
             </>}
           />
           <section className="problem-card" aria-label="In plain words" data-testid="problem-card">
@@ -97,9 +97,9 @@ export default function FindingPage() {
             <div className="flex min-w-0 flex-col gap-6">
               {note && <p className="text-xs text-muted">{note}</p>}
               <EvidenceChain detail={d} patches={patchItems} repo={repo} projectId={project.id} />
-              <Panel title="Patches and independent verification">
+              <Panel title="Fixes and their re-tests">
                 <Async resource={patches} label="patches">
-                  {page => page.items.length === 0 ? <Empty>No patch candidate recorded for this finding.</Empty> : (
+                  {page => page.items.length === 0 ? <Empty>Ari has not written a fix for this problem yet.</Empty> : (
                     <div className="flex flex-col gap-4">{page.items.map(p => <PatchCard key={p.patch.id} view={p} />)}</div>
                   )}
                 </Async>
@@ -119,7 +119,7 @@ export default function FindingPage() {
                   <p className="mt-2 text-sm text-muted">{d.finding.severity.rationale}</p>
                 </Panel>
               )}
-              <Panel title="Finding evidence"><EvidenceList items={d.finding.evidence} repoFullName={repo} /></Panel>
+              <Panel title="Evidence"><EvidenceList items={d.finding.evidence} repoFullName={repo} /></Panel>
               <Panel title="Status history">
                 <ol className="flex flex-col gap-2 text-xs">
                   {d.finding.history.map((h, i) => (
@@ -226,7 +226,7 @@ function EvidenceChain({ detail, patches, repo, projectId }: { detail: FindingDe
   return (
     <Panel title="Evidence chain">
       <ol>
-        <Step n={1} title="Expected behaviour" who="code intelligence + reviewer">
+        <Step n={1} title="What the code should do" who="code review">
           <ExpectationLinks
             projectId={projectId}
             snapshotId={detail.finding.snapshot_id}

@@ -129,8 +129,8 @@ export default function AssessmentPage() {
   const relayApprovals = approvals === null ? null : approvals.filter(ap => eventApprovalIds.has(ap.id));
   const skipNote = earlyEndNote(allEvents);
 
-  if (detailError && !detail) return <ErrorState error={detailError} onRetry={() => loadDetail()} context="Could not load assessment" />;
-  if (!detail) return <Loading label="Loading assessment" />;
+  if (detailError && !detail) return <ErrorState error={detailError} onRetry={() => loadDetail()} context="Could not load this check" />;
+  if (!detail) return <Loading label="Loading the check" />;
   const a = detail.assessment;
   const terminal = TERMINAL_STATES.has(a.state);
   const reports = reportLinks(events);
@@ -139,11 +139,11 @@ export default function AssessmentPage() {
   return (
     <>
       <PageTitle
-        title={<span className="flex flex-wrap items-center gap-2">Assessment <Badge view={ASSESSMENT_STATE[a.state]} /></span>}
+        title={<span className="flex flex-wrap items-center gap-2">Check <Badge view={ASSESSMENT_STATE[a.state]} /></span>}
         subtitle={<span>Commit <Mono>{shortSha(a.commit_sha)}</Mono> · started <Time iso={a.created_at} />{a.completed_at && <> · ended <Time iso={a.completed_at} /></>}</span>}
         actions={!terminal && <CancelButton id={a.id} onDone={() => loadDetail()} />}
       />
-      {detailError !== null && <p role="status" className="mb-2 text-xs text-warn" data-testid="detail-stale">Could not refresh this assessment. Showing the last successfully loaded records, which may be out of date.</p>}
+      {detailError !== null && <p role="status" className="mb-2 text-xs text-warn" data-testid="detail-stale">Could not refresh this check. Showing the last copy that loaded, which may be out of date.</p>}
       <p className="mb-4 text-base text-ink" data-testid="assessment-phase">{currentPhaseSentence(a.state)}</p>
       {!terminal && a.state !== 'AWAITING_APPROVAL' && (
         <p className="-mt-2 mb-4 text-sm text-muted" data-testid="assessment-running-note">
@@ -152,7 +152,7 @@ export default function AssessmentPage() {
       )}
       {a.error && (
         <div role="alert" className="mb-4 rounded-md border border-bad/40 bg-bad/5 p-3 text-sm">
-          <p className="font-semibold text-bad">Recorded error · <span className="font-mono text-xs">{a.error.code}</span></p>
+          <p className="font-semibold text-bad">The check stopped with an error <span className="font-mono text-xs text-faint">({a.error.code})</span></p>
           <p className="text-muted">{a.error.message}</p>
         </div>
       )}
@@ -175,7 +175,7 @@ export default function AssessmentPage() {
       </div>
       <div className="mt-4">
         <Panel title={`What this check found (${detail.findings.length})`}>
-          {detail.findings.length === 0 ? <Empty>{terminal ? 'No findings were recorded by this run.' : 'No findings recorded yet.'}</Empty> : (
+          {detail.findings.length === 0 ? <Empty>{terminal ? 'This check found no problems.' : 'Nothing found yet. Results appear here as the check runs.'}</Empty> : (
             <ul className="divide-y divide-line">
               {detail.findings.map(f => (
                 <li key={f.id} className="py-2">
@@ -186,7 +186,7 @@ export default function AssessmentPage() {
                   <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
                     <Tag tone={f.kind === 'security' ? 'bad' : 'info'}>{f.kind === 'security' ? 'security' : 'behaviour'}</Tag>
                     {f.severity && <Badge view={SEVERITY[f.severity.level]} />}
-                    confidence {(f.confidence * 100).toFixed(0)}% · {f.evidence.length} evidence refs
+                    {(f.confidence * 100).toFixed(0)}% sure
                   </p>
                 </li>
               ))}
@@ -240,7 +240,7 @@ function AssessmentPhases({
   log: { status: 'loading' | 'ready' | 'error'; data?: { items: StreamEvent[]; truncated: boolean }; error?: unknown; reload: () => void };
 }) {
   if (log.status === 'loading') return <p className="mb-4 text-sm text-muted">Loading the recorded phases…</p>;
-  if (log.status === 'error') return <div className="mb-4"><ErrorState error={log.error} onRetry={log.reload} context="Event log" /></div>;
+  if (log.status === 'error') return <div className="mb-4"><ErrorState error={log.error} onRetry={log.reload} context="Could not load the step log" /></div>;
   const items = log.data?.items ?? [];
   const truncated = log.data?.truncated === true;
   const phases = assessmentPhases({ state, events: items, findingStatuses, eventLogTruncated: truncated });
@@ -267,7 +267,7 @@ function ConnectionBar({ state, error, onReconnect }: { state: ConnectionState; 
       <p className="flex items-center gap-2 text-xs" data-testid="stream-state">
         <Badge view={{ label: c.label, tone: c.tone, glyph: state === 'connected' ? '●' : '○' }} />
       </p>
-      {error !== null && <ErrorState error={error} onRetry={onReconnect} context="Event stream" />}
+      {error !== null && <ErrorState error={error} onRetry={onReconnect} context="Live updates stopped" />}
     </div>
   );
 }

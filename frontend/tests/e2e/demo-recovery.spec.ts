@@ -10,7 +10,7 @@ test('project assessment list recovers from a lost backend response and survives
   await page.route(`**/api/v1/projects/${pid}/assessments*`, route =>
     offline ? route.abort('connectionrefused') : route.continue());
   await page.goto(`/projects/${pid}/commits`);
-  const failure = page.getByTestId('error-state').filter({ hasText: 'Could not load assessments' });
+  const failure = page.getByTestId('error-state').filter({ hasText: 'Could not load checks' });
   await expect(failure).toContainText('Backend unreachable');
   offline = false;
   await failure.getByRole('button', { name: 'Retry' }).click();

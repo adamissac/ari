@@ -63,9 +63,9 @@ export function ExpectationLinks({ snapshotId, assessmentId, ids }: {
 
   const state: Load | null = result && result.key === requestKey ? result.load : null;
 
-  if (ids.length === 0) return <p className="text-xs text-faint">No expectation linked to this finding.</p>;
-  if (state === null) return <Loading label="Loading expectations" />;
-  if (state.status === 'error') return <ErrorState error={state.error} onRetry={() => setNonce(n => n + 1)} context="Expectations" />;
+  if (ids.length === 0) return <p className="text-xs text-faint">No expected behaviour is linked to this problem.</p>;
+  if (state === null) return <Loading label="Loading what the code should do" />;
+  if (state.status === 'error') return <ErrorState error={state.error} onRetry={() => setNonce(n => n + 1)} context="Could not load what the code should do" />;
   if (state.status === 'none') {
     return (
       <p className="text-xs text-muted">
