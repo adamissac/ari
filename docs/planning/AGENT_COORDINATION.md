@@ -17,6 +17,7 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `security-agents/security_agents/checks/supabase_pr.py`
 - `backend/backend/jobs.py`
 - `backend/backend/cost_watch.py`
+- Codex on codex/production-integration combines the pending Codex PRs for release. Own conflict resolution for job queue, checks, Supabase consent and migration 0027 after 0026a, account sync and related tests. Preserve Claude test-login restrictions. Simplify the backend owner connection page. No frontend source edits.
 
 ## Claude Code: in flight
 
