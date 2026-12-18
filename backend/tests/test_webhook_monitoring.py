@@ -186,9 +186,9 @@ def test_a_burst_of_signed_deliveries_is_never_rejected(client_factory):
     from helpers import post_webhook, push_payload
 
     c = client_factory()
-    payload = push_payload(["app.py"])
-    codes = {post_webhook(c, payload).status_code for _ in range(150)}
-    assert codes == {202}
+    acks = [post_webhook(c, push_payload([f"app_{i}.py"])) for i in range(150)]
+    assert {r.status_code for r in acks} == {202}
+    assert all(r.json()["accepted"] for r in acks)
 
 
 def test_a_push_coalesced_behind_a_running_assessment_runs_when_it_ends(client_factory) -> None:
@@ -250,3 +250,48 @@ def test_a_pushed_migration_gets_a_full_recheck_inside_the_coalescing_window(
     assert started["status"] == "started" and started["scope"] == "full"
     asm = alice.get(f"/api/v1/assessments/{started['assessment_id']}").json()["assessment"]
     assert asm["trigger"] == "monitoring" and asm["commit_sha"] == "e" * 40
+
+
+def test_a_signed_body_replayed_under_a_new_delivery_id_is_not_processed_again(
+    client_factory,
+) -> None:
+    """X-GitHub-Delivery is outside the HMAC: the body hash is what proves a replay."""
+    from backend.db import jobs
+
+    c = client_factory()
+    payload = push_payload(["app/invoices.py"])
+    first = post_webhook(c, payload, delivery="22222222-aaaa-bbbb-cccc-000000000001")
+    assert first.status_code == 202 and first.json()["accepted"]
+    replay = post_webhook(c, payload, delivery="22222222-aaaa-bbbb-cccc-000000000002")
+    assert replay.status_code == 202
+    body = replay.json()
+    assert body["duplicate"] and not body["accepted"] and body["reason"] == "duplicate payload"
+    assert body["job_id"] == first.json()["job_id"]
+    # The same id again is still the ordinary duplicate-delivery answer.
+    again = post_webhook(c, payload, delivery="22222222-aaaa-bbbb-cccc-000000000001")
+    assert again.status_code == 200 and again.json()["reason"] == "duplicate delivery"
+    with transaction() as conn:
+        ids = [r[0] for r in conn.execute(sa.select(webhook_deliveries.c.delivery_id))]
+        queued = conn.execute(
+            sa.select(sa.func.count())
+            .select_from(jobs)
+            .where(jobs.c.kind == "process_github_delivery")
+        ).scalar_one()
+    assert ids == ["22222222-aaaa-bbbb-cccc-000000000001"] and queued == 1
+    # A different body (a new push) is processed as usual.
+    other = post_webhook(c, push_payload(["app/other.py"]))
+    assert other.status_code == 202 and other.json()["accepted"]
+
+
+def test_an_identical_body_older_than_the_replay_window_is_accepted(client_factory) -> None:
+    c = client_factory()
+    payload = push_payload(["app/invoices.py"])
+    assert post_webhook(c, payload).json()["accepted"]
+    with transaction() as conn:
+        conn.execute(
+            sa.update(webhook_deliveries).values(
+                received_at=webhook_deliveries.c.received_at - sa.text("interval '25 hours'")
+            )
+        )
+    later = post_webhook(c, payload)
+    assert later.status_code == 202 and later.json()["accepted"], later.json()
