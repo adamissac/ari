@@ -289,6 +289,22 @@ fix_requests = sa.Table(
     ),
 )
 
+report_links = sa.Table(
+    # Shareable read-only "Security report" links. Only the SHA-256 of the token is stored; the
+    # token itself is shown once to the owner who made it. Revoked or expired rows answer 404.
+    "report_links",
+    metadata,
+    _id(),
+    sa.Column(
+        "project_id", sa.String(80), sa.ForeignKey("projects.id"), nullable=False, index=True
+    ),
+    sa.Column("token_hash", sa.String(64), nullable=False, unique=True),
+    sa.Column("created_by", sa.String(80), sa.ForeignKey("users.id"), nullable=False),
+    _created(),
+    sa.Column("revoked_at", TS),
+    sa.Column("expires_at", TS, nullable=False),
+)
+
 findings = sa.Table(
     "findings",
     metadata,
