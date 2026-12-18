@@ -53,6 +53,7 @@ from backend.db import (
     index_payloads,
     index_snapshots,
     jobs,
+    live_checks,
     monitoring_events,
     projects,
     reassessment_requests,
@@ -950,6 +951,35 @@ def _without_byte_counts(value: Any) -> Any:
     return value
 
 
+# A sealed live-check test password exists only so the worker can read it once, moments after
+# the owner presses Run. Past this age (or once the run left "queued") it has no use left.
+LIVE_CHECK_SECRET_MAX_AGE = timedelta(minutes=30)
+
+
+def wipe_stale_live_check_secrets(engine: Engine | None = None) -> int:
+    """Null ``live_checks.test_secret`` on runs no worker will read it for. Returns rows wiped.
+
+    A run's password is wiped when its worker starts and again when it finishes, but a job that
+    never runs (queue outage, a lost worker, the flag switched off) would keep the ciphertext
+    indefinitely. This sweep is a security wipe, not retention: it ignores RETENTION_DRY_RUN.
+    Runs still "queued" and younger than LIVE_CHECK_SECRET_MAX_AGE keep theirs; a stale queued
+    run that is picked up later fails with a plain message instead of running without it.
+    """
+    engine = engine or get_engine()
+    cutoff = datetime.now(UTC) - LIVE_CHECK_SECRET_MAX_AGE
+    with transaction(engine) as conn:
+        result = conn.execute(
+            sa.update(live_checks)
+            .where(live_checks.c.test_secret.is_not(None))
+            .where(sa.or_(live_checks.c.created_at < cutoff, live_checks.c.state != "queued"))
+            .values(test_secret=None)
+        )
+    wiped = result.rowcount or 0
+    if wiped:
+        log.info("live check: wiped %d stale sealed test password(s)", wiped)
+    return wiped
+
+
 def _post_alert(url: str, payload: dict[str, Any]) -> None:
     try:
         req = urllib.request.Request(
@@ -1052,6 +1082,7 @@ def run_once(engine: Engine | None = None, s: Settings | None = None) -> dict[st
 
         with engine.begin() as conn:
             report["supabase_watch_queued"] = enqueue_daily(conn)
+    report["live_check_secrets_wiped"] = wipe_stale_live_check_secrets(engine)
     retention = run_retention(engine=engine, s=s)
     if retention["deleted"]:
         log.info("retention %s", json.dumps(retention["deleted"], default=str)[:4000])
