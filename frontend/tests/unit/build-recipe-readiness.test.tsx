@@ -151,3 +151,11 @@ it('explains an unsupported app in plain words from its stable code', () => {
   expect(supabase).toMatch(/row-level security/);
   expect(supabase).toMatch(/stay unconfirmed/);
 });
+
+it('labels an app Ari cannot run with what it still does', async () => {
+  const { unsupportedSummary } = await import('@/components/onboarding/build-recipe-readiness');
+  const event = (details: Record<string, unknown>) => ({ action: 'recipe.unsupported', details } as never);
+  expect(unsupportedSummary(event({ code: 'no_runnable_app', stack: 'supabase' })))
+    .toBe('Not possible yet (Supabase app with no server). Ari still reads your migrations and code.');
+  expect(unsupportedSummary(event({ code: 'harness_exists' }))).toBe('Not possible yet. Ari still reads your code.');
+});

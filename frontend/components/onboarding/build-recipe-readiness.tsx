@@ -72,12 +72,21 @@ function httpsUrl(value: unknown): string | null {
   }
 }
 
+/** One line for the setup summary: whether Ari can run the app, and what it still does if not. */
+export function unsupportedSummary(event: RecipeEvent): string {
+  const supabase = event.details.code === 'no_runnable_app' && event.details.stack === 'supabase';
+  return supabase
+    ? 'Not possible yet (Supabase app with no server). Ari still reads your migrations and code.'
+    : 'Not possible yet. Ari still reads your code.';
+}
+
 function Result({ event, compact }: { event: RecipeEvent; compact: boolean }) {
   if (compact) {
+    if (event.action === 'recipe.unsupported') return <span className="text-sm text-warn" data-testid="recipe-unsupported-summary">{unsupportedSummary(event)}</span>;
     const status = event.action === 'recipe.pr_opened'
       ? { label: 'PR opened', tone: 'info' as const }
       : event.action === 'recipe.unsupported'
-        ? { label: "Can't run yet", tone: 'warn' as const }
+        ? { label: 'Not possible yet', tone: 'warn' as const }
         : event.action === 'recipe.invalid' || event.action === 'recipe.failed'
           ? { label: event.action === 'recipe.invalid' ? 'INVALID' : 'FAILED', tone: 'bad' as const }
           : event.action === 'recipe.skipped'

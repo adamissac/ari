@@ -30,3 +30,14 @@ it('hides the real off state in demo view', () => {
   expect(mocks.useResource).toHaveBeenCalledWith(null, expect.any(Function), 30000);
   document.cookie = 'ari_demo_view=; Max-Age=0; Path=/';
 });
+
+it('says setting up, not blocked, while setup is unfinished', () => {
+  document.cookie = 'ari_demo_view=; Path=/; Max-Age=0';
+  mocks.useResource.mockReturnValue({ status: 'ready', reload: vi.fn(), data: {
+    repo_id: 'rep_1', state: 'blocked', resets_at: null, reasons: [{ code: 'no_scope', message: 'No approved test permission.' }],
+  } });
+  render(<AutomationStatus repoId="rep_1" settingUp />);
+  expect(screen.getByTestId('automation-status').getAttribute('data-state')).toBe('setting-up');
+  expect(screen.getByText(/Automatic reviews: setting up/)).toBeTruthy();
+  expect(screen.queryByText(/Blocked/)).toBeNull();
+});

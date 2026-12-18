@@ -308,7 +308,7 @@ function Walkthrough({
                   <dl className="grid gap-4 sm:grid-cols-2">
                     <div><dt className="label-mono text-muted">Repository</dt><dd className="mt-1 break-all font-mono text-sm text-ink">{repo.full_name}</dd></div>
                     <div><dt className="label-mono text-muted">Default branch</dt><dd className="mt-1 font-mono text-sm text-ink">{repo.default_branch}</dd></div>
-                    <div className="sm:col-span-2"><dt className="label-mono text-muted">GitHub App</dt><dd className="mt-1 text-sm text-muted">{repo.installation_id != null ? `GitHub App installation #${repo.installation_id}` : 'Not connected through the GitHub App'}</dd></div>
+                    <div className="sm:col-span-2"><dt className="label-mono text-muted">GitHub App</dt><dd className="mt-1 text-sm text-muted">{repo.installation_id != null ? 'Ari GitHub App: installed' : 'Not connected through the GitHub App'}</dd></div>
                   </dl>
                   <div className="mt-5 border-t border-line pt-4">
                     <p className="label-mono mb-2 text-muted">Build recipe</p>
@@ -347,7 +347,7 @@ function Walkthrough({
                     <Summary label="Safe testing" value={scopeLabel} />
                     <Summary label="Fixes arrive as" value={deliveryLabel} />
                   </dl>
-                  <div className="mt-4"><BuildRecipeReadiness projectId={project.id} repo={repo} compact /></div>
+                  <div className="flex items-start justify-between gap-3 border-b border-line py-3 text-sm"><span className="shrink-0 text-muted">Running your app</span><span className="text-right"><BuildRecipeReadiness projectId={project.id} repo={repo} compact /></span></div>
                   {hasRun && <p className="mt-4 text-sm"><Link className="font-semibold text-brand" href={`/projects/${project.id}/commits?repo=${encodeURIComponent(repo.id)}#assessments`}>See your reviews</Link></p>}
                   <div className="mt-5 flex flex-wrap items-center gap-3">
                     <Button variant="primary" disabled={busy !== null || !authorized} title={authorized ? undefined : 'Approve sandbox testing first'} onClick={() => void startAssessment()}>{busy === 'run' ? 'Starting…' : hasRun ? 'Check again now' : 'Start the first check now'}</Button>

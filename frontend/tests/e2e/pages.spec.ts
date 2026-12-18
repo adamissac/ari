@@ -185,6 +185,9 @@ test('fresh repository redirects the overview to setup and locks project tabs', 
   await page.goto(`/projects/${project.id}?repo=${repo.id}`);
   await expect(page).toHaveURL(new RegExp(`/projects/${project.id}/setup\\?repo=${repo.id}`));
   await expect(page.getByTestId('setup-step-1')).toBeVisible();
+  // While setup is unfinished the header says so instead of an alarming "Blocked".
+  await expect(page.getByTestId('automation-status')).toHaveText(/Automatic reviews: setting up/);
+  await expect(page.getByTestId('automation-status')).not.toContainText('Blocked');
   const tabs = page.locator('.project-tab-scroll');
   await expect(tabs.locator('[aria-disabled="true"]')).toHaveCount(4);
   await expect(tabs.getByRole('link')).toHaveCount(0);

@@ -13,7 +13,7 @@ const DOT: Record<Status['state'], string> = { ready: 'bg-ok', off: 'bg-faint', 
  * One derived answer to "will Ari review the next push?", from the server's view of every gate
  * (repository switch, project monitoring, change types, scope, quota, GitHub access).
  */
-export function AutomationStatus({ repoId, manageHref }: { repoId: string; manageHref?: string }) {
+export function AutomationStatus({ repoId, manageHref, settingUp = false }: { repoId: string; manageHref?: string; settingUp?: boolean }) {
   const demoView = useDemoView();
   const status = useResource(demoView ? null : `automation-status:${repoId}`, signal => api().automationStatus(repoId, { signal }), 30000);
   const reload = status.reload;
@@ -22,6 +22,15 @@ export function AutomationStatus({ repoId, manageHref }: { repoId: string; manag
     return () => window.removeEventListener('ari:automation-changed', reload);
   }, [reload]);
   if (demoView) return null;
+  // Until setup is finished, "Blocked" would read like an error: say what is actually happening.
+  if (settingUp) {
+    return (
+      <span className="flex items-center gap-2 text-xs text-muted" data-testid="automation-status" data-state="setting-up">
+        <span aria-hidden="true" className="h-2 w-2 rounded-full bg-info" />
+        Automatic reviews: setting up
+      </span>
+    );
+  }
   if (status.status === 'loading') return <span className="text-xs text-muted">Automatic reviews…</span>;
   if (status.status === 'error') return <span className="text-xs text-warn" data-testid="automation-status">Automatic reviews: unknown (could not check)</span>;
   const { state, reasons } = status.data;
