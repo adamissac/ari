@@ -44,6 +44,8 @@ organizations = sa.Table(
     sa.Column("audit_seq", sa.BigInteger, nullable=False, server_default="0"),
     sa.Column("audit_head", sa.String(64), nullable=False, server_default="0" * 64),
     _created(),
+    # Plan for usage metering (backend.usage.PLANS); only the operator command changes it.
+    sa.Column("plan", sa.String(20), nullable=False, server_default="free"),
 )
 
 users = sa.Table(
@@ -287,6 +289,44 @@ fix_requests = sa.Table(
         unique=True,
         postgresql_where=sa.text("state <> 'failed'"),
     ),
+)
+
+report_links = sa.Table(
+    # Shareable read-only "Security report" links. Only the SHA-256 of the token is stored; the
+    # token itself is shown once to the owner who made it. Revoked or expired rows answer 404.
+    "report_links",
+    metadata,
+    _id(),
+    sa.Column(
+        "project_id", sa.String(80), sa.ForeignKey("projects.id"), nullable=False, index=True
+    ),
+    sa.Column("token_hash", sa.String(64), nullable=False, unique=True),
+    sa.Column("created_by", sa.String(80), sa.ForeignKey("users.id"), nullable=False),
+    _created(),
+    sa.Column("revoked_at", TS),
+    sa.Column("expires_at", TS, nullable=False),
+)
+
+usage_events = sa.Table(
+    # One row per counted event (backend.usage): a check (ref_id = assessment id) or a fix
+    # (ref_id = fix request id). UNIQUE (kind, ref_id): a retried job never counts twice.
+    "usage_events",
+    metadata,
+    _id(),
+    sa.Column("org_id", sa.String(80), sa.ForeignKey("organizations.id"), nullable=False),
+    sa.Column("period", sa.Date, nullable=False),
+    sa.Column("kind", sa.String(10), nullable=False),
+    sa.Column("ref_id", sa.String(80), nullable=False),
+    sa.Column("project_id", sa.String(80)),
+    sa.Column("repo_id", sa.String(80)),
+    sa.Column("commit_sha", sa.String(40)),
+    sa.Column("lines", sa.BigInteger, nullable=False, server_default="0"),
+    sa.Column("basis", sa.String(20), nullable=False, server_default="pending"),
+    _created(),
+    sa.Column("measured_at", TS),
+    sa.UniqueConstraint("kind", "ref_id", name="uq_usage_events_kind_ref"),
+    sa.Index("ix_usage_events_org_period", "org_id", "period"),
+    sa.Index("ix_usage_events_repo", "repo_id", "measured_at"),
 )
 
 findings = sa.Table(

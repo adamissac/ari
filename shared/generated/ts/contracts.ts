@@ -1169,6 +1169,33 @@ export interface Usage {
   tool_calls: number;
 }
 
+/** GET /api/v1/usage: the signed-in user's organization's plan and what it has used.
+ * 
+ * Paid plans reset each UTC calendar month (``period="month"``); Free is a one-off
+ * allowance (``period="ever"``). ``*_allowed`` null means the plan has no such limit (Free
+ * counts checks, not lines; paid plans count lines, not checks). ``checks_measuring`` checks
+ * are counted but their lines are not measured yet. ``limits_enforced`` false: usage is
+ * recorded but nothing is refused yet. ``message``: why a new check or fix would be refused,
+ * in plain words, or null. */
+export interface UsageSummary {
+  org_id: string;
+  plan: "free" | "starter" | "pro" | "team";
+  plan_label: string;
+  period: "month" | "ever";
+  month: string;
+  lines_used: number;
+  lines_allowed: number | null;
+  checks_used: number;
+  checks_allowed: number | null;
+  checks_measuring: number;
+  fixes_used: number;
+  fixes_allowed: number;
+  apps_used: number;
+  apps_allowed: number;
+  limits_enforced: boolean;
+  message: string | null;
+}
+
 export interface User {
   id: string;
   github_login: string;

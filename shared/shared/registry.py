@@ -123,6 +123,7 @@ MODELS: tuple[type[BaseModel], ...] = (
     api.AutomationReason,
     api.AutomationStatus,
     api.RecipeRetryAccepted,
+    api.UsageSummary,
     api.SnapshotCreate,
     api.ScopeCreate,
     api.ApprovalDecision,

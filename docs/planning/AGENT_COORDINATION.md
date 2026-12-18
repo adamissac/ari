@@ -35,6 +35,12 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `claude/share-report-*`: shareable read-only security report (`backend/backend/api/reports.py`,
   a migration chained after Codex's 0027, the public page `/report/[token]`).
 - `claude/strategy-*`: `docs/strategy/BILLION_DOLLAR_PLAN.md`, plus the landing and pricing copy.
+- `claude/usage-*`: usage metering for the plans (`backend/backend/usage.py`, `GET /api/v1/usage`,
+  the console usage meter). Migration **`0029_usage`** has `down_revision "0028"` (share-report,
+  itself after Codex's 0027): rechain at integration. Hooks: one call each in
+  `services.create_assessment` (record), `pipeline.run_assessment` after `ensure_checkout`
+  (measure lines) and `fixes.request_fix` (record + allowance). Limits only with
+  `FEATURE_FLAGS=usage_limits`. No billing.
 - `backend/backend/fixes.py` is the Fix it worker (on main). It calls the Codex-owned
   `supabase_fix` and `jobs.enqueue` and edits neither.
 

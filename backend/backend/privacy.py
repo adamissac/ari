@@ -6,7 +6,7 @@
   assessment runs + events, scopes, approvals, snapshots + code-intelligence
   payloads (RLS: the transaction is scoped to the tenant being purged, so the
   delete can never reach another tenant's source), memory rows keyed by the
-  project's snapshot refs, incidents, live-defense state, ingest tokens,
+  project's snapshot refs, incidents, live-defense state, ingest tokens, shared report links,
   monitoring/RL/live-defense rows, webhook deliveries, jobs bound to the
   project, artifact rows, and the repositories + project rows themselves.
 - Filesystem: bare clones under ``SECURITY_WORKDIR/repos/{repo_id}.git`` and
@@ -67,6 +67,7 @@ from backend.db import (
     patch_candidates,
     projects,
     reassessment_requests,
+    report_links,
     repositories,
     rl_evaluations,
     runtime_windows,
@@ -290,6 +291,8 @@ def purge_project(
         delete(supabase_watches, supabase_watches.c.project_id == project_id, "supabase_watches")
         delete(live_checks, live_checks.c.project_id == project_id, "live_checks")
         delete(live_sites, live_sites.c.project_id == project_id, "live_sites")
+        # shared report links: purged, so a link sent before the deletion answers 404
+        delete(report_links, report_links.c.project_id == project_id, "report_links")
         delete(repositories, repositories.c.project_id == project_id, "repositories")
         delete(projects, projects.c.id == project_id, "projects")
 

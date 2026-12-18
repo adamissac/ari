@@ -198,6 +198,27 @@ export class ApiClient {
   async requestFix(findingId: string, options?: RequestOptions): Promise<FixRequest> {
     return fixRequest(await this.request(`/findings/${segment(findingId)}/fix`, RAW, options, {}));
   }
+  /** Owner only: the project's shareable report links. Tokens are never listed. */
+  async reportLinks(projectId: string, options?: RequestOptions): Promise<ReportLink[]> {
+    const r = object(await this.request(`/projects/${segment(projectId)}/report-links`, RAW, options), 'report links');
+    if (!Array.isArray(r.items)) throw new ProtocolError('Invalid report links');
+    return r.items.map(reportLink);
+  }
+  /** Owner only: a new link. `token` appears in this answer only; the server keeps its hash. */
+  async createReportLink(projectId: string, body: { expires_in_days?: number } = {}, options?: RequestOptions): Promise<ReportLinkCreated> {
+    const r = await this.request(`/projects/${segment(projectId)}/report-links`, RAW, options, body);
+    const link = reportLink(r);
+    const token = (r as Record<string, unknown>).token;
+    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{32,200}$/.test(token)) throw new ProtocolError('Invalid report link token');
+    return { ...link, token };
+  }
+  async revokeReportLink(linkId: string, options?: RequestOptions): Promise<ReportLink> {
+    return reportLink(await this.request(`/report-links/${segment(linkId)}/revoke`, RAW, options, {}));
+  }
+  /** Public, no session: the shared report. Any field beyond the allowlist is rejected, never rendered. */
+  async publicReport(token: string, options?: RequestOptions): Promise<PublicReport> {
+    return publicReport(await this.request(`/reports/${segment(token)}`, RAW, options));
+  }
   project(id: string, options?: RequestOptions): Promise<C.Project> {
     return this.request(`/projects/${segment(id)}`, 'Project', options) as Promise<C.Project>;
   }
@@ -334,6 +355,11 @@ export class ApiClient {
   automationStatus(repoId: string, options?: RequestOptions): Promise<C.AutomationStatus> {
     return this.request(`/repositories/${segment(repoId)}/automation-status`, 'AutomationStatus', options) as Promise<C.AutomationStatus>;
   }
+  /** The signed-in user's organization's plan and what it has used this month (lines, fixes, apps). */
+  usage(options?: RequestOptions & { orgId?: string }): Promise<C.UsageSummary> {
+    const query = options?.orgId === undefined ? '' : `?org_id=${segment(options.orgId)}`;
+    return this.request(`/usage${query}`, 'UsageSummary', options) as Promise<C.UsageSummary>;
+  }
   /** Recent commits on a connected repository's default branch, read live from GitHub. */
   async repositoryCommits(repoId: string, options?: RequestOptions): Promise<RepositoryCommits> {
     const record = object(await this.request(`/repositories/${segment(repoId)}/commits`, RAW, options), 'commit list');
@@ -449,6 +475,45 @@ export interface Problem {
   fixable: boolean; fix: FixRequest | null;
 }
 export interface ProblemList { items: Problem[]; open: number; fixed: number }
+export type ReportLinkState = 'active' | 'revoked' | 'expired';
+export interface ReportLink { id: string; state: ReportLinkState; created_at: string; expires_at: string; revoked_at: string | null }
+export interface ReportLinkCreated extends ReportLink { token: string }
+export interface PublicReportProblem { title: string; why: string; state: 'open' | 'fixed' }
+export interface PublicReport {
+  project_name: string; repositories: string[]; last_checked_at: string | null;
+  open: number; fixed: number; problems: PublicReportProblem[];
+}
+const isIso = (v: unknown): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v));
+function reportLink(value: unknown): ReportLink {
+  const r = object(value, 'report link');
+  if (typeof r.id !== 'string' || !['active', 'revoked', 'expired'].includes(r.state as string)
+    || !isIso(r.created_at) || !isIso(r.expires_at) || !(r.revoked_at === null || isIso(r.revoked_at))) {
+    throw new ProtocolError('Invalid report link');
+  }
+  return { id: r.id, state: r.state as ReportLinkState, created_at: r.created_at, expires_at: r.expires_at, revoked_at: r.revoked_at };
+}
+const REPORT_KEYS = ['project_name', 'repositories', 'last_checked_at', 'open', 'fixed', 'problems'];
+const count = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+/** Exactly the public allowlist: an extra key (evidence, a path, an id) fails the whole report. */
+export function publicReport(value: unknown): PublicReport {
+  const r = object(value, 'report');
+  const keys = Object.keys(r);
+  if (keys.length !== REPORT_KEYS.length || !REPORT_KEYS.every(k => k in r)) throw new ProtocolError('Invalid report');
+  if (typeof r.project_name !== 'string' || !Array.isArray(r.repositories) || !r.repositories.every(n => typeof n === 'string')
+    || !(r.last_checked_at === null || isIso(r.last_checked_at)) || !count(r.open) || !count(r.fixed) || !Array.isArray(r.problems)) {
+    throw new ProtocolError('Invalid report');
+  }
+  const problems = r.problems.map(p => {
+    const item = object(p, 'report problem');
+    if (Object.keys(item).length !== 3 || typeof item.title !== 'string' || typeof item.why !== 'string'
+      || (item.state !== 'open' && item.state !== 'fixed')) throw new ProtocolError('Invalid report problem');
+    return { title: item.title, why: item.why, state: item.state } as PublicReportProblem;
+  });
+  if (problems.filter(p => p.state === 'open').length !== r.open || problems.filter(p => p.state === 'fixed').length !== r.fixed) {
+    throw new ProtocolError('Report counts do not match its problems');
+  }
+  return { project_name: r.project_name, repositories: r.repositories as string[], last_checked_at: r.last_checked_at, open: r.open, fixed: r.fixed, problems };
+}
 function fixRequest(value: unknown): FixRequest {
   const r = object(value, 'fix request');
   if (typeof r.id !== 'string' || typeof r.state !== 'string') throw new ProtocolError('Invalid fix request');

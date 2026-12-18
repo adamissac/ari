@@ -54,7 +54,7 @@ import sqlalchemy as sa
 from sqlalchemy import Connection
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from backend import audit, jobs
+from backend import audit, jobs, usage
 from backend.db import (
     assessments,
     finding_records,
@@ -373,6 +373,11 @@ def request_fix(conn: Connection, finding_id: str, user_id: str) -> dict[str, An
     if existing is not None and existing["state"] not in ("drafted", "proven"):
         # idempotent: a second click returns the request in progress or the PR it opened
         return _fix_json(existing)  # type: ignore[return-value]
+    org_id = project_org(conn, row["project_id"])
+    if existing is None:
+        # A new fix uses the plan's allowance (enforced only with the usage_limits flag on).
+        # Re-running a drafted or proven request is the same fix and is not counted again.
+        usage.require_allowance(conn, org_id, "fix", repo_id=row["repo_id"])
     run = 0
     if existing is not None:
         # Drafted or proven without a PR: the owner may have connected the App since. Run the
@@ -410,6 +415,7 @@ def request_fix(conn: Connection, finding_id: str, user_id: str) -> dict[str, An
             if winner is None:  # pragma: no cover - the winner failed between the two statements
                 raise FixError("Another Fix it request just ended. Press Fix it again.")
             return _fix_json(winner)  # type: ignore[return-value]
+    usage.record_fix(conn, fix_id=fix_id, project_id=row["project_id"], repo_id=row["repo_id"])
     jobs.enqueue(
         conn,
         "fix_request",
@@ -422,7 +428,7 @@ def request_fix(conn: Connection, finding_id: str, user_id: str) -> dict[str, An
     )
     audit.record(
         conn,
-        org_id=project_org(conn, row["project_id"]),
+        org_id=org_id,
         project_id=row["project_id"],
         actor_type=ActorType.user,
         actor_id=user_id,

@@ -31,6 +31,13 @@ by FastAPI is the source for frontend client generation.
 | POST | `/auth/logout` | End session |
 | GET | `/me` | Current user + memberships |
 
+### Usage and plans
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/usage?org_id=` | `UsageSummary` for the user's organization (default: personal org): plan, month, lines/checks/fixes/apps used and allowed, `limits_enforced`, plain-words `message`. Members only (404 otherwise). No route changes a plan: operators run `python -m backend.usage set-plan <org_id> <plan>` |
+
+Plans and counting live in `backend/backend/usage.py` (`PLANS`). With the `usage_limits` feature flag on, `POST /projects/{id}/assessments` and `POST /findings/{id}/fix` answer **402** `BUDGET_EXHAUSTED` (`details.reason`: `lines`, `checks`, `fixes` or `apps`) when the plan has no room; with it off, usage is recorded and nothing is refused.
+
 ### Projects & repositories
 | Method | Path | Purpose |
 |---|---|---|
