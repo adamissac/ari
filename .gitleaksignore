@@ -4,3 +4,6 @@
 
 # Synthetic site-verification token in the live check unit test fixture, not a credential.
 5713cb66b5195abca1ab52886aa4c7f87812b81e:frontend/tests/unit/live-check.test.tsx:generic-api-key:15
+
+# Synthetic api_key value in the log-redaction unit test (ops-hardening branch), not a credential.
+49d6adfe7a804713cd48721e9a665dbdee2f2292:backend/tests/test_ops_logging.py:generic-api-key:52
