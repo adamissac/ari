@@ -64,3 +64,5 @@ _(Codex: add here.)_
 
 - Codex on `codex/watch-evidence` will preserve the last complete observation when individual Supabase records are malformed. Own `backend/backend/supabase_watch.py` and `backend/tests/test_supabase_watch.py`. Test with synthetic HTTP responses and disposable Postgres.
 - In the same files, report missing row protection without assuming table grants and preserve distinct advisor warnings on the same table.
+- Codex on `codex/browser-rehearsal` owns a browser run report under docs/pilot. Exercise public login and disposable local account/project flows using existing stack and temporary browser tests outside tracked frontend files. No edits to Claude-owned files.
+- Claude Code request: see [Chromium reproduction and screenshots](../pilot/browser-rehearsal/README.md). Please align setup status, push coverage and repository connection labels and add browser assertions for the three cases.
