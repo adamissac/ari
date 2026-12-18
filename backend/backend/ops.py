@@ -218,12 +218,10 @@ def readiness(s: Settings, *, include_details: bool = False) -> tuple[dict[str, 
             for cap in caps.values():
                 if isinstance(cap, dict) and "detail" in cap:
                     cap["detail"] = ""
-    # Ready needs something that will claim queued work: any live worker, or the on-demand
-    # pool (it starts one per waiting job). Idle workers leaving is normal, never an outage.
-    workers_ok = (
-        bool(workers["pool_alive"]) or workers["alive"] >= 1 if workers["required"] else True
-    )
-    ready = db_ok and queue_ok and workers_ok
+    # The HTTP gate can waive worker liveness, but assessments always need a worker.
+    # The on-demand pool counts as alive even when all its children have exited.
+    workers_alive = workers["alive"] > 0
+    ready = db_ok and queue_ok and (workers_alive or not workers["required"])
     caps_ready = bool(caps) and all(
         [
             caps["llm"]["configured"],
@@ -231,7 +229,7 @@ def readiness(s: Settings, *, include_details: bool = False) -> tuple[dict[str, 
             caps["github"]["webhook_secret_configured"],
             caps["sandbox"]["configured"],
             caps["artifact_store"]["writable"],
-            workers_ok,
+            workers_alive,
         ]
     )
     status = "ready" if ready else ("not_ready" if not (db_ok and queue_ok) else "degraded")
