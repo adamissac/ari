@@ -127,6 +127,12 @@ class Settings(BaseSettings):
     # Dev-login burst allowance per IP per 5-minute window. E2E stacks sign in
     # many distinct synthetic users from one address.
     auth_dev_login_burst: int = 120
+    # Test-only sign-in for automated real-browser testing of a deployed copy (see
+    # backend/test_login.py). Off unless the SHA-256 hex digest of a long random token is
+    # set; the token itself never reaches the server's config. The test user can reach only
+    # the repositories listed here (comma-separated owner/name).
+    test_login_token_sha256: str | None = None
+    test_login_repos: str = ""
 
     # Ops surface + storage maintenance (docs/deploy/POSTGRES_STORAGE.md)
     # Bearer token for /api/v1/ops/*; unset disables those endpoints entirely.
