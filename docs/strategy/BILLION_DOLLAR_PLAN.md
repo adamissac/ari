@@ -103,23 +103,65 @@ holes".
 
 ## 6. Business model and pricing
 
-Subscription per workspace, keeping the owner's current price points (proposals; nothing can be
-bought yet). The unit the buyer understands is **apps watched** (connected repositories). Every
-plan checks every push and proves every fix with no limit: those checks are deterministic and
-cheap. **Deep checks** (the seven-agent sandbox assessment, which spends model time) are metered.
+Adam's tiers (2026-12-18). Proposals: nothing can be bought yet, and metering is not built.
+Each tier is a stronger safety net with a monthly **allowance of lines checked** and a set number
+of **proven fixes**. Lines are counted as lines changed per push, not the whole repository each
+time; the first full check of a repository counts its size once. Over the allowance: buy more
+lines or upgrade.
 
-| Plan | Price | Includes | Who | Why this price |
-|---|---|---|---|---|
-| Founder | $49.99/mo | 1 app, 7 deep checks | One app with first users | Less than one hour of a security contractor; about what the builder subscription it protects costs |
-| Growth (recommended) | $129.99/mo | 5 apps ($26.00 each), 20 deep checks | A team shipping weekly, or a few apps | Where most revenue should land |
-| Scale | $359.99/mo | 20 apps ($18.00 each), 60 deep checks | Agencies and multi-app teams | Per-app price falls as they add client apps |
-| Enterprise | Custom | Custom | Companies needing reports, two-person approvals, written scope | SARIF, standards mapping, audit trail already exist |
+| Plan | Price | Apps | Lines checked / month | Proven fixes | Adds |
+|---|---|---|---|---|---|
+| Free | $0 | 1 | one full check | 1 in total | Findings in plain words |
+| Starter | $49.99/mo | 1 | 100,000 | 10 / month | Every push checked; database rules and leaked keys |
+| Pro (recommended) | $129.99/mo | 3 | 500,000 | 40 / month | Storage bucket checks; weekly live check and second-user test (**coming**) |
+| Team | $359.99/mo | 10 | 2,000,000 | 150 / month | Daily live check (**coming**); bill warnings (**coming**); priority support |
 
-**Open decision for Adam:** a free first check ("see what a stranger can see", no Fix it) as the
-top of the funnel. It costs little (deterministic checks, no model call on the Supabase path) and
-the live answer is the best sales pitch Ari has. Recommended, not decided.
+**What is live vs coming.** Live today: plain-words findings, database rules and leaked keys,
+public-bucket checks from migrations, every-push checks, proven fixes as pull requests. Coming:
+the live check and its second-user test (built, behind the `live_check` flag, off until its
+security review), bill warnings (branch `codex/cost-watch`, not merged). The pricing page marks
+each "Coming"; customers get them when they launch.
 
-Blended $85/mo assumes 70% Founder, 25% Growth, 5% Scale by count (0.70 × 49.99 + 0.25 × 129.99 + 0.05 × 359.99 ≈ $85.49), before any Enterprise deals.
+Blended paying price ≈ **$85/mo** if paying accounts split 70% Starter, 25% Pro, 5% Team
+(0.70 × 49.99 + 0.25 × 129.99 + 0.05 × 359.99 ≈ $85.49). Free accounts are the funnel, not revenue.
+
+### Why these numbers
+
+**What comparable tools charge** (looked up 2026-12-18 through web search; the vendors' own
+pages could not be fetched from this environment, so confirm before quoting publicly):
+
+| Tool | Public price | What it tells us |
+|---|---|---|
+| CodeRabbit (AI PR review) | $24 per developer/month billed yearly, $30 monthly; Team tier $48/$60 | A solo founder already accepts ~$30/mo for AI review; Starter is under two seats of it |
+| Snyk | Free with monthly test caps; Team from $25 per contributing developer/month | Free-with-limits then per-usage is the norm in this market |
+| Aikido Security | Free developer plan; Basic about $350/mo and Pro about $700/mo for 10 users (third-party listings: G2, Capterra) | The cheapest "real" security platform starts near $350; Team at $359.99 sits at that line, for agencies |
+| GitGuardian (secrets) | Free up to 25 developers; Business about $17–18 per developer/month (Capterra, TrustRadius); $5,500/yr for 25 developers on AWS Marketplace | Secret scanning alone is commodity-priced; Ari must sell proof and fixes, not detection |
+| Supabase (the platform we protect) | Pro $25/mo, Team $599/mo per organization | Starter at about 2x the database bill is easy to justify for an app with real users' data |
+
+**How big an app is.** No published figure exists for a typical Lovable or Bolt app. Our own
+sample (`examples/vibe-notes-supabase`) is about 100 lines, far smaller than a real export.
+**Estimate:** 5,000–30,000 lines for a typical exported app (React + a UI component kit +
+Supabase migrations), with day-to-day pushes changing tens to a few thousand lines. So Starter's
+100,000 lines covers a first check plus a busy month of pushes for one app; Pro's 500,000 covers
+three; Team's 2 million covers ten active apps. Measure this on the first 20 real repositories.
+
+**What a check costs Ari** (estimate, not measured). Claude list prices: Sonnet 5.5 at $2 per
+million input tokens and $10 per million output; Opus 5.5 at $4 / $20. Assume ~10 tokens per line,
+an agent that reads each line about 3 times, and output at ~10% of input. Then 100,000 lines
+≈ 3M input + 0.3M output ≈ **$9 on Sonnet 5.5, $18 on Opus 5.5**, before prompt caching (cached
+reads cost a twentieth of fresh input, so real costs should be lower). The Supabase checks and
+the throwaway-database proofs are deterministic and cost cents of compute. Ari already caps model
+spend at $10 per assessment (`llm_max_usd_per_assessment` in `backend/backend/settings.py`).
+
+| Plan | Price | Worst-case model cost at full allowance (Sonnet / Opus, uncached) | Read |
+|---|---|---|---|
+| Starter | $49.99 | $9 / $18 | Healthy margin |
+| Pro | $129.99 | $45 / $90 | OK on Sonnet with caching; thin on Opus |
+| Team | $359.99 | $180 / $360 | Must route bulk reading to Sonnet or Haiku and cache; otherwise loses money at full use |
+
+Most customers will use well under their allowance, but the Team tier is the risk. Before
+billing launches: measure real tokens per line on the first 20 repositories, and if the measured
+cost puts Team under 60% gross margin, lower its allowance to 1 million lines or raise the price.
 
 ## 7. Go to market: the first 100 paying users
 
@@ -127,7 +169,7 @@ Where they are: Lovable, Bolt and Supabase Discords and forums; r/lovable, r/Sup
 r/SideProject, Indie Hackers; X/Bluesky build-in-public threads; Product Hunt launches of
 AI-built apps; freelancers on Upwork/Contra who build Lovable apps for clients.
 
-1. **Free stranger's-view check** on any owner-verified site, with a shareable result (planned).
+1. **The Free tier**: one full check and one proven fix, with a shareable result (planned).
 2. **Content from real, anonymised patterns** ("the 4 holes AI builders ship"), each ending in
    "Check my app". No naming of anyone's app without consent.
 3. **Founder-led onboarding** of the first 20 users by hand; every failure becomes a fix.

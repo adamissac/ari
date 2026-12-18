@@ -4,40 +4,26 @@ import { Fragment } from 'react';
 import { BRAND_NAME } from '@/components/brand';
 import { Faq } from '@/components/faq';
 import { DEMO_ONLY } from '@/lib/deployment';
-import { perApp, PLANS, usd, type Plan } from '@/lib/pricing';
+import { lines, PLANS, PROTECTIONS, usd, type Plan, type Protection } from '@/lib/pricing';
 
 const START = DEMO_ONLY ? { href: '/access', label: 'Sign in' } : { href: '/connect', label: 'Check my app' };
 
 export const metadata: Metadata = {
   title: `Pricing · ${BRAND_NAME}`,
-  description: `${BRAND_NAME} plans, priced by the apps you want watched. Every plan checks every push and proves every fix before it reaches you as a pull request.`,
+  description: `${BRAND_NAME} plans: Free, Starter, Pro and Team. Each tier checks more of your app, more often, and proves more fixes a month.`,
 };
 
 /* Preview pricing: prices are proposals; nothing can be purchased.
    A card per plan with the action under the price and what the plan adds over the one before,
-   then one grouped comparison table. Reasoning: docs/strategy/BILLION_DOLLAR_PLAN.md §6. */
-const INCLUDED = [
-  'Every push checked for what a stranger can read or change',
-  'Each problem in plain words: what leaks and why it matters',
-  'Fix it as often as you need: the change written for you',
-  'Every fix tested on a throwaway copy of your database first',
-  'One pull request per fix; Ari never merges for you',
-  'Proven fixed only after the next push confirms it',
-];
-
-const ENTERPRISE_ADDS = [
-  'SARIF and rules-of-engagement reports',
-  'Findings mapped to CWE, CVSS, OWASP LLM Top 10, ATT&CK, D3FEND',
-  'Scope and rules of engagement agreed in writing',
-  'Two-person approval for scopes and fixes',
-  'Persisted audit trail of every approval and decision',
-];
+   then one comparison table. Anything not working today is marked "Coming".
+   Reasoning and sources: docs/strategy/BILLION_DOLLAR_PLAN.md §6. */
 
 const FAQ = [
-  { q: 'What counts as an app?', a: 'One GitHub repository you connect. Every push to it is checked, and every fix for it is proven, whatever plan you are on.' },
-  { q: 'What is a deep check?', a: 'A slower, wider look at one commit, beyond the database: Ari\'s security agents try your app inside a sandbox you approve. Plans include a number each month because they use AI model time. The check on every push is not counted.' },
-  { q: 'Does Ari ever change our code on its own?', a: 'No. Fix it opens a pull request, and only after the fix passed its own test on a throwaway database. You review it and you merge it.' },
-  { q: 'What does Ari check?', a: 'Your own repositories, and your live site only after you prove you own it with a token file. It never targets anyone else\'s app.' },
+  { q: 'How are lines counted?', a: 'By the lines each push changes, not your whole app every time. The first full check of an app counts its size once. We estimate a typical app built with an AI tool at 5,000 to 30,000 lines, so its first check fits inside Starter.' },
+  { q: 'What happens when I run out?', a: 'Ari would warn you before checks stop, and you could buy more lines or move up a plan. Findings and fixes you already have stay where they are.' },
+  { q: 'What is a proven fix?', a: 'A change Ari writes and then tests on a throwaway copy of your database: strangers must lose access and your users must keep theirs. Only then does it open a pull request. A fix that fails its own test is not counted.' },
+  { q: 'Does Ari ever change our code on its own?', a: 'No. Every fix arrives as a pull request. You review it and you merge it.' },
+  { q: 'What does "Coming" mean?', a: 'It is designed and partly built, but not switched on for customers yet. The live check is waiting on a security review; bill warnings are still being built. They are included in your plan when they launch.' },
   { q: 'Can I buy a plan today?', a: 'Not yet. This is a preview: the plans above are proposals and nothing can be purchased. You can connect a repository and try the product.' },
 ];
 
@@ -49,24 +35,27 @@ function Check({ label }: { label: string }) {
   );
 }
 
-const isEnterprise = (plan: Plan) => plan.monthlyUsd === null;
-
-/** What a plan card lists: Founder lists the core loop, the others what they add over the plan before. */
-function features(plan: Plan, previous: Plan | undefined): string[] {
-  if (isEnterprise(plan)) return ['As many apps as you need', ...ENTERPRISE_ADDS.slice(0, 4)];
-  const usage = [plan.apps === 1 ? '1 app watched' : `${plan.apps} apps watched`, `${plan.deepChecks} deep checks a month`];
-  return previous ? usage : [...usage, 'Every push checked as a stranger would', 'Fixes proven before the pull request', 'Proven fixed after the next push'];
+function Coming() {
+  return <span className="plan-coming">Coming</span>;
 }
 
-const TABLE: { group: string; rows: { label: string; value: (plan: Plan) => string | boolean }[] }[] = [
-  { group: 'Usage per month', rows: [
-    { label: 'Apps watched', value: plan => plan.apps === null ? 'Custom' : String(plan.apps) },
-    { label: 'Price per app', value: perApp },
-    { label: 'Fixes proven', value: plan => isEnterprise(plan) ? 'Custom' : 'No limit' },
-    { label: 'Deep checks', value: plan => plan.deepChecks === null ? 'Custom' : String(plan.deepChecks) },
-  ] },
-  { group: 'Check, fix and prove', rows: INCLUDED.map(label => ({ label, value: () => true })) },
-  { group: 'Reporting and governance', rows: ENTERPRISE_ADDS.map(label => ({ label, value: isEnterprise })) },
+const apps = (n: number) => (n === 1 ? '1 app' : `${n} apps`);
+const fixes = (plan: Plan) => plan.id === 'free' ? '1 proven fix' : `${plan.provenFixes} proven fixes a month`;
+
+/** What a card lists: the allowance, then the protections this plan adds over the one before. */
+function features(plan: Plan, previous: Plan | undefined): { label: string; coming: boolean }[] {
+  const allowance = [apps(plan.apps), lines(plan.linesPerMonth), fixes(plan)].map(label => ({ label, coming: false }));
+  const has = (p: Protection, id: Plan['id'] | undefined) => id !== undefined && p.value[id] !== false;
+  const added = PROTECTIONS
+    .filter(p => has(p, plan.id) && (!has(p, previous?.id) || p.value[plan.id] !== p.value[previous!.id]))
+    .map(p => ({ label: typeof p.value[plan.id] === 'string' ? `${p.label}: ${String(p.value[plan.id]).toLowerCase()}` : p.label, coming: p.availability === 'coming' }));
+  return [...allowance, ...added];
+}
+
+const ALLOWANCE: { label: string; value: (plan: Plan) => string }[] = [
+  { label: 'Apps', value: plan => String(plan.apps) },
+  { label: 'Lines checked a month', value: plan => plan.linesPerMonth === null ? 'One full check' : plan.linesPerMonth.toLocaleString('en-US') },
+  { label: 'Proven fixes', value: plan => plan.id === 'free' ? '1' : `${plan.provenFixes} a month` },
 ];
 
 export default function PricingPage() {
@@ -74,7 +63,7 @@ export default function PricingPage() {
     <div className="pricing mx-auto max-w-6xl">
       <header className="pt-12 md:pt-20" aria-labelledby="pricing-title">
         <h1 id="pricing-title" className="font-display text-4xl font-medium tracking-tight md:text-6xl">{BRAND_NAME} pricing</h1>
-        <p className="mt-4 max-w-xl text-base text-muted">Pay for the apps you want watched. Every plan checks every push, shows what a stranger can see, and proves each fix before it reaches you as a pull request.</p>
+        <p className="mt-4 max-w-xl text-base text-muted">Each plan is a stronger safety net: more apps, more lines checked each month, more fixes proven before they reach you as a pull request.</p>
         <p className="mt-4 inline-flex items-center gap-2 text-sm text-faint" data-testid="pricing-proposal">
           <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warn" />Preview: plans are proposals
         </p>
@@ -91,17 +80,17 @@ export default function PricingPage() {
               </div>
               <p className="mt-1 min-h-10 text-sm text-muted">{plan.tagline}</p>
               <p className="mt-6 flex items-baseline gap-1.5">
-                <span className="font-display text-3xl font-medium tabular-nums tracking-tight">{isEnterprise(plan) ? 'Custom' : usd(plan.monthlyUsd ?? 0)}</span>
-                {!isEnterprise(plan) && <span className="text-sm text-faint">/ month</span>}
+                <span className="font-display text-3xl font-medium tabular-nums tracking-tight">{usd(plan.monthlyUsd)}</span>
+                <span className="text-sm text-faint">{plan.monthlyUsd === 0 ? 'forever' : '/ month'}</span>
               </p>
               <div className="mt-6">
-                {isEnterprise(plan)
-                  ? <Link href="/#how" className="plan-cta w-full">See how it works</Link>
-                  : <Link href={START.href} className={`plan-cta w-full ${plan.recommended ? 'plan-cta-primary' : ''}`}>{START.label}</Link>}
+                <Link href={START.href} className={`plan-cta w-full ${plan.recommended ? 'plan-cta-primary' : ''}`}>{START.label}</Link>
               </div>
               <p className="mt-6 border-t border-line pt-6 text-sm text-muted">{previous ? `Everything in ${previous.name}, plus` : 'Includes'}</p>
               <ul className="mt-3 flex flex-col gap-3 text-sm text-ink-2">
-                {features(plan, previous).map(f => <li key={f} className="flex gap-2.5"><Check label="Included" />{f}</li>)}
+                {features(plan, previous).map(f => (
+                  <li key={f.label} className="flex gap-2.5"><Check label="Included" /><span>{f.label}{f.coming && <> <Coming /></>}</span></li>
+                ))}
               </ul>
             </article>
           );
@@ -116,29 +105,32 @@ export default function PricingPage() {
               <tr><th scope="col"><span className="sr-only">Feature</span></th>{PLANS.map(plan => <th key={plan.id} scope="col">{plan.name}</th>)}</tr>
             </thead>
             <tbody>
-              {TABLE.map(section => (
-                <Fragment key={section.group}>
-                  <tr className="price-table-group"><th scope="rowgroup" colSpan={PLANS.length + 1}>{section.group}</th></tr>
-                  {section.rows.map(row => (
-                    <tr key={row.label}>
-                      <th scope="row">{row.label}</th>
-                      {PLANS.map(plan => {
-                        const v = row.value(plan);
-                        return <td key={plan.id}>{v === true ? <Check label="Included" /> : v === false ? <span className="text-faint" aria-label="Not included">–</span> : v}</td>;
-                      })}
-                    </tr>
-                  ))}
-                </Fragment>
+              <tr className="price-table-group"><th scope="rowgroup" colSpan={PLANS.length + 1}>Allowance</th></tr>
+              {ALLOWANCE.map(row => (
+                <tr key={row.label}><th scope="row">{row.label}</th>{PLANS.map(plan => <td key={plan.id}>{row.value(plan)}</td>)}</tr>
               ))}
+              <Fragment>
+                <tr className="price-table-group"><th scope="rowgroup" colSpan={PLANS.length + 1}>Protection</th></tr>
+                {PROTECTIONS.map(row => (
+                  <tr key={row.label}>
+                    <th scope="row">{row.label}{row.availability === 'coming' && <> <Coming /></>}</th>
+                    {PLANS.map(plan => {
+                      const v = row.value[plan.id];
+                      return <td key={plan.id}>{v === true ? <Check label="Included" /> : v === false ? <span className="text-faint" aria-label="Not included">–</span> : v}</td>;
+                    })}
+                  </tr>
+                ))}
+              </Fragment>
             </tbody>
           </table>
         </div>
+        <p className="mt-4 text-sm text-faint">Over your allowance? Buy more lines or move up a plan.</p>
       </section>
 
       <section aria-labelledby="faq-title" className="mt-20 grid gap-8 border-t border-line pt-10 md:grid-cols-[18rem_1fr] md:gap-10">
         <div>
           <h2 id="faq-title" className="text-lg font-medium">Questions</h2>
-          <p className="mt-2 text-sm text-muted">How apps, fixes and deep checks would work.</p>
+          <p className="mt-2 text-sm text-muted">How lines, fixes and the plans would work.</p>
         </div>
         <Faq items={FAQ} />
       </section>
