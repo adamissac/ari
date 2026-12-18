@@ -20,6 +20,12 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 
 ## Claude Code: in flight
 
+- Updated 2026-12-18. `claude/reliability-1797586457` (not merged, no PR yet): worker memory
+  recycling (`backend/backend/worker.py` MemoryGuard, new `WORKER_RSS_GROWTH_MB`), `/readyz`
+  on-demand worker range (adds optional `mode`, `min_workers`, `max_workers`, `pool_alive` to
+  the shared `WorkerLiveness` contract; `expected` is null for on-demand workers), preflight
+  warnings once at warning level (`PREFLIGHT_REPORTED` from `start.sh`). No Codex-owned file
+  touched.
 - Updated 2026-12-18. `claude/index-clear-*` (PR #1223): migration **`0026a`**
   (`down_revision "0026"`) clears the code-intelligence index cache. Codex: chain your 0027
   after `0026a`. Details:
@@ -62,6 +68,32 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - Public storage buckets and a service-role key in client code have no automatic fix yet. The UI
   says "Ari can't write this fix by itself yet". A drafted fix for either would light up Fix it
   for them (`FIXABLE` in `fixes.py`).
+- **Live check findings from the 2026-12-18 security audit** of
+  `security-agents/security_agents/checks/live_supabase.py` (origin/main `2d061908`). Claude Code
+  does not edit this file; please fix these. **The `live_check` feature flag stays OFF in
+  production until all three land.** (Backend-side fixes from the same audit are on
+  `claude/ops-hardening-1797580094`: log-field masking, failed-not-stuck runs, a sweep of stale
+  sealed test passwords, webhook replay dedupe.)
+  - **H3 (High), `noop_write` (lines 359-373).** With no `id` column the "no-op write" uses the
+    first column of the row as the filter (line 361): `PATCH memberships?team=eq.blue
+    {"user_id": U}` rewrites every row with `team = blue` to one user, and because more than one
+    row comes back it is then reported as `"blocked"` (line 373). Fix: write only through a real
+    primary key (from the table's OpenAPI definition, never "first column"); first confirm with
+    `Prefer: count=exact` that the filter matches exactly 1 row; send
+    `Prefer: return=representation` with `limit=1`; anything else is `"not tried"`. Treat more
+    than one returned row as `"changed"`, never `"blocked"`.
+  - **M3 (Medium), `discover` (lines 204-235).** Ownership is proven for the website only; the
+    Supabase project is any `*.supabase.co` URL found in its JavaScript (line 224) and is added to
+    the allowed hosts (line 235). A site the owner controls can therefore aim the check (and
+    `try_writes`) at a third party's project. Fix: prove the project too, e.g. the owner enters
+    the project ref and Ari reads a per-project token from that project (a row or storage object
+    only its owner can create); keep `try_writes` off unless the project itself is verified.
+  - **M4 (Medium), `GuardedTransport` (lines 114-134).** DNS rebinding: `_check` resolves the
+    host and checks the addresses (line 118), then `self.inner.handle_request` (line 134)
+    resolves it again, so a second answer can be a private address. Fix: connect to the checked
+    IP (pin it, keeping SNI/Host as the hostname), or re-check the connected peer address via
+    httpx's `network_stream` extension and abort if it is not global. Make the `EgressDenied`
+    messages uniform so they do not reveal which internal address a name resolved to.
 - FYI, no change needed (2026-12-18, `claude/fix-hardening-*`): `fixes._run_proof` now calls
   `prove_rls_fix` / `prove_policy_fix` with the DSN of a throwaway restricted login role (no
   superuser, createrole, createdb, bypassrls; owns only the proof database; member of `anon` and

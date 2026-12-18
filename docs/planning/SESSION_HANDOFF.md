@@ -22,6 +22,33 @@ adds an entry before ending.
   the check route and Fix it. Push-triggered checks are metered but never refused.
 - **UI:** `components/usage-meter.tsx` in the header account menu; `GET /api/v1/usage` (`UsageSummary`).
 
+### 2026-12-18 — Claude (agent) — production worker reliability (`claude/reliability-1797586457`)
+
+- **Memory restarts (root cause):** `WORKER_MAX_RSS_MB=250` in `start.sh` sat below what one
+  normal job leaves resident, so every job ended in an in-place restart. Measured: indexing this
+  repository peaks at 593 MB and leaves ~410 MB, ~285 MB after `gc` + `malloc_trim`, flat over five
+  consecutive jobs in one process (+8 MB). `tracemalloc` shows the Python heap holding 0.8 MB after
+  the job: freed memory the allocator keeps, not a leak. A replay seven-agent run stays at ~97 MB.
+- **Fix:** after each job the worker runs `release_memory()` (gc + malloc_trim). Over the limit it
+  restarts (pool workers exit) only when the queue is empty; a worker whose post-job memory grows
+  more than `WORKER_RSS_GROWTH_MB` (256) past the first job's restarts right after the job.
+  A database error while claiming no longer kills the worker loop.
+- **/readyz:** on-demand workers report `expected=null`, `mode=on_demand`, `min_workers=0`,
+  `max_workers=WORKER_PROCESSES`, `pool_alive`. Required readiness passes with the pool or any
+  worker live. Contract fields are optional additions; `make contracts` regenerated.
+- **Preflight:** warnings go through the `backend.preflight` logger at warning level; `start.sh`
+  exports `PREFLIGHT_REPORTED=1` after its own preflight so the API, pool and workers stay quiet.
+- **Index retention:** `RETENTION_SNAPSHOT_GRACE_DAYS` default 7 → 1; at ~7 MB per indexed commit a
+  week of grace alone outgrew the 10 GB volume. Test indexes seven real commits and proves the two
+  superseded snapshots' payloads go away. Still open for the operator: `RETENTION_DRY_RUN` ships
+  `true` (nothing is deleted until set `false`), and `RETENTION_PROTECT_ASSESSMENT_SNAPSHOTS=true`
+  keeps every assessed commit's snapshot forever, so growth stays ~1 snapshot per assessed commit
+  until that is turned off (then terminal-only snapshots expire after
+  `RETENTION_ASSESSMENT_SNAPSHOT_DAYS`, minimum 7). `index_snapshots` has no branch column, so
+  "latest per branch" is not expressible; retention keeps the newest 5 per repository.
+- **Not done:** no PR, no merge, no deploy. The 7xx MB production figure comes from the logs; it was
+  not reproduced locally (no production repo checkout here).
+
 ### 2026-12-18 — Claude (agent) — Fix it hardening from the security audit (`claude/fix-hardening-1797580094`)
 
 - **Scope:** `backend/backend/fixes.py`, `settings.py` (`FIX_PROOF_TIMEOUT_S`, default 90 s),

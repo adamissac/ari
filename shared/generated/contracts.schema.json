@@ -7187,9 +7187,10 @@
     },
     "WorkerLiveness": {
       "additionalProperties": false,
-      "description": "Live worker processes for /readyz (worker_heartbeats table).",
+      "description": "Live worker processes for /readyz (worker_heartbeats table).\n\nWith on-demand workers (deploy/railway/start.sh, WORKER_ON_DEMAND) the pool starts a\nworker per waiting job and each leaves after WORKER_IDLE_EXIT_S, so any count from\n``min_workers`` to ``max_workers`` is normal and ``expected`` is None.",
       "properties": {
         "alive": {
+          "description": "live heartbeat rows, the on-demand pool's own row included",
           "title": "Alive",
           "type": "integer"
         },
@@ -7206,6 +7207,7 @@
               "type": "null"
             }
           ],
+          "description": "fixed worker count; None when workers scale",
           "title": "Expected"
         },
         "freshest_heartbeat_age_s": {
@@ -7218,6 +7220,57 @@
             }
           ],
           "title": "Freshest Heartbeat Age S"
+        },
+        "max_workers": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Workers"
+        },
+        "min_workers": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Workers"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "on_demand | resident | None",
+          "title": "Mode"
+        },
+        "pool_alive": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "on-demand pool polling the queue (None: no pool)",
+          "title": "Pool Alive"
         },
         "queued_jobs": {
           "title": "Queued Jobs",
@@ -7235,6 +7288,10 @@
       "required": [
         "alive",
         "expected",
+        "mode",
+        "min_workers",
+        "max_workers",
+        "pool_alive",
         "busy",
         "queued_jobs",
         "running_jobs",

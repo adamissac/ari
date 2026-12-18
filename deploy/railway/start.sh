@@ -16,6 +16,9 @@ export LLM_SERVER_FALLBACKS=false
 # Fail fast on a misconfigured deploy (missing secrets, dev-only settings in
 # production) before touching the database; the worker re-checks migrations itself.
 hackatl-preflight --config --worker
+# Reported once, here: the API, the pool and every worker re-run these checks but stay quiet
+# about warnings (errors still stop them). backend/preflight.py REPORTED_ENV.
+export PREFLIGHT_REPORTED=1
 
 hackatl-migrate
 
@@ -25,7 +28,10 @@ hackatl-migrate
 # Memory is what the host bills for, so no worker sits idle: the pool starts one when a job
 # is waiting and it exits after WORKER_IDLE_EXIT_S (60) without work. WORKER_ON_DEMAND=false
 # keeps WORKER_PROCESSES workers running instead.
-# A worker that grew past WORKER_MAX_RSS_MB during a job restarts itself once the job is done.
+# A worker left above WORKER_MAX_RSS_MB by a job gives that memory back once the queue has
+# nothing for it (a pool worker exits, a resident one restarts in place); back-to-back jobs
+# reuse the warm process. One whose memory keeps growing past WORKER_RSS_GROWTH_MB restarts
+# right after its job (backend/worker.py MemoryGuard).
 export WORKER_MAX_RSS_MB="${WORKER_MAX_RSS_MB-250}"
 worker_count="${WORKER_PROCESSES:-3}"
 if [ "$worker_count" -gt 1 ]; then

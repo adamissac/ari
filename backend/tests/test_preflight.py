@@ -120,3 +120,53 @@ def test_run_config_only_in_dev(monkeypatch, capsys) -> None:
     get_settings.cache_clear()
     assert run(["--config"]) == 0
     assert "preflight: PASS" in capsys.readouterr().out
+
+
+def _warning_records(monkeypatch, caplog, **env: str):
+    """require_config on a staging config whose only finding is a warning."""
+    import logging
+
+    from backend import preflight
+
+    for k in (preflight.REPORTED_ENV, preflight.RECYCLED_ENV):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    s = _staging_settings(alert_webhook_url=None)
+    assert validate_config(s).ok and validate_config(s).warnings
+    monkeypatch.setattr(preflight, "get_settings", lambda: s)
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG, logger="backend.preflight"):
+        preflight.require_config(worker=True)
+    return [r for r in caplog.records if r.name == "backend.preflight"]
+
+
+def test_preflight_warnings_log_at_warning_level_not_error(monkeypatch, caplog, capsys) -> None:
+    records = _warning_records(monkeypatch, caplog)
+    assert records and {r.levelname for r in records} == {"WARNING"}
+    assert any("ALERT_WEBHOOK_URL" in r.getMessage() for r in records)
+    assert "[WARN]" not in capsys.readouterr().err  # no raw stderr line (shown as error)
+
+
+def test_preflight_warnings_are_reported_once_per_boot(monkeypatch, caplog) -> None:
+    """start.sh reports once; the API, pool and each on-demand worker stay quiet."""
+    assert _warning_records(monkeypatch, caplog, PREFLIGHT_REPORTED="1") == []
+    assert _warning_records(monkeypatch, caplog, WORKER_RECYCLED="1") == []
+
+
+def test_preflight_errors_still_stop_a_quiet_process(monkeypatch, caplog) -> None:
+    import logging
+
+    import pytest
+
+    from backend import preflight
+
+    monkeypatch.setenv(preflight.REPORTED_ENV, "1")
+    s = _staging_settings(auth_dev_login_enabled=True)
+    monkeypatch.setattr(preflight, "get_settings", lambda: s)
+    with caplog.at_level(logging.ERROR, logger="backend.preflight"), pytest.raises(SystemExit):
+        preflight.require_config()
+    assert any(
+        r.levelname == "ERROR" and "AUTH_DEV_LOGIN_ENABLED" in r.getMessage()
+        for r in caplog.records
+    )

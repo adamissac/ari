@@ -208,3 +208,62 @@ def test_sandbox_capability_details(settings_override) -> None:
     get_settings.cache_clear()
     cap = ops._sandbox_capability(get_settings())
     assert cap["configured"] is False
+
+
+def test_on_demand_pool_reports_a_range_not_a_fixed_count(
+    client_factory, settings_override, monkeypatch
+) -> None:
+    """Production: WORKER_PROCESSES=6 with on-demand workers read {"alive":2,"expected":6},
+    which looks like an outage while the pool was just idle."""
+    from backend import jobs
+    from backend.db import transaction
+
+    settings_override(READYZ_REQUIRE_WORKERS="true")
+    monkeypatch.setenv("WORKER_PROCESSES", "6")
+    monkeypatch.delenv("WORKER_ON_DEMAND", raising=False)  # start.sh default: on demand
+    with transaction() as conn:
+        jobs.worker_heartbeat(conn, "pool:host:1", poll=True)
+        jobs.worker_heartbeat(conn, "host:2", poll=True)
+    code, body = _readyz(client_factory())
+    w = body["workers"]
+    assert code == 200 and body["status"] == "ready"
+    assert (w["alive"], w["expected"], w["mode"]) == (2, None, "on_demand")
+    assert (w["min_workers"], w["max_workers"], w["pool_alive"]) == (0, 6, True)
+    assert w["required"] is True
+
+    # Every worker left after its idle minute: only the pool remains, and that is ready.
+    with transaction() as conn:
+        jobs.worker_stopped(conn, "host:2")
+    code, body = _readyz(client_factory())
+    assert code == 200 and body["status"] == "ready"
+    assert (body["workers"]["alive"], body["workers"]["pool_alive"]) == (1, True)
+
+    # No pool and no worker: nothing will claim queued jobs. Still not ready.
+    with transaction() as conn:
+        jobs.worker_stopped(conn, "pool:host:1")
+    code, body = _readyz(client_factory())
+    assert code == 503 and body["status"] == "degraded"
+    assert body["workers"]["pool_alive"] is False
+
+
+def test_resident_workers_keep_a_fixed_expected_count(
+    client_factory, settings_override, monkeypatch
+) -> None:
+    from backend import jobs
+    from backend.db import transaction
+
+    settings_override(READYZ_REQUIRE_WORKERS="true")
+    monkeypatch.setenv("WORKER_PROCESSES", "3")
+    monkeypatch.setenv("WORKER_ON_DEMAND", "false")
+    with transaction() as conn:
+        jobs.worker_heartbeat(conn, "host:7", poll=True)
+    code, body = _readyz(client_factory())
+    w = body["workers"]
+    assert code == 200
+    assert (w["mode"], w["expected"], w["min_workers"], w["max_workers"]) == (
+        "resident",
+        3,
+        3,
+        3,
+    )
+    assert w["pool_alive"] is None

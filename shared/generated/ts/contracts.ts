@@ -1261,10 +1261,22 @@ export interface WebhookAck {
   reason: string | null;
 }
 
-/** Live worker processes for /readyz (worker_heartbeats table). */
+/** Live worker processes for /readyz (worker_heartbeats table).
+ * 
+ * With on-demand workers (deploy/railway/start.sh, WORKER_ON_DEMAND) the pool starts a
+ * worker per waiting job and each leaves after WORKER_IDLE_EXIT_S, so any count from
+ * ``min_workers`` to ``max_workers`` is normal and ``expected`` is None. */
 export interface WorkerLiveness {
+  /** live heartbeat rows, the on-demand pool's own row included */
   alive: number;
+  /** fixed worker count; None when workers scale */
   expected: number | null;
+  /** on_demand | resident | None */
+  mode: string | null;
+  min_workers: number | null;
+  max_workers: number | null;
+  /** on-demand pool polling the queue (None: no pool) */
+  pool_alive: boolean | null;
   busy: number;
   queued_jobs: number;
   running_jobs: number;
