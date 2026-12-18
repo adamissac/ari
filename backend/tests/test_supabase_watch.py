@@ -177,3 +177,77 @@ def test_checks_record_new_exposure_and_survive_a_failed_read(
     ]
     assert "anyone with a file's URL" in _exposures(pid)[1]["message"]
     json.dumps(_exposures(pid))  # stored details are plain JSON
+
+
+@pytest.mark.parametrize(
+    ("buckets", "lints"),
+    [
+        ([{"name": "avatars"}], []),
+        ([{"name": "avatars", "public": "false"}], []),
+        ([{"public": True}], []),
+        ([{"name": "invoices", "public": True}, None], []),
+        ([], [None]),
+        ([], [{"name": "missing_level"}]),
+        ([], [{"level": "WARN", "name": " "}]),
+        (
+            [],
+            [
+                {
+                    "level": "ERROR",
+                    "name": "rls_disabled_in_public",
+                    "metadata": {"schema": "public"},
+                }
+            ],
+        ),
+    ],
+)
+def test_partial_response_preserves_evidence_and_avoids_duplicate_alerts(
+    client_factory, settings_override, buckets: list, lints: list
+) -> None:
+    settings_override(supabase_watch_enabled="true")
+    pid = _watched_project(client_factory)
+    baseline = obs(["avatars"], ["public.notes"], ["rls_disabled_in_public:public.notes"])
+    check_project(pid, Scripted(baseline))
+    before = _row(pid)
+    alerts = _exposures(pid)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        data = buckets if request.url.path.endswith("/storage/buckets") else {"lints": lints}
+        return httpx.Response(200, json=data)
+
+    with httpx.Client(
+        base_url="https://example.invalid", transport=httpx.MockTransport(respond)
+    ) as client:
+        result = check_project(pid, ManagementApiReader("fixture", client=client))
+    assert result == {"error": "ValueError"}
+    failed = _row(pid)
+    assert failed["last_status"] == "read_failed"
+    assert failed["observation"] == before["observation"]
+    assert failed["observed_at"] == before["observed_at"]
+    assert check_project(pid, Scripted(baseline))["drifts"] == []
+    assert _exposures(pid) == alerts
+
+
+def test_reader_accepts_empty_results_and_public_bucket_id() -> None:
+    responses = iter([[], {"lints": []}, [{"id": "avatars", "public": True}], {"lints": []}])
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=next(responses))
+
+    with httpx.Client(
+        base_url="https://example.invalid", transport=httpx.MockTransport(respond)
+    ) as client:
+        reader = ManagementApiReader("fixture", client=client)
+        assert reader.read(REF) == obs()
+        assert reader.read(REF) == obs(["avatars"])
+
+
+def test_missing_rls_does_not_prove_access_or_hide_distinct_warnings() -> None:
+    current = obs(
+        rls_off=["public.notes"],
+        lints=["rls_disabled_in_public:public.notes", "other_warning:public.notes"],
+    )
+    rls, warning = diff(None, current)
+    assert "table permissions" in rls.message and "did not test access" in rls.message
+    assert warning.subject == "other_warning:public.notes"
+    assert diff(obs(rls_off=["public.notes"]), current) == [warning]

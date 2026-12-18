@@ -75,6 +75,9 @@ class Drift:
     message: str
 
 
+_RLS_LINTS = {"rls_disabled_in_public", "policy_exists_rls_disabled"}
+
+
 def diff(previous: Observation | None, current: Observation) -> list[Drift]:
     """New exposure in ``current``. The first check reports everything already exposed."""
     before = previous or Observation()
@@ -95,14 +98,15 @@ def diff(previous: Observation | None, current: Observation) -> list[Drift]:
             Drift(
                 "rls_turned_off",
                 table,
-                f"Row-level security {what} for {table}: anyone with the app's public key "
-                "can read and change every row.",
+                f"Row-level security {what} for {table}: table permissions determine "
+                "who can read or change rows. This check did not test access.",
             )
         )
-    known = {d.subject for d in out}
     for lint in sorted(current.advisor_lints - before.advisor_lints):
-        subject = lint.split(":", 1)[-1]
-        if subject in known:  # already reported above in plainer words
+        name, _, subject = lint.partition(":")
+        if (
+            name in _RLS_LINTS and subject in current.rls_off_tables
+        ):  # already reported above in plainer words
             continue
         out.append(
             Drift("new_advisor_lint", lint, f"Supabase's security advisor now reports {lint}.")
@@ -148,24 +152,40 @@ class ManagementApiReader:
             or not isinstance(advisors.get("lints"), list)
         ):
             raise ValueError("Incomplete Supabase responses")
-        public = frozenset(
-            str(b.get("name") or b.get("id"))
-            for b in buckets
-            if isinstance(b, dict) and b.get("public") is True
-        )
-        lints = advisors.get("lints", []) if isinstance(advisors, dict) else []
+        # Never replace the previous snapshot with a partial list of exposures.
+        public: set[str] = set()
+        for bucket in buckets:
+            if not isinstance(bucket, dict) or not isinstance(bucket.get("public"), bool):
+                raise ValueError("Invalid Supabase bucket visibility")
+            if bucket["public"]:
+                label = bucket.get("name") or bucket.get("id")
+                if not isinstance(label, str) or not label.strip():
+                    raise ValueError("Missing public bucket identity")
+                public.add(label)
+
         rls_off: set[str] = set()
         keys: set[str] = set()
-        for lint in lints:
-            if not isinstance(lint, dict) or lint.get("level") not in ("ERROR", "WARN"):
+        for lint in advisors["lints"]:
+            if not isinstance(lint, dict) or lint.get("level") not in ("ERROR", "WARN", "INFO"):
+                raise ValueError("Invalid Supabase advisor severity")
+            name = lint.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("Missing Supabase advisor name")
+            if lint["level"] == "INFO":
                 continue
-            meta = lint.get("metadata") or {}
-            subject = f"{meta.get('schema', '')}.{meta.get('name', '')}".strip(".")
-            name = str(lint.get("name", ""))
+            meta = lint.get("metadata", {})
+            if not isinstance(meta, dict):
+                raise ValueError("Invalid Supabase advisor metadata")
+            schema, table = meta.get("schema", ""), meta.get("name", "")
+            if not isinstance(schema, str) or not isinstance(table, str):
+                raise ValueError("Invalid Supabase advisor subject")
+            if name in _RLS_LINTS:
+                if not schema.strip() or not table.strip():
+                    raise ValueError("Missing table identity for row-level security warning")
+                rls_off.add(f"{schema}.{table}")
+            subject = ".".join(part for part in (schema, table) if part)
             keys.add(f"{name}:{subject}")
-            if name in ("rls_disabled_in_public", "policy_exists_rls_disabled") and subject:
-                rls_off.add(subject)
-        return Observation(public, frozenset(rls_off), frozenset(keys))
+        return Observation(frozenset(public), frozenset(rls_off), frozenset(keys))
 
 
 # --------------------------------------------------------------------------- jobs
