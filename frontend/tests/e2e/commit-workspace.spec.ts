@@ -77,7 +77,7 @@ test('organization → repository → commit keeps real agent work and replay in
     await bob.getByRole('button', { name: 'Confirm approval' }).click();
     await expect(decisions).toHaveCount(1 - i);
   }
-  await expect(bob.getByRole('heading', { name: /Assessment/ }).getByText('Completed')).toBeVisible({ timeout: 180_000 });
+  await expect(bob.getByRole('heading', { level: 1, name: /^Check\b/ }).getByText('Completed')).toBeVisible({ timeout: 180_000 });
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await expectNoSideScroll(page);

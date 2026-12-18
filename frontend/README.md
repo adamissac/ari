@@ -50,6 +50,16 @@ demo uses recorded in-browser fixtures, a persistent sample-data banner and disa
 actions.
 Every `ErrorState` adds a "What to do" line derived from the HTTP status and error code (`describeError().recovery` in `lib/api.ts`), and 403/404 errors link back to `/connect`; the request ID stays visible for support.
 
+## Console vocabulary
+
+Screens use one plain word per idea, for founders with no security background:
+**check** (an assessment), **problem** (a finding), **test permission** (an authorized
+scope), **security check** (the agent run on a commit), **push history** (monitoring
+events), **Check every push** (the monitoring switch), **How fixes reach you** (fix
+delivery). Any security term that must stay gets a `Term` with a one-line definition from
+`lib/glossary.ts`. `tests/e2e/polish.spec.ts` walks every console route at 390px and fails
+on sideways scroll, unnamed buttons, primary actions under 44px, or old product words.
+
 ## Plain-language layer (UX clarity)
 
 For readers with no programming, security or RL background, see

@@ -82,7 +82,7 @@ test('one real assessment from scope approval to verified patch', async ({ brows
   );
   expect(runApprovals).toHaveLength(2);
   const runApprovalRows = runApprovals.map(approval => bob.getByTestId(`approval-${approval.id}`));
-  await expect(runApprovalRows[0]!.getByText('Merge, push, deploy, or change the repository.')).toBeVisible();
+  await expect(runApprovalRows[0]!.getByText('Merge, push, deploy, or change your repository.')).toBeVisible();
   for (const row of runApprovalRows) {
     await row.getByRole('button', { name: 'Approve fix' }).click();
     // The inbox requires the same second explicit click as the on-page gate.
@@ -91,7 +91,7 @@ test('one real assessment from scope approval to verified patch', async ({ brows
   }
 
   // Alice's open page receives the rest of the run live.
-  await expect(alice.getByRole('heading', { name: /Assessment/ }).getByText('Completed')).toBeVisible({ timeout: 180_000 });
+  await expect(alice.getByRole('heading', { level: 1, name: /^Check\b/ }).getByText('Completed')).toBeVisible({ timeout: 180_000 });
   await expect(alice.getByTestId('stream-state')).toContainText('terminal state');
   // Honest provider labelling: scripted model turns are never presented as live.
   await expect(alice.getByTestId('provider-summary')).toContainText('Not a live-provider run');
@@ -141,7 +141,7 @@ test('one real assessment from scope approval to verified patch', async ({ brows
 
   // Everything survives a full reload: it is persisted state, not client memory.
   await alice.goto(asmUrl);
-  await expect(alice.getByRole('heading', { name: /Assessment/ }).getByText('Completed')).toBeVisible();
+  await expect(alice.getByRole('heading', { level: 1, name: /^Check\b/ }).getByText('Completed')).toBeVisible();
   await alice.getByTestId('technical-details').locator('summary').click();
   await expect(alice.getByTestId('event-log').locator('li')).not.toHaveCount(0);
 
@@ -155,7 +155,7 @@ test('one real assessment from scope approval to verified patch', async ({ brows
   await expect(loop.getByTestId('loop-prove')).toContainText('nothing was merged or deployed');
   await alice.getByTestId('term-monitoring').focus();
   await alice.keyboard.press('Enter');
-  await expect(loop.getByRole('note')).toContainText('Watching the code repository');
+  await expect(loop.getByRole('note')).toContainText('Watching your repository');
   await alice.keyboard.press('Escape');
   await expect(loop.getByRole('note')).toHaveCount(0);
   await alice.getByTestId('term-monitoring').click();

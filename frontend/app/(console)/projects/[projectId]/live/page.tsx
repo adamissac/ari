@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { completedRuns, LiveResultTable, LiveSiteSetup } from '@/components/live-check';
 import { useProject } from '@/components/project';
-import { Button, ErrorState, Loading, PageTitle, Panel, Time } from '@/components/ui';
+import { Button, Empty, ErrorState, Loading, PageTitle, Panel, Time } from '@/components/ui';
 import { ApiError } from '@hackatl/frontend-transport';
 import { api } from '@/lib/api';
 import { useResource } from '@/lib/use-resource';
@@ -20,13 +20,13 @@ export default function LiveCheckPage() {
   );
   const [override, setOverride] = useState<LiveCheckState | null>(null);
   if (live.status === 'loading') return <Loading label="Loading live check" />;
-  if (live.status === 'error') return <ErrorState error={live.error} onRetry={live.reload} />;
+  if (live.status === 'error') return <ErrorState error={live.error} onRetry={live.reload} context="Could not load the live check" />;
   const state = override && live.data.enabled ? override : live.data;
   if (!state.enabled) {
     return (
       <div className="flex flex-col gap-4" data-testid="live-disabled">
         <PageTitle title="Live check" />
-        <p className="text-sm text-muted">The live check is not switched on for this Ari server yet.</p>
+        <Empty>The live check is not switched on for this Ari server yet. Everything else still works: Ari keeps checking your code on the Overview page.</Empty>
       </div>
     );
   }
