@@ -3,6 +3,25 @@
 Append-only. Newest entry at the top. Every development session (human or agent)
 adds an entry before ending.
 
+### 2026-12-18 — Claude (agent) — production worker reliability (`claude/reliability-1797586457`)
+
+- **Memory restarts (root cause):** `WORKER_MAX_RSS_MB=250` in `start.sh` sat below what one
+  normal job leaves resident, so every job ended in an in-place restart. Measured: indexing this
+  repository peaks at 593 MB and leaves ~410 MB, ~285 MB after `gc` + `malloc_trim`, flat over five
+  consecutive jobs in one process (+8 MB). `tracemalloc` shows the Python heap holding 0.8 MB after
+  the job: freed memory the allocator keeps, not a leak. A replay seven-agent run stays at ~97 MB.
+- **Fix:** after each job the worker runs `release_memory()` (gc + malloc_trim). Over the limit it
+  restarts (pool workers exit) only when the queue is empty; a worker whose post-job memory grows
+  more than `WORKER_RSS_GROWTH_MB` (256) past the first job's restarts right after the job.
+  A database error while claiming no longer kills the worker loop.
+- **/readyz:** on-demand workers report `expected=null`, `mode=on_demand`, `min_workers=0`,
+  `max_workers=WORKER_PROCESSES`, `pool_alive`. Required readiness passes with the pool or any
+  worker live. Contract fields are optional additions; `make contracts` regenerated.
+- **Preflight:** warnings go through the `backend.preflight` logger at warning level; `start.sh`
+  exports `PREFLIGHT_REPORTED=1` after its own preflight so the API, pool and workers stay quiet.
+- **Not done:** no PR, no merge, no deploy. The 7xx MB production figure comes from the logs; it was
+  not reproduced locally (no production repo checkout here).
+
 ### 2026-12-13 (late) — Claude (agent, Adam) — Fix it path, one-path console (`claude/ari-excellent-1797159940`)
 
 - **Branch:** cut from `origin/main` (8fb9797f) with `claude/tender-bohr-0rx9ho` merged in. Not merged
