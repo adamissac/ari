@@ -19,7 +19,7 @@ import pytest
 from pydantic import BaseModel, Field
 
 from backend.llm import LLMError, Tool, build_gateway, cost_usd, llm_mode
-from backend.llm_open import OpenChainTransport, parse_chain
+from backend.llm_open import OpenChainTransport, parse_chain, to_openai_request
 from backend.settings import Settings
 from shared.assessment import ToolCallOutcome
 from shared.errors import ErrorCode
@@ -322,3 +322,11 @@ def test_openrouter_daily_cap_benches_every_free_model_on_that_key() -> None:
     assert [u for u, _, _ in provider.requests] == [OPENROUTER, GROQ]
     left = OpenChainTransport._benched_until["openrouter:prime-intellect/intellect-4:free"]
     assert 3000 < left - _time.monotonic() <= 3700
+
+
+def test_prompt_training_stays_denied_unless_the_owner_allows_it():
+    entry = parse_chain("openrouter:z-ai/glm-5.3:free")[0]
+    request = {"model": "m", "max_tokens": 100, "messages": [{"role": "user", "content": "hi"}]}
+    assert to_openai_request(request, entry, 1000)["provider"] == {"data_collection": "deny"}
+    allowed = to_openai_request(request, entry, 1000, allow_training=True)
+    assert allowed["provider"] == {"data_collection": "allow"}

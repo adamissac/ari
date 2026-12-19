@@ -58,6 +58,26 @@ Third-party guides list these limits. Groq and OpenRouter change them often, so 
   - One full check makes many model calls (each agent turn is one), so 50 a day is about one check.
   - Buying the $10 of credit is Adam's call.
 
+## What the first live run showed (2026-12-19)
+
+With only `OPENROUTER_API_KEY` and the default privacy setting, no free model answered:
+
+- `z-ai/glm-5.3:free` returned 429 "temporarily rate-limited upstream" (a shared pool,
+  not this key's limit) on every try.
+- `nvidia/nemotron-3-ultra-550b-a55b:free` and `prime-intellect/intellect-4:free`
+  returned 404 "No endpoints found matching your data policy (Free model training)":
+  their only free endpoints may train on prompts, and Ari refuses those.
+
+The PR review then posts and says the check is incomplete. The deterministic config
+checks still run. To get the AI step working, the owner has three options:
+
+1. Buy $10 of OpenRouter credit (raises the free cap to 1000/day and usually gets past
+   the shared-pool 429s), or point the chain at a cheap paid model.
+2. For test repos only: set `LLM_OPEN_ALLOW_PROMPT_TRAINING=true` in Railway and turn
+   on "free model training" in OpenRouter's privacy settings. Prompts (the repo's
+   code) may then be logged or used for training by the model host.
+3. Add a Groq or Cerebras key (both keep prompts private on their free tiers).
+
 ## Quality
 
 These free models are below Claude on code repair. Findings from the deterministic rules don't depend on the model. Fix it still proves every fix on a throwaway database, so a weaker draft fails proof rather than shipping. This is a testing-phase setup, not the production model.
