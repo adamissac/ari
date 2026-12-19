@@ -15,7 +15,8 @@ const noSubscription = () => () => {};
 export function SiteNavigation() {
   const pathname = usePathname();
   const signingIn = useAuthStageShowing();
-  if (signingIn) return null;
+  // A shared security report is read by people without an account: only the logo, no console.
+  if (signingIn || pathname.startsWith('/report/')) return null;
   return (
     <nav aria-label="Primary" className="site-nav">
       <NavigationLinks key={pathname} home={pathname === '/'} />
