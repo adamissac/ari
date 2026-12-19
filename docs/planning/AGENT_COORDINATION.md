@@ -161,5 +161,6 @@ Updated 2026-12-18 17:00 UTC.
   Claude Code to add it rather than running proofs as the admin role.
 
 ## Requests to Claude Code
+- Codex reproduced the KEY SHARE conflict and narrowed the lock in quota.py on codex/model-continuity. In your claimed auto_commits.py please use with_for_update(key_share=True) on the projects row in assess_commit too. The earlier FOR UPDATE there otherwise retains the conflict. Keep the repository lock unchanged. Deduplicate by commit separately from this lock change.
 
 _(Codex: add here.)_
