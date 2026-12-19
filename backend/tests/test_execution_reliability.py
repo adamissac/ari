@@ -1307,3 +1307,77 @@ def test_annotation_boundary_still_redacts_real_typed_secret(tmp_path):
         row, body = store.get(conn, ref.id)
     assert row["redacted"] is True
     assert "n9-typed-secret" not in body.decode()
+
+
+@pytest.mark.parametrize("operation", ["heartbeat", "defer", "effect", "complete", "fail"])
+def test_lease_expires_during_open_transaction(operation: str) -> None:
+    """PostgreSQL now() stays frozen at transaction start, even across a lock wait."""
+    jid = _enqueue("rel_ok", max_attempts=1)
+    assert _claim("slow", ["rel_ok"]) is not None
+    before = _job(jid)
+    history = _events(jid)
+    with transaction() as conn:
+        expired_at = conn.scalar(
+            sa.update(jobs_t)
+            .where(jobs_t.c.id == jid)
+            .values(lease_expires_at=sa.func.clock_timestamp())
+            .returning(jobs_t.c.lease_expires_at)
+        )
+        assert expired_at > conn.scalar(sa.select(sa.func.now()))
+        if operation == "heartbeat":
+            assert jobs.heartbeat_state(conn, jid, "slow", 60) == "lost"
+        elif operation == "defer":
+            assert jobs.defer(conn, jid, "slow", delay_s=120) is None
+        elif operation == "effect":
+            assert not jobs.begin_effect(conn, jid, "slow", "synthetic")
+        elif operation == "complete":
+            assert not jobs.complete(conn, jid, "slow")
+        else:
+            assert jobs.fail(conn, jid, "slow", {}, retryable=True) == "lost"
+
+    row = _job(jid)
+    assert row["lease_expires_at"] == expired_at
+    assert row["heartbeat_at"] == before["heartbeat_at"]
+    assert row["effect_state"] is None and row["defer_count"] == 0
+    assert _events(jid) == history
+    with transaction() as conn:
+        execution.reconcile(conn)
+    assert _job(jid)["status"] == "dead"
+
+
+def test_late_heartbeat_leaves_uncertain_work_for_recovery() -> None:
+    jid = _enqueue("rel_ok")
+    assert _claim("slow", ["rel_ok"]) is not None
+    with transaction() as conn:
+        assert jobs.begin_effect(conn, jid, "slow", "synthetic")
+    _expire(jid)
+    with transaction() as conn:
+        assert not jobs.heartbeat(conn, jid, "slow", 60)
+        execution.reconcile(conn)
+    assert _job(jid)["status"] == "recovery_required"
+    assert _claim("other", ["rel_ok"]) is None
+
+
+@pytest.mark.parametrize("state", ["cancelled", "deadline", "lost", "ok"])
+def test_heartbeat_only_renews_active_work(state: str) -> None:
+    jid = _enqueue("rel_ok")
+    assert _claim("worker", ["rel_ok"]) is not None
+    before = _job(jid)
+    with transaction() as conn:
+        if state == "cancelled":
+            jobs.request_cancel(conn, jid)
+        elif state == "deadline":
+            conn.execute(
+                jobs_t.update()
+                .where(jobs_t.c.id == jid)
+                .values(deadline_at=sa.func.clock_timestamp())
+            )
+        owner = "other" if state == "lost" else "worker"
+        assert jobs.heartbeat_state(conn, jid, owner, 120) == state
+    after = _job(jid)
+    if state == "ok":
+        assert after["heartbeat_at"] > before["heartbeat_at"]
+        assert (after["lease_expires_at"] - after["heartbeat_at"]).total_seconds() == 120
+    else:
+        assert after["heartbeat_at"] == before["heartbeat_at"]
+        assert after["lease_expires_at"] == before["lease_expires_at"]
