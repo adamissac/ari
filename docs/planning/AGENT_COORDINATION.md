@@ -17,6 +17,7 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `security-agents/security_agents/checks/supabase_pr.py`
 - `backend/backend/jobs.py`
 - Codex on codex/local-proof-model owns security-agents/evals/access, checks/access_answers.py and tests/test_access_answers.py. Build local question routing over observed repair evidence with synthetic training, benchmarks, and abstention. No raw customer data or model-driven approvals.
+- Follow-up on #1256 in checks/access_answers.py, tests/test_access_answers.py and evals/access/README.md: reject incomplete or conflicting pass claims and keep unverified snapshots out of repair history.
 - PR #1231 already replaces the repair PR renderer. Leave that file unchanged to avoid a conflict. The new local reader consumes worker proof snapshots and compares project-scoped results.
 - `backend/backend/cost_watch.py`
 
