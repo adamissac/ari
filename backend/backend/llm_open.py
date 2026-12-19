@@ -151,7 +151,9 @@ def to_openai_messages(system: Any, messages: list[dict[str, Any]]) -> list[dict
     return out
 
 
-def to_openai_request(request: dict[str, Any], entry: ChainEntry, max_out: int) -> dict[str, Any]:
+def to_openai_request(
+    request: dict[str, Any], entry: ChainEntry, max_out: int, allow_training: bool = False
+) -> dict[str, Any]:
     body: dict[str, Any] = {
         "model": entry.model,
         "messages": to_openai_messages(request.get("system"), request.get("messages") or []),
@@ -175,8 +177,9 @@ def to_openai_request(request: dict[str, Any], entry: ChainEntry, max_out: int) 
     if "gpt-oss" in entry.model and effort:
         body["reasoning_effort"] = _EFFORT.get(str(effort), "medium")
     if entry.provider == "openrouter":
-        # Never route to an upstream that stores or trains on prompts (customers' code).
-        body["provider"] = {"data_collection": "deny"}
+        # Never route to an upstream that stores or trains on prompts (customers' code),
+        # unless the owner turned that off for test-only repositories.
+        body["provider"] = {"data_collection": "allow" if allow_training else "deny"}
     return body
 
 
@@ -324,7 +327,9 @@ class OpenChainTransport:
         headers = {"Authorization": f"Bearer {_key(self._settings, entry.provider)}"}
         if entry.provider == "openrouter":
             headers["X-Title"] = "Ari"
-        body = to_openai_request(request, entry, self._max_out)
+        body = to_openai_request(
+            request, entry, self._max_out, self._settings.llm_open_allow_prompt_training
+        )
         try:
             resp = self._client.post(
                 f"{base}/chat/completions", json=body, headers=headers, timeout=timeout

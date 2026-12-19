@@ -63,6 +63,10 @@ class Settings(BaseSettings):
         "groq:openai/gpt-oss-20b"
     )
     llm_open_max_output_tokens: int = Field(default=32_000, ge=1_000)
+    # OpenRouter's free endpoints that serve tool calls mostly log or train on prompts.
+    # Off (the default) never sends code to them. Turn on only while every connected repo
+    # is a test repo, and also allow "free model training" in the OpenRouter privacy page.
+    llm_open_allow_prompt_training: bool = False
     groq_api_key: SecretStr | None = None
     openrouter_api_key: SecretStr | None = None
     cerebras_api_key: SecretStr | None = None

@@ -132,19 +132,44 @@ def render_body(
     strictness: int,
     origin: str,
     records: dict[str, dict[str, Any]] | None = None,
+    failed_agents: list[str] | None = None,
 ) -> tuple[str, int]:
-    """The review's top-level comment and how many findings it reports."""
+    """The review's top-level comment and how many findings it reports.
+
+    ``failed_agents`` names the runs that did not finish (for example when the model was
+    unavailable): the review then says the check is incomplete instead of reading clean."""
     records = records or {}
     kept = included(finding_docs, strictness)
     confirmed = sum(1 for f in kept if f.get("status") in _CONFIRMED)
-    lines = [
-        "## Ari security review",
-        "",
-        f"{len(kept)} findings meet strictness level {strictness}.",
-        "",
-    ]
+    kept_ids = {id(f) for f in kept}
+    unrated = sum(
+        1
+        for f in finding_docs
+        if f.get("status") != "closed" and id(f) not in kept_ids and _level(f) is None
+    )
+    lines = ["## Ari security review", ""]
+    if failed_agents:
+        names = ", ".join(sorted(set(failed_agents)))
+        lines += [
+            f"**This check is incomplete.** Ari's AI step ({names}) did not finish on this"
+            " commit, usually because the AI model was unavailable. Missing findings here do"
+            " not mean the change is safe.",
+            "",
+        ]
+    lines += [f"{len(kept)} findings meet strictness level {strictness}.", ""]
+    if unrated:
+        noun = "suspicion has" if unrated == 1 else "suspicions have"
+        lines += [
+            f"{unrated} more {noun} no severity rating yet, so this review does not list"
+            " them. Open the assessment to see them.",
+            "",
+        ]
     if not kept:
-        lines.append("No findings at this strictness.")
+        lines.append(
+            "No findings at this strictness."
+            if not (failed_agents or unrated)
+            else "Nothing listed here yet."
+        )
     else:
         lines.append(
             f"{confirmed} confirmed by an executed check, {len(kept) - confirmed} not confirmed."
