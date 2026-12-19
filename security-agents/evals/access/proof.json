@@ -1,0 +1,23 @@
+{
+  "proven": true,
+  "before": {
+    "anon_reads": 2,
+    "anon_updates": 2,
+    "alice_reads_owners": [
+      "alice",
+      "bob"
+    ],
+    "alice_updates_bobs_rows": 1,
+    "alice_updates_own_rows": 1
+  },
+  "after": {
+    "anon_reads": 0,
+    "anon_updates": 0,
+    "alice_reads_owners": [
+      "alice"
+    ],
+    "alice_updates_bobs_rows": 0,
+    "alice_updates_own_rows": 1
+  },
+  "problems": []
+}
