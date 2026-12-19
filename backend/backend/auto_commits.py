@@ -15,6 +15,7 @@ from sqlalchemy.engine import Connection
 from backend import audit, jobs, pr_review
 from backend.connection_guard import RepositoryDetached, github_write
 from backend.db import (
+    agent_runs,
     assessments,
     audit_events,
     finding_records,
@@ -740,10 +741,11 @@ def _pr_review_body(
     finding_docs: list[dict[str, Any]],
     strictness: int,
     records: dict[str, dict[str, Any]] | None = None,
+    failed_agents: list[str] | None = None,
 ) -> tuple[str, int]:
     origin = get_settings().frontend_origin.rstrip("/")
     return pr_review.render_body(
-        assessment_id, project_id, finding_docs, strictness, origin, records
+        assessment_id, project_id, finding_docs, strictness, origin, records, failed_agents
     )
 
 
@@ -978,8 +980,17 @@ def post_pr_review(ctx: JobContext) -> dict[str, Any]:
         ):
             records.setdefault(finding_id, {})[record_type] = doc
         strictness = settings.review.strictness
+        # An agent counts as failed only if its latest attempt failed (a retry may pass).
+        last_status: dict[str, str] = {}
+        for agent, status in conn.execute(
+            sa.select(agent_runs.c.agent, agent_runs.c.status)
+            .where(agent_runs.c.assessment_id == assessment_id)
+            .order_by(agent_runs.c.created_at, agent_runs.c.id)
+        ):
+            last_status[agent] = status
+        failed_agents = [a for a, st in last_status.items() if st == "failed"]
         body, finding_count = _pr_review_body(
-            assessment_id, assessment.project_id, finding_docs, strictness, records
+            assessment_id, assessment.project_id, finding_docs, strictness, records, failed_agents
         )
         project_id = assessment.project_id
         repo_full_name = repo["full_name"]

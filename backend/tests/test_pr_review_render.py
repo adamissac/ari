@@ -83,3 +83,18 @@ def test_no_inline_comment_outside_the_diff_or_twice_on_one_location():
     assert len(inline_comments([CONFIRMED, duplicate], 1, files, RECORDS)) == 1
     assert inline_comments([SUSPICION], 1, files, RECORDS) == []
     assert inline_comments([CONFIRMED], 3, files, RECORDS) == []  # below strictness
+
+
+def test_failed_ai_step_and_unrated_suspicions_never_read_as_clean():
+    unrated = {"id": "fnd_unrated", "title": "Anyone can delete comments", "status": "hypothesis"}
+    body, count = render_body("asm_1", "prj_1", [unrated], 2, "https://ari.test", {}, ["reviewer"])
+    assert count == 0
+    assert "This check is incomplete." in body and "(reviewer)" in body
+    assert "1 more suspicion has no severity rating yet" in body
+    assert "No findings at this strictness." not in body
+
+
+def test_clean_review_still_says_no_findings_when_everything_ran():
+    body, _ = render_body("asm_1", "prj_1", [], 2, "https://ari.test", {}, [])
+    assert "No findings at this strictness." in body
+    assert "incomplete" not in body and "severity rating" not in body
