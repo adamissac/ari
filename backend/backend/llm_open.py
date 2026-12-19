@@ -234,7 +234,15 @@ def from_openai_response(data: dict[str, Any], entry: ChainEntry) -> ProviderRes
 # ---------------------------------------------------------------------- the transport
 
 
+def _account_wide(body: str) -> bool:
+    text = body.lower()
+    return "per-day" in text or "per day" in text or "free-models-per" in text
+
+
 def _retry_after_s(resp: httpx.Response) -> float:
+    reset = resp.headers.get("x-ratelimit-reset")  # OpenRouter: reset time, epoch milliseconds
+    if reset and reset.isdigit() and len(reset) >= 12:
+        return min(_BENCH_MAX_S, max(1.0, int(reset) / 1000 - time.time()))
     for header in ("retry-after", "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"):
         value = resp.headers.get(header)
         if not value:
@@ -279,6 +287,11 @@ class OpenChainTransport:
         with cls._bench_lock:
             cls._benched_until[label] = time.monotonic() + seconds
 
+    def _bench_provider(self, provider: str, seconds: float) -> None:
+        for e in self._chain:
+            if e.provider == provider:
+                self._bench(e.label, seconds)
+
     @classmethod
     def _available(cls, label: str) -> bool:
         with cls._bench_lock:
@@ -289,7 +302,9 @@ class OpenChainTransport:
         tried: list[str] = []
         last: LLMError | None = None
         entries = [e for e in self._chain if self._available(e.label)] or self._chain[:1]
-        for entry in entries:
+        for i, entry in enumerate(entries):
+            if i and not self._available(entry.label):
+                continue  # benched by an earlier answer in this same call (e.g. a daily cap)
             tried.append(entry.label)
             try:
                 return self._call(entry, request, float(timeout))
@@ -335,8 +350,8 @@ class OpenChainTransport:
             reason,
         )
         if resp.status_code in (401, 403):
-            # A bad or revoked key: skip this provider for a while, try the next.
-            self._bench(entry.label, _BENCH_MAX_S)
+            # A bad or revoked key: every model behind that key is out; try the next provider.
+            self._bench_provider(entry.provider, _BENCH_MAX_S)
             raise LLMError(
                 ErrorCode.LLM_UNAVAILABLE,
                 f"{entry.label} key rejected ({resp.status_code})",
@@ -348,7 +363,12 @@ class OpenChainTransport:
             seconds = _retry_after_s(resp) if resp.status_code == 429 else 60.0
             if resp.status_code == 404:
                 seconds = _BENCH_MAX_S
-            self._bench(entry.label, seconds)
+            if resp.status_code == 429 and _account_wide(resp.text):
+                # OpenRouter's daily free-request cap covers every free model on the key:
+                # trying the next free model there would only spend another request.
+                self._bench_provider(entry.provider, seconds)
+            else:
+                self._bench(entry.label, seconds)
             raise LLMError(
                 ErrorCode.LLM_UNAVAILABLE,
                 f"{entry.label} unavailable ({resp.status_code})",
