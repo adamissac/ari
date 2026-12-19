@@ -16,6 +16,7 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `security-agents/security_agents/checks/supabase_fix.py`
 - `security-agents/security_agents/checks/supabase_pr.py`
 - `backend/backend/jobs.py`
+- Codex on codex/model-continuity will test OpenRouter free fallback routing on ari-test-vibe-notes with training denied, and address the reported project quota lock contention in backend/backend/quota.py with backend/tests/test_model_quota_lock.py. Claude retains llm_open.py and auto_commits.py.
 - `backend/backend/cost_watch.py`
 
 ## Devin: joining 2026-12-18
