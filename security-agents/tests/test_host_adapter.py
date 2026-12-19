@@ -1243,3 +1243,40 @@ def test_orchestrator_adopts_handed_off_hypotheses_once_and_skips_refuted_ones(
     assert orchestrator._handed_off_hypotheses() == [fresh]
     assert [f.finding_id for f in orchestrator.result.findings] == [fresh.finding_id]
     assert [f.id for f in host.recorded_findings] == [fresh.finding_id]
+
+
+@pytest.mark.parametrize("startup", [True, False])
+def test_gateway_outage_records_failed_run_without_provider_body(host_and_orchestrator, monkeypatch, startup):
+    host, orchestrator, gateway = host_and_orchestrator
+
+    def unavailable(**kwargs):
+        raise PlatformError(ErrorCode.LLM_UNAVAILABLE, "private provider response")
+
+    if startup:
+        monkeypatch.setattr(host, "llm", unavailable)
+    else:
+        monkeypatch.setattr(gateway, "run_tool_loop", unavailable)
+    orchestrator.run(host)
+    assert len(host.finished) == len(host.runs) == 1
+    assert host.finished[0]["status"] == "failed"
+    assert "LLM_UNAVAILABLE" in str(host.finished)
+    assert "private provider response" not in str(host.finished)
+    assert not gateway.calls
+    assert not host.recorded_findings
+    if startup:
+        assert host.runs[0]["provider_mode"] == "none"
+
+
+@pytest.mark.parametrize("name", ["LLM_REFUSAL", "LLM_OUTPUT_TRUNCATED", "SCHEMA_INVALID"])
+def test_model_error_preserves_shared_code_without_provider_text(name):
+    from shared.errors import ErrorCode as SharedErrorCode
+
+    from security_agents.host_adapter import _classify, _host_error
+
+    class ProviderFailure(Exception):
+        code = SharedErrorCode(name)
+
+    code, detail = _classify(ProviderFailure("private response"))
+    error = _host_error(code, detail)
+    assert error.code == SharedErrorCode(name)
+    assert "private response" not in error.message

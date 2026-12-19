@@ -16,6 +16,8 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `security-agents/security_agents/checks/supabase_fix.py`
 - `security-agents/security_agents/checks/supabase_pr.py`
 - `backend/backend/jobs.py`
+- Codex on codex/model-failures owns security-agents/security_agents/host_adapter.py and security-agents/tests/test_host_adapter.py to record gateway startup failures and safe model error messages.
+- Include security-agents/security_agents/contracts/base.py to mirror existing shared refusal and truncation codes. No shared API changes.
 - `backend/backend/cost_watch.py`
 
 ## Devin: joining 2026-12-18
