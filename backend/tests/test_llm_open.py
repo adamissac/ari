@@ -330,3 +330,12 @@ def test_prompt_training_stays_denied_unless_the_owner_allows_it():
     assert to_openai_request(request, entry, 1000)["provider"] == {"data_collection": "deny"}
     allowed = to_openai_request(request, entry, 1000, allow_training=True)
     assert allowed["provider"] == {"data_collection": "allow"}
+
+
+def test_a_cerebras_key_puts_cerebras_gpt_oss_first_with_openrouter_behind_it():
+    from backend.llm_open import configured_chain
+
+    settings = Settings(cerebras_api_key="csk-test", openrouter_api_key="sk-or-test")
+    labels = [f"{e.provider}:{e.model}" for e in configured_chain(settings)]
+    assert labels[0] == "cerebras:gpt-oss-120b"
+    assert labels[1] == "openrouter:z-ai/glm-5.3:free"

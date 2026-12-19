@@ -16,10 +16,23 @@ OpenRouter alone is enough; Groq is optional.
 3. In Railway, add these variables to `ari-ai`:
    - `OPENROUTER_API_KEY`: the key. Put it in Railway only, never in chat or the repo.
    - `LLM_PROVIDER=open`
-4. Optional: a GroqCloud key as `GROQ_API_KEY` puts Groq's gpt-oss-120b first in the chain.
+4. Recommended: a Cerebras key as `CEREBRAS_API_KEY` puts Cerebras's gpt-oss-120b first
+   (see "Cerebras" below). Optional: a GroqCloud key as `GROQ_API_KEY`.
 5. Redeploy. The boot log says
    `LLM_PROVIDER=open: agents run on free open-weight models (...)`, and
    `/api/v1/ops/diagnostics` shows `llm.model`.
+
+## Cerebras
+
+As of late 2026 Cerebras has no always-free tier: a new account gets a one-time $5 trial
+credit (good for 30 days) after adding a payment method. Ari's calls draw on that credit.
+Trial limits for gpt-oss-120b are about 5 requests a minute and 1M tokens a day. A 429
+benches Cerebras until its reset and the chain moves to OpenRouter.
+
+1. Sign up at cloud.cerebras.ai and add a payment method to receive the trial credit.
+2. Create an API key under API Keys.
+3. In Railway, on `ari-ai`, add `CEREBRAS_API_KEY` (keep `LLM_PROVIDER=open`). Do not set
+   `LLM_OPEN_CHAIN` unless you want a different order.
 
 ## The chain
 
@@ -28,7 +41,8 @@ provider has no key are skipped, so with only `OPENROUTER_API_KEY` the chain sta
 
 | Order | Entry | Why |
 |---|---|---|
-| 1 | `groq:openai/gpt-oss-120b` | Used only with a Groq key. No card needed, and no training on inputs per Groq's terms. |
+| 1 | `cerebras:gpt-oss-120b` | Used only with a Cerebras key. Tool calling (one call per turn), 131k context, no training on prompts. |
+| 1b | `groq:openai/gpt-oss-120b` | Used only with a Groq key. No card needed, and no training on inputs per Groq's terms. |
 | 2 | `openrouter:z-ai/glm-5.3:free` | Z.ai's model built for software engineering and long agent tasks. Free on OpenRouter with tool calling and a 1M-token context. |
 | 3 | `openrouter:nvidia/nemotron-3-ultra-550b-a55b:free` | NVIDIA's largest open reasoning model, with tool calling. |
 | 4 | `openrouter:prime-intellect/intellect-4:free` | An agentic model built on DeepSeek V4 Flash, with tool calling. |
