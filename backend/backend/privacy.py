@@ -71,6 +71,7 @@ from backend.db import (
     rl_evaluations,
     runtime_windows,
     snapshots,
+    supabase_grants,
     supabase_watches,
     verification_results,
     webhook_deliveries,
@@ -287,6 +288,15 @@ def purge_project(
             "idempotency_keys",
         )
 
+        from backend.supabase_oauth import path_for
+
+        generation = conn.scalar(
+            sa.select(supabase_grants.c.generation)
+            .where(supabase_grants.c.project_id == project_id, supabase_grants.c.active)
+            .with_for_update()
+        )
+        grant_file = path_for(generation) if generation else None
+        delete(supabase_grants, supabase_grants.c.project_id == project_id, "supabase_grants")
         delete(supabase_watches, supabase_watches.c.project_id == project_id, "supabase_watches")
         delete(live_checks, live_checks.c.project_id == project_id, "live_checks")
         delete(live_sites, live_sites.c.project_id == project_id, "live_sites")
@@ -295,6 +305,9 @@ def purge_project(
 
     # ---- filesystem cleanup (post-commit only) ----
     removed_files = 0
+    if grant_file and grant_file.exists():
+        grant_file.unlink()
+        removed_files += 1
     if root is not None:
         for sha in set(artifact_hashes):
             still = False
