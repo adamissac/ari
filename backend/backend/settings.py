@@ -56,7 +56,11 @@ class Settings(BaseSettings):
     # next entry is tried. See backend/backend/llm_open.py and docs/deploy/FREE_MODELS.md.
     llm_provider: Literal["anthropic", "open"] = "anthropic"
     llm_open_chain: str = (
-        "groq:openai/gpt-oss-120b,openrouter:openai/gpt-oss-120b:free,groq:openai/gpt-oss-20b"
+        "groq:openai/gpt-oss-120b,"
+        "openrouter:z-ai/glm-5.3:free,"
+        "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free,"
+        "openrouter:prime-intellect/intellect-4:free,"
+        "groq:openai/gpt-oss-20b"
     )
     llm_open_max_output_tokens: int = Field(default=32_000, ge=1_000)
     groq_api_key: SecretStr | None = None

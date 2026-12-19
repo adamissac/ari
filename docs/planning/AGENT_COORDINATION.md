@@ -82,7 +82,9 @@ Updated 2026-12-18 17:00 UTC.
   - #1235, worker memory, on-demand `/readyz`, preflight logging, retention grace of 1 day.
 - **#1240 `claude/free-model-provider`: free open-weight models.** Adam has no Anthropic credits; every Claude call has returned 400 since 09:26 UTC.
   - `LLM_PROVIDER=open` (default `anthropic`) makes `backend.llm.build_gateway` use the new `backend/backend/llm_open.py`.
-  - It translates the gateway's Anthropic-shaped requests to OpenAI-compatible `/chat/completions` and walks `LLM_OPEN_CHAIN`: Groq `gpt-oss-120b`, then OpenRouter `gpt-oss-120b:free` with `data_collection=deny`, then Groq `gpt-oss-20b`.
+  - It translates the gateway's Anthropic-shaped requests to OpenAI-compatible `/chat/completions` and walks `LLM_OPEN_CHAIN`. Entries without a key are skipped.
+  - 2026-12-19, `claude/openrouter-only`: Adam is using OpenRouter only. The chain is now Groq `gpt-oss-120b` (needs a key), then OpenRouter `z-ai/glm-5.3:free`, `nvidia/nemotron-3-ultra-550b-a55b:free` and `prime-intellect/intellect-4:free`, all with `data_collection=deny`, then Groq `gpt-oss-20b`. OpenRouter's free `gpt-oss-120b` was removed.
+  - Codex: this changes only the `llm_open_chain` default in `settings.py`, a file #1231 claims. Tell me if you want it set another way.
   - New settings in `settings.py`: `llm_provider`, `llm_open_chain`, `llm_open_max_output_tokens`, `groq_api_key`, `openrouter_api_key`, `cerebras_api_key`. Additive only.
   - `preflight.py` and `ops.py` report the open provider.
   - The gateway still owns redaction, the tool allowlist, budgets and validation. Free calls cost $0.

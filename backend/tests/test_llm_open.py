@@ -141,7 +141,7 @@ def test_daily_limit_falls_back_to_next_provider_and_benches_the_first() -> None
                 json={"error": {"message": "Rate limit reached: requests per day (RPD)"}},
             )
         assert body["provider"] == {"data_collection": "deny"}  # never a training upstream
-        assert body["model"] == "openai/gpt-oss-120b:free"
+        assert body["model"] == "z-ai/glm-5.3:free"
         return httpx.Response(200, json=_reply(text="ok"))
 
     provider = Provider(handler)
@@ -149,7 +149,7 @@ def test_daily_limit_falls_back_to_next_provider_and_benches_the_first() -> None
     first = gw.create_message(
         agent="scout", system="s", messages=[{"role": "user", "content": "hi"}]
     )
-    assert first.model == "open:openrouter:openai/gpt-oss-120b:free"
+    assert first.model == "open:openrouter:z-ai/glm-5.3:free"
     assert first.content == [{"type": "text", "text": "ok"}] and first.stop_reason == "end_turn"
     gw.create_message(agent="scout", system="s", messages=[{"role": "user", "content": "again"}])
     urls = [u for u, _, _ in provider.requests]
@@ -225,7 +225,11 @@ def test_mode_keys_and_chain_parsing() -> None:
     assert e.value.code is ErrorCode.LLM_UNAVAILABLE and "GROQ_API_KEY" in str(e.value)
     # Only providers with a key are in the chain; Claude stays the default provider.
     only_or = OpenChainTransport(_settings(groq_api_key=None))
-    assert [c.label for c in only_or._chain] == ["openrouter:openai/gpt-oss-120b:free"]
+    assert [c.label for c in only_or._chain] == [
+        "openrouter:z-ai/glm-5.3:free",
+        "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free",
+        "openrouter:prime-intellect/intellect-4:free",
+    ]
     assert Settings(_env_file=None).llm_provider == "anthropic"
     assert [c.label for c in parse_chain("groq:a/b, cerebras:c")] == ["groq:a/b", "cerebras:c"]
     with pytest.raises(ValueError):
@@ -258,3 +262,63 @@ def test_live_open_tool_loop() -> None:
     )
     assert result.final.vulnerable is True
     print(f"LIVE model={result.model} turns={result.turns} usage={result.usage.model_dump()}")
+
+
+def test_openrouter_alone_runs_a_tool_loop_and_moves_past_a_model_without_endpoints() -> None:
+    """No GROQ_API_KEY: only OpenRouter models are tried. A model whose free endpoints all
+    keep or train on prompts answers 404 under data_collection=deny; the next one serves."""
+    files = {"app/invoices.py": "def get_invoice(id, user): return db.get(id)"}
+
+    def handler(url: str, body: dict[str, Any], n: int) -> httpx.Response:
+        assert url == OPENROUTER and body["provider"] == {"data_collection": "deny"}
+        if body["model"] == "z-ai/glm-5.3:free":
+            return httpx.Response(
+                404, json={"error": {"message": "No endpoints found matching your data policy"}}
+            )
+        assert body["model"] == "nvidia/nemotron-3-ultra-550b-a55b:free"
+        if body["messages"][-1]["role"] != "tool":
+            return httpx.Response(
+                200, json=_reply(calls=[("c1", "read_file", {"path": "app/invoices.py"})])
+            )
+        return httpx.Response(200, json=_reply(calls=[
+            ("c2", "submit_result", {"vulnerable": True, "reason": "no owner check"})]))  # fmt: skip
+
+    provider = Provider(handler)
+    gw = _gateway(provider, groq_api_key=None)
+    result = gw.run_tool_loop(
+        agent="scout",
+        system="You are Scout.",
+        user_content="Inspect app/invoices.py",
+        tools=[Tool("read_file", "Read a repository file", ReadFile, lambda i: files[i.path])],
+        output_model=Verdict,
+    )
+    assert result.final.vulnerable is True
+    assert result.model == "open:openrouter:nvidia/nemotron-3-ultra-550b-a55b:free"
+    models = [b["model"] for _, b, _ in provider.requests]
+    # GLM is tried once, then benched; Groq is never called without its key.
+    assert models.count("z-ai/glm-5.3:free") == 1 and all("gpt-oss" not in m for m in models)
+
+
+def test_openrouter_daily_cap_benches_every_free_model_on_that_key() -> None:
+    import time as _time
+
+    reset_ms = str(int((_time.time() + 3600) * 1000))
+
+    def handler(url: str, body: dict[str, Any], n: int) -> httpx.Response:
+        if url == OPENROUTER:
+            return httpx.Response(
+                429,
+                headers={"x-ratelimit-reset": reset_ms},
+                json={"error": {"message": "Rate limit exceeded: free-models-per-day"}},
+            )
+        return httpx.Response(200, json=_reply(text="groq answered"))
+
+    provider = Provider(handler)
+    gw = _gateway(provider, llm_open_chain="openrouter:z-ai/glm-5.3:free,"
+                  "openrouter:prime-intellect/intellect-4:free,groq:openai/gpt-oss-20b")  # fmt: skip
+    resp = gw.create_message(agent="scout", system="s", messages=[{"role": "user", "content": "x"}])
+    assert resp.content[0]["text"] == "groq answered"
+    # One request spent on the capped key, not one per free model.
+    assert [u for u, _, _ in provider.requests] == [OPENROUTER, GROQ]
+    left = OpenChainTransport._benched_until["openrouter:prime-intellect/intellect-4:free"]
+    assert 3000 < left - _time.monotonic() <= 3700

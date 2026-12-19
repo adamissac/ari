@@ -8,30 +8,43 @@ comes back by setting `LLM_PROVIDER=anthropic` once the account has credits.
 
 ## Setup (Railway, service ari-ai)
 
-1. Make a free GroqCloud account at console.groq.com. No card is needed. Create an API key.
-2. In Railway, add these variables to `ari-ai`:
-   - `GROQ_API_KEY`: the key. Put it in Railway only, never in chat or the repo.
+OpenRouter alone is enough; Groq is optional.
+
+1. Make a free account at openrouter.ai and create an API key.
+2. In openrouter.ai, under Settings → Privacy, leave the options that allow providers to train
+   on or keep prompts **off**. Ari also asks every request for `data_collection: deny`.
+3. In Railway, add these variables to `ari-ai`:
+   - `OPENROUTER_API_KEY`: the key. Put it in Railway only, never in chat or the repo.
    - `LLM_PROVIDER=open`
-3. Optional backup for when Groq's daily limit runs out: make an openrouter.ai account,
-   create a key, and add it as `OPENROUTER_API_KEY`.
-4. Redeploy. The boot log says
+4. Optional: a GroqCloud key as `GROQ_API_KEY` puts Groq's gpt-oss-120b first in the chain.
+5. Redeploy. The boot log says
    `LLM_PROVIDER=open: agents run on free open-weight models (...)`, and
-   `/api/v1/ops/diagnostics` shows `llm.model` as `open:groq:openai/gpt-oss-120b`.
+   `/api/v1/ops/diagnostics` shows `llm.model`.
 
 ## The chain
 
-`LLM_OPEN_CHAIN` lists `provider:model` entries in the order they are tried. The default is:
+`LLM_OPEN_CHAIN` lists `provider:model` entries in the order they are tried. Entries whose
+provider has no key are skipped, so with only `OPENROUTER_API_KEY` the chain starts at GLM 5.3.
 
 | Order | Entry | Why |
 |---|---|---|
-| 1 | `groq:openai/gpt-oss-120b` | Strongest free model with reliable tool calling. Groq's free plan needs no card, and per its services agreement Groq does not train on inputs or outputs. |
-| 2 | `openrouter:openai/gpt-oss-120b:free` | Backup when Groq's daily limit runs out. Ari asks OpenRouter for `data_collection: deny`, so it never routes to an upstream that stores or trains on prompts. If none qualifies, the call fails over to the next entry. |
-| 3 | `groq:openai/gpt-oss-20b` | Last resort. Groq's limits are per model, so this still answers when 120b is spent. |
+| 1 | `groq:openai/gpt-oss-120b` | Used only with a Groq key. No card needed, and no training on inputs per Groq's terms. |
+| 2 | `openrouter:z-ai/glm-5.3:free` | Z.ai's model built for software engineering and long agent tasks. Free on OpenRouter with tool calling and a 1M-token context. |
+| 3 | `openrouter:nvidia/nemotron-3-ultra-550b-a55b:free` | NVIDIA's largest open reasoning model, with tool calling. |
+| 4 | `openrouter:prime-intellect/intellect-4:free` | An agentic model built on DeepSeek V4 Flash, with tool calling. |
+| 5 | `groq:openai/gpt-oss-20b` | Last resort when a Groq key is set. Groq's limits are per model. |
 
-- Entries without a key are skipped.
-- An entry that answers 429 (rate or daily limit) is benched until its `retry-after`, up to 6 hours.
-- An entry that answers 5xx, 404 (model left the free tier) or 413 (too many tokens per minute) is benched briefly.
-- If every entry is benched, the call fails as `LLM_UNAVAILABLE`, and the gateway retries with backoff.
+These were checked against OpenRouter's model list on 2026-12-19. OpenRouter's free
+`gpt-oss-120b` is gone.
+
+Every OpenRouter request carries `provider.data_collection=deny`. A model whose free hosts
+all keep or train on prompts answers 404 ("No endpoints found matching your data policy"),
+gets benched for 6 hours, and the next model is tried.
+
+Fallback rules:
+- A 429 is benched until the provider's reset time. OpenRouter's daily free cap covers every free model on the key, so that 429 benches all OpenRouter entries at once.
+- A 5xx or 413 is benched briefly.
+- When everything is benched, the call fails as `LLM_UNAVAILABLE`, and the gateway retries with backoff.
 
 Free calls cost $0 in Ari's ledger. `LLM_MAX_TOKENS_PER_ASSESSMENT` still caps each check.
 
@@ -41,8 +54,10 @@ Third-party guides list these limits. Groq and OpenRouter change them often, so 
 
 - **Groq `gpt-oss-120b`:** about 30 requests a minute, 1,000 a day, 8,000 tokens a minute and 200,000 tokens a day.
   - The tokens-per-day cap binds first. Expect a handful of full checks a day before the chain moves on.
-- **OpenRouter free models:** 20 requests a minute, and 50 a day until the account has bought $10 of credit, then 1,000 a day.
+- **OpenRouter free models:** 20 requests a minute, and 50 a day for the whole key until the account has bought $10 of credit, then 1,000 a day.
+  - One full check makes many model calls (each agent turn is one), so 50 a day is about one check.
+  - Buying the $10 of credit is Adam's call.
 
 ## Quality
 
-gpt-oss-120b is strong but below Claude on code repair; it scores around 62% on SWE-bench Verified. Findings from the deterministic rules don't depend on the model. Fix it still proves every fix on a throwaway database, so a weaker draft fails proof rather than shipping. This is a testing-phase setup, not the production model.
+These free models are below Claude on code repair. Findings from the deterministic rules don't depend on the model. Fix it still proves every fix on a throwaway database, so a weaker draft fails proof rather than shipping. This is a testing-phase setup, not the production model.
