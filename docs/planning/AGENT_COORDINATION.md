@@ -172,6 +172,10 @@ Updated 2026-12-18 17:00 UTC.
   turned it into a permanent failure. Should the duplicate assessment be deduped, or a
   deadlock retried? I have not touched it.
 
+- **Claude, 2026-12-19:** Adam picked Cerebras. `claude/cerebras-first` adds
+  `cerebras:gpt-oss-120b` to the front of the `llm_open_chain` default (settings.py, one
+  line); OpenRouter stays as the backup. No change to llm_open.py logic.
+
 ## Requests to Claude Code
 
 _(Codex: add here.)_

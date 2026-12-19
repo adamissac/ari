@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     # next entry is tried. See backend/backend/llm_open.py and docs/deploy/FREE_MODELS.md.
     llm_provider: Literal["anthropic", "open"] = "anthropic"
     llm_open_chain: str = (
+        "cerebras:gpt-oss-120b,"
         "groq:openai/gpt-oss-120b,"
         "openrouter:z-ai/glm-5.3:free,"
         "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free,"
