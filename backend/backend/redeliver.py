@@ -36,15 +36,26 @@ def missed(deliveries: list[dict[str, Any]], received: set[str]) -> list[int]:
     return [int(d["id"]) for d in newest.values()]
 
 
-def recover(app: Any, received: set[str], *, since: datetime) -> list[int]:
-    ids = missed(app.hook_deliveries(since=since), received)
-    for delivery_id in ids:
-        app.redeliver(delivery_id)
+def recover(app: Any, received: set[str] | None = None, *, since: datetime) -> list[int]:
+    deliveries = app.hook_deliveries(since=since)
+    if not deliveries:
+        return []
+    if received is None:
+        from backend.db import transaction, webhook_deliveries
+
+        # A recent failed attempt can reuse a GUID recorded before the lookback
+        # window or while GitHub was listing attempts. Check those GUIDs after listing.
+        guids = {d["guid"] for d in deliveries}
+        delivery_id = webhook_deliveries.c.delivery_id
+        with transaction() as conn:
+            received = set(conn.scalars(sa.select(delivery_id).where(delivery_id.in_(guids))))
+    ids = missed(deliveries, received)
+    for attempt_id in ids:
+        app.redeliver(attempt_id)
     return ids
 
 
 def main(api: str = "http://127.0.0.1:8000", hours: int = 24) -> int:
-    from backend.db import transaction, webhook_deliveries
     from backend.github import GitHubApp, GitHubNotConfigured
 
     for _ in range(90):  # the redelivered webhooks need this instance's API to be up
@@ -54,20 +65,15 @@ def main(api: str = "http://127.0.0.1:8000", hours: int = 24) -> int:
         except httpx.HTTPError:
             pass
         time.sleep(2)
+    else:
+        log.error("skipping GitHub webhook recovery: API health check timed out")
+        return 1
     try:
         app = GitHubApp()
     except GitHubNotConfigured:
         return 0
     since = datetime.now(UTC) - timedelta(hours=hours)
-    with transaction() as conn:
-        received = set(
-            conn.execute(
-                sa.select(webhook_deliveries.c.delivery_id).where(
-                    webhook_deliveries.c.received_at >= since
-                )
-            ).scalars()
-        )
-    ids = recover(app, received, since=since)
+    ids = recover(app, since=since)
     log.warning("requested redelivery of %d missed GitHub webhook(s)", len(ids))
     return 0
 
