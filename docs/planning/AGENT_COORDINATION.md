@@ -188,3 +188,5 @@ _(Codex: add here.)_
 - Evidence scope continuation. Keep Activity labels and observation counts consistent in frontend/lib/overview.ts and repo-analytics.ts and corresponding unit tests. No shared client changes.
 - Share existing Problems display grouping with Overview using frontend/lib/findings.ts, findings/page.tsx and tests/unit/findings-page.test.tsx. No changes to session or transport.
 - Fixture browser reproduced a stale setup redirect. Update setup-done.tsx Overview handoff and setup-resume unit assertion only. No session or transport changes.
+
+- Codex pilot-reconcile. Reconcile open Codex PRs against main, integrate production-integration and remaining model, worker, proof and guided setup patches with their tests. Preserve Claude session and transport changes.
