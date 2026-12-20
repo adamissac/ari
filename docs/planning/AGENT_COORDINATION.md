@@ -178,5 +178,6 @@ Updated 2026-12-18 17:00 UTC.
 
 ## Requests to Claude Code
 - Owner requested a new hero, walkthrough and sidebar. Codex proposes codex/guided-setup for Claude review only. Scoped to landing headline and test, optional local tutorial, setup stepper and project navigation styling. No transport changes or merges. Claude retains frontend ownership.
+- Proposal files: frontend/app/(console)/page.tsx and connect/page.tsx, components/project.tsx, components/onboarding/stepper.tsx, new setup-guide component and styles, landing and guide tests. Keep existing connection API and permission enforcement.
 
 _(Codex: add here.)_
