@@ -13,7 +13,7 @@ import { useParam, useProject } from '@/components/project';
 import { useSession } from '@/components/session';
 import { Async, Badge, Button, Empty, ErrorState, Field, inputClass, Mono, PageTitle, Panel, Tag, Time } from '@/components/ui';
 import { api } from '@/lib/api';
-import { findingStory, repoFullNameForEvidence } from '@/lib/finding-story';
+import { evidenceSummary, findingStory, repoFullNameForEvidence } from '@/lib/finding-story';
 import { shortSha } from '@/lib/format';
 import { FINDING_STATUS, SEVERITY, VALIDATION_OUTCOME, VERDICT } from '@/lib/status';
 import { useResource } from '@/lib/use-resource';
@@ -43,6 +43,7 @@ export default function FindingPage() {
         const last = patchItems?.[patchItems.length - 1];
         const patchNote = patches.status === 'error' ? 'Could not load the patch record' : patches.status === 'loading' ? 'Loading the patch record' : null;
         const validation = of(d.records, 'validation_result')[0]?.outcome ?? null;
+        const summary = problem.status === 'ready' ? evidenceSummary(d.finding.status, validation, problem.data) : null;
         const story = findingStory({
           title: d.finding.title,
           status: d.finding.status,
@@ -63,12 +64,12 @@ export default function FindingPage() {
             </>}
           />
           <section className="problem-card" aria-label="In plain words" data-testid="problem-card">
-            {problem.status === 'ready' ? (
+            {problem.status === 'ready' && summary ? (
               <>
-                <h2 className="problem-card-label">What leaked</h2>
-                <p className="problem-card-what">{problem.data.what}</p>
+                <h2 className="problem-card-label">{summary.heading}</h2>
+                <p className="problem-card-what">{summary.what}</p>
                 <h2 className="problem-card-label">Why it matters</h2>
-                <p className="problem-card-why">{problem.data.why}</p>
+                <p className="problem-card-why">{summary.why}</p>
                 <div className="mt-4"><FixAction problem={problem.data} canFix onChange={problem.reload} /></div>
               </>
             ) : problem.status === 'error'

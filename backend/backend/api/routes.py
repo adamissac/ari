@@ -89,6 +89,7 @@ from shared.api import (
     RepositorySetup,
     RepositorySetupUpdate,
     RepositoryUpdate,
+    ReviewActivity,
     ScopeCreate,
     SnapshotCreate,
 )
@@ -1593,6 +1594,16 @@ def _assessment_access(
         raise not_found("assessment")
     org_id, _ = require_project(conn, user, row["project_id"], role)
     return {**row, "org_id": org_id}
+
+
+@router.get("/assessments/{assessment_id}/activity", response_model=ReviewActivity)
+def assessment_activity(assessment_id: str, request: Request) -> ReviewActivity:
+    """Separate worker ownership from the last recorded pipeline phase."""
+    from backend.execution import review_activity
+
+    with transaction() as conn:
+        row = _assessment_access(conn, _user(conn, request), assessment_id)
+        return ReviewActivity.model_validate({"activity": review_activity(conn, row)})
 
 
 @router.get("/assessments/{assessment_id}", response_model=AssessmentDetail)

@@ -270,6 +270,27 @@ class AcceptRisk(StrictModel):
     reason: ShortText = Field(min_length=3)
 
 
+class ReviewActivity(StrictModel):
+    """Current worker ownership or terminal outcome for a saved assessment."""
+
+    activity: Literal[
+        "queued",
+        "waiting",
+        "leased",
+        "stale",
+        "cancelling",
+        "cancelled",
+        "approval",
+        "failed",
+        "dead",
+        "timed_out",
+        "recovery_required",
+        "completed",
+        "budget_exhausted",
+        "unconfirmed",
+    ]
+
+
 class AssessmentDetail(StrictModel):
     assessment: Assessment
     agent_runs: list[AgentRun]

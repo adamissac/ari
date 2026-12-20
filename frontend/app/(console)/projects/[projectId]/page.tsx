@@ -1,4 +1,5 @@
 'use client';
+import { ReviewActivity } from '@/components/review-activity';
 
 import type { Finding, SeverityLevel } from '@hackatl/frontend-transport';
 import Link from 'next/link';
@@ -22,7 +23,7 @@ export default function ProjectOverview() {
   // Re-read whenever a check of this repository finishes, so new problems and "Proven fixed"
   // appear without a reload; poll while a fix is being written.
   const lastChecked = assessments.status === 'ready'
-    ? assessments.data.items.filter(a => a.repo_id === repoId && a.state === 'COMPLETED').map(a => a.id).sort().at(-1) ?? 'none'
+    ? assessments.data.items.filter(a => a.repo_id === repoId && a.state === 'COMPLETED').map(a => a.id).sort().join(',')
     : 'loading';
   const problems = useResource(
     repoId ? `problems:${project.id}:${repoId}:${lastChecked}` : null,
@@ -38,6 +39,7 @@ export default function ProjectOverview() {
       : Promise.resolve({ items: [], next_cursor: null }),
   );
 
+  const latest = assessments.status === 'ready' ? assessments.data.items.find(a => a.repo_id === repoId) : undefined;
   const stops = pathStops({
     connected: !!selectedRepo,
     assessments: assessments.status === 'ready' && selectedRepo ? assessments.data.items.filter(a => a.repo_id === selectedRepo.id) : null,
@@ -53,6 +55,8 @@ export default function ProjectOverview() {
           <p className="max-w-prose text-sm text-muted">
             Ari reads your code the way an attacker would and lists what anyone on the internet could read or change. Press Fix it and Ari writes the change, tests it on a throwaway database and opens a pull request.
           </p>
+          {assessments.refreshError != null ? <p role="alert">Showing saved results. Couldn’t refresh reviews.</p> :
+            latest && !['FAILED', 'CANCELLED', 'COMPLETED', 'BUDGET_EXHAUSTED'].includes(latest.state) && <ReviewActivity id={latest.id} />}
           <ProblemsSection resource={problems} projectId={project.id} repoId={selectedRepo.id} canFix />
           <p className="text-sm text-muted">Is your app already live? <Link className="text-brand hover:underline" href={`/projects/${project.id}/live?repo=${encodeURIComponent(selectedRepo.id)}`}>Check the live site from the outside</Link>.</p>
         </section>
@@ -114,7 +118,7 @@ export default function ProjectOverview() {
                         <Panel title="Repository activity">
                           <div data-testid="analytics-stats" className="grid grid-cols-2 sm:grid-cols-4">
                             <StatCell label="Commits checked" value={analytics.commitsChecked} />
-                            <StatCell label="Checks run" value={analytics.checksRun} className="border-l border-line" />
+                            <StatCell label="Review attempts" value={analytics.checksRun} className="border-l border-line" />
                             <StatCell label="Open findings" value={analytics.openFindings} className="border-t border-line sm:border-l sm:border-t-0" />
                             <StatCell label="Fixes verified" value={analytics.fixesVerified} className="border-l border-t border-line sm:border-t-0" />
                           </div>

@@ -129,6 +129,7 @@ MODELS: tuple[type[BaseModel], ...] = (
     api.AssessmentCreate,
     api.AcceptRisk,
     api.AssessmentDetail,
+    api.ReviewActivity,
     api.PatchView,
     api.FindingDetail,
     api.AssessmentReport,

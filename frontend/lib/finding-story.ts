@@ -63,3 +63,18 @@ export function repoFullNameForEvidence(
   if (ids.length !== 1) return undefined;
   return repos.find(repo => repo.id === ids[0])?.full_name;
 }
+
+/** A validation can reproduce a condition without showing that anyone took data. */
+export function evidenceSummary(status: string, validation: string | null, problem: { what: string; why: string }) {
+  if (status === 'refuted' || validation === 'refuted') {
+    return { heading: 'Not reproduced', what: 'The check did not confirm this issue.', why: 'No exposure was established by this result.' };
+  }
+  if (validation === 'confirmed' && ['validated', 'diagnosed', 'patch_proposed', 'verified', 'patch_rejected', 'hardened', 'accepted_risk'].includes(status)) {
+    return { heading: 'What the test confirmed', what: problem.what, why: problem.why };
+  }
+  return {
+    heading: 'Possible issue · not proven',
+    what: 'Ari flagged a potential risk. This finding does not establish that anyone accessed data.',
+    why: 'Review the evidence and validate the suspected behavior in a sandbox before treating it as confirmed.',
+  };
+}

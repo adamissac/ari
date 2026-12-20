@@ -14,7 +14,7 @@ import type { Resource } from '@/lib/use-resource';
  * Each stop is a real state read from the API, never a decoration.
  */
 
-const TERMINAL = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT']);
+
 
 type StopState = 'done' | 'now' | 'later' | 'alert';
 interface Stop { title: string; detail: string; state: StopState }
@@ -24,20 +24,22 @@ export function pathStops({ connected, assessments, problems }: {
   assessments: Assessment[] | null;
   problems: ProblemList | null;
 }): Stop[] {
-  const running = assessments?.some(a => !TERMINAL.has(a.state)) ?? false;
+  const latest = assessments?.[0];
   const checked = assessments?.some(a => a.state === 'COMPLETED') ?? false;
   const open = problems?.open ?? 0;
   const fixed = problems?.fixed ?? 0;
   const prs = problems?.items.filter(p => p.fix?.pr_url).length ?? 0;
   return [
-    { title: 'Connected', detail: connected ? 'Ari reads your code on every push.' : 'Connect your repository to start.', state: connected ? 'done' : 'now' },
+    { title: 'Connected', detail: connected ? 'Repository connected.' : 'Connect your repository to start.', state: connected ? 'done' : 'now' },
     {
-      title: 'What a stranger can see',
-      detail: running && !checked ? 'Checking your app now…'
+      title: 'Repository review',
+      detail: !assessments ? 'Review status unavailable.'
+        : latest && latest.state !== 'COMPLETED' ? 'Last recorded state: ' + latest.state.toLowerCase().replaceAll('_', ' ') + '.'
         : !checked ? 'Not checked yet.'
-        : open === 0 ? 'Nothing exposed that Ari checks for.'
-        : `${open} ${open === 1 ? 'thing' : 'things'} a stranger could reach.`,
-      state: !connected ? 'later' : !checked ? 'now' : open > 0 ? 'alert' : 'done',
+        : !problems ? 'Results unavailable.'
+        : open === 0 ? 'No open problems reported.'
+        : `${open} open ${open === 1 ? 'problem' : 'problems'}.`,
+      state: !connected ? 'later' : !checked || !problems || latest?.state !== 'COMPLETED' ? 'now' : open > 0 ? 'alert' : 'done',
     },
     {
       title: 'Fix it',

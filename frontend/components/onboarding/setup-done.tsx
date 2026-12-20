@@ -24,7 +24,7 @@ export function SetupDone({ projectId, repoId, onBack, firstCheck = null, firstC
     <section data-testid="setup-done" className="rounded-xl border border-line bg-panel p-5 sm:p-6">
       <p className="text-sm font-semibold text-ok">Setup complete</p>
       <h2 className="mt-1 text-xl font-semibold tracking-tight">You&apos;re set up</h2>
-      <p className="mt-1 text-sm text-muted">Ari is checking your code now. Your results appear on the overview in a few minutes.</p>
+      <p className="mt-1 text-sm text-muted">Open Overview to see whether your first review has started and what it found.</p>
       {firstCheck === 'started' && (
         <p role="status" data-testid="setup-first-check" className="mt-3 text-sm text-ok">
           Ari started the first full check of this repository.{' '}

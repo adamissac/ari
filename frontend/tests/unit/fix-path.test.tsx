@@ -19,10 +19,10 @@ const base: Problem = {
 it('walks the four stops from real state', () => {
   expect(pathStops({ connected: false, assessments: null, problems: null }).map(s => s.state)).toEqual(['now', 'later', 'later', 'later']);
   const running = pathStops({ connected: true, assessments: [{ state: 'RECON' }] as never, problems: { items: [], open: 0, fixed: 0 } });
-  expect(running[1]).toMatchObject({ state: 'now', detail: 'Checking your app now…' });
+  expect(running[1]).toMatchObject({ state: 'now', detail: 'Last recorded state: recon.' });
   const leaking = pathStops({ connected: true, assessments: [{ state: 'COMPLETED' }] as never, problems: { items: [base], open: 1, fixed: 0 } });
   expect(leaking.map(s => s.state)).toEqual(['done', 'alert', 'now', 'later']);
-  expect(leaking[1]!.detail).toBe('1 thing a stranger could reach.');
+  expect(leaking[1]!.detail).toBe('1 open problem.');
   const proven = pathStops({
     connected: true,
     assessments: [{ state: 'COMPLETED' }] as never,

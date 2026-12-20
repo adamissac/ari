@@ -136,3 +136,9 @@ installation. API and webhook limiters are in-process (no Redis) for MVP.
 - No endpoint adds a scope target that is not a sandbox build (MVP).
 - No endpoint merges or deploys.
 - No endpoint applies, isolates, rate-limits, or blocks a customer system. Analyst `accept` of a recommendation is a recorded opinion.
+
+### Assessment worker activity
+
+`GET /api/v1/assessments/{assessment_id}/activity` requires the same viewer access as assessment detail and returns `ReviewActivity`. The phase is the last saved pipeline step. A worker holding an unexpired lease (`leased`) does not prove step completion. An expired lease (`stale`) may be recovered. A missing job or inconsistent state is `unconfirmed`. Queued, waiting, approval, cancellation, timeout, recovery and terminal outcomes are separate. Clients must treat failed refreshes as unknown. No worker identifiers or job payloads are exposed.
+
+Overview counts all recorded review attempts but only distinct SHAs with a completed assessment as checked commits. Counts cover the loaded page. Automatic review readiness describes configuration for eligible changes, independent of permission to read a commit on demand.

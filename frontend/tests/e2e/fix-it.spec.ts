@@ -48,7 +48,7 @@ test('sign up, see what a stranger can see, Fix it, merge, proven fixed', async 
   const notes = page.getByTestId('problem').filter({ hasText: 'Anyone can read and change every row in public.notes.' });
   await expect(notes).toBeVisible({ timeout: 180_000 });
   await expect(page.getByTestId('problem')).toHaveCount(4);
-  await expect(page.getByTestId('fix-path')).toContainText('4 things a stranger could reach.');
+  await expect(page.getByTestId('fix-path')).toContainText('4 open problems.');
   await expect(page.getByTestId('problem').filter({ hasText: 'master database key' })).toContainText("can't write this fix by itself");
   await evidenceShot(page, 'fix-it-2-stranger');
 
@@ -64,7 +64,7 @@ test('sign up, see what a stranger can see, Fix it, merge, proven fixed', async 
 
   // The problem page tells the same story, with the details folded away.
   await notes.getByRole('link', { name: /public\.notes/ }).click();
-  await expect(page.getByTestId('problem-card')).toContainText('What leaked');
+  await expect(page.getByTestId('problem-card')).not.toContainText('What leaked');
   await expect(page.getByTestId('problem-card')).toContainText('Pull request opened');
   await expect(page.getByTestId('technical-details')).not.toHaveAttribute('open', '');
   await page.setViewportSize({ width: 390, height: 844 });

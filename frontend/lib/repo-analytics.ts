@@ -98,7 +98,7 @@ export function repoAnalytics({
     .slice(0, 5);
 
   return {
-    commitsChecked: new Set(repoAssessments.map(assessment => assessment.commit_sha).filter(Boolean)).size,
+    commitsChecked: new Set(repoAssessments.filter(a => a.state === 'COMPLETED').map(assessment => assessment.commit_sha).filter(Boolean)).size,
     checksRun: repoAssessments.length,
     openFindings: statusCounts.open,
     fixesVerified: statusCounts.fixed,

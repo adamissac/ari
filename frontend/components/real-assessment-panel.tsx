@@ -1,4 +1,5 @@
 'use client';
+import { ReviewActivity } from '@/components/review-activity';
 
 import type { Assessment, AuthorizedScope, AccessibleRepository } from '@hackatl/frontend-transport';
 import Link from 'next/link';
@@ -23,6 +24,10 @@ type LoadedData =
     automatic: boolean;
   };
 type DataState = { status: 'loading' } | LoadedData;
+
+function observed(accepted: Assessment, saved?: Assessment) {
+  return saved && (saved.id === accepted.id || Date.parse(saved.created_at) > Date.parse(accepted.created_at));
+}
 
 export function RealAssessmentPanel({
   org,
@@ -71,9 +76,10 @@ export function RealAssessmentPanel({
       api().repository(repoId, { signal }),
     ]);
     return { projectId, scopes: scopes.items, assessments, automatic: repository.automatic_assessments };
-  }, 10000, d => {
-    const latest = d.assessments[0];
-    return !(latest && TERMINAL_STATES.has(latest.state));
+  }, 10000, data => {
+    const latest = data.assessments[0];
+    if (acceptedRun && !observed(acceptedRun, latest)) return true;
+    return !latest || !TERMINAL_STATES.has(latest.state);
   });
   const data: DataState = resource.status === 'ready'
     ? { status: 'ready', ...resource.data }
@@ -159,7 +165,7 @@ export function RealAssessmentPanel({
     : undefined;
 
   // Keep an accepted run authoritative until polling observes it, even if refresh fails.
-  const latest = acceptedRun && persistedLatest?.id !== acceptedRun.id ? acceptedRun : persistedLatest;
+  const latest = acceptedRun && !observed(acceptedRun, persistedLatest) ? acceptedRun : persistedLatest;
   const latestId = latest?.id;
   useEffect(() => { if (latestId && onRunSelected) onRunSelected(latestId); }, [latestId, onRunSelected]);
 
@@ -170,8 +176,10 @@ export function RealAssessmentPanel({
         <div>
           <p className="label-mono text-white/55">Real run</p>
           <p className="text-sm text-white/70" aria-live="polite">
-            {!connectedRepoId ? 'Connect this repository to run the 7 agents for real.' : data.status === 'loading' ? 'Loading…' : data.status === 'error' ? 'Could not load the latest run.' : latest ? `Last run: ${ASSESSMENT_STATE[latest.state].label}` : scopeState?.kind === 'none' ? 'Needs an approved authorization before the agents can run.' : scopeState?.kind === 'pending' ? isSandboxOnlyScope(scopeState.scope) ? 'A project owner can approve this sandbox-only authorization.' : 'Waiting for another project owner to approve.' : data.automatic ? 'Waiting for an automatic run from an eligible push. Results appear here as they arrive.' : 'Automatic runs are off. Run this commit when you are ready.'}
+            {!connectedRepoId ? 'Connect this repository to run the 7 agents for real.' : data.status === 'loading' ? 'Loading…' : data.status === 'error' ? 'Could not load the latest run.' : latest ? `Last run: ${ASSESSMENT_STATE[latest.state].label}` : scopeState?.kind === 'none' ? 'Needs an approved authorization before the agents can run.' : scopeState?.kind === 'pending' ? isSandboxOnlyScope(scopeState.scope) ? 'A project owner can approve this sandbox-only authorization.' : 'Waiting for another project owner to approve.' : data.automatic ? 'Automatic reviews requested. No run recorded for this commit.' : 'Automatic runs are off. Run this commit when you are ready.'}
           </p>
+          {resource.refreshError != null && <p role="alert">Couldn’t refresh the last saved run.</p>}
+          {latest && !TERMINAL_STATES.has(latest.state) && <ReviewActivity id={latest.id} />}
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {!connectedRepoId && <button type="button" className="rounded-lg bg-brand px-3 py-2 text-sm font-medium text-on-brand hover:bg-brand-deep disabled:opacity-50" disabled={busy} onClick={() => void connect()}>Connect</button>}

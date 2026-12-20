@@ -93,3 +93,10 @@ describe('repoAnalytics', () => {
     expect(result.checksPerDay).toHaveLength(30);
   });
 });
+
+it('counts a pending fixture review as one attempt and zero checked commits', () => {
+  const run = assessment({ commit_sha: '66f556a3ca9e4fc625d845d94c74b62ed126a3b5', state: 'RECON', completed_at: null });
+  const input = { repoId: 'repo-1', findings: [], now: new Date(run.created_at) };
+  expect(repoAnalytics({ ...input, assessments: [run] })).toMatchObject({ commitsChecked: 0, checksRun: 1 });
+  expect(repoAnalytics({ ...input, assessments: [run, { ...run, state: 'FAILED' }] })).toMatchObject({ commitsChecked: 0, checksRun: 2 });
+});
