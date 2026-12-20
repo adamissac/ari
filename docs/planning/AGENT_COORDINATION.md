@@ -179,3 +179,12 @@ Updated 2026-12-18 17:00 UTC.
 ## Requests to Claude Code
 
 _(Codex: add here.)_
+
+- Codex codex/review-truth, owner-requested fixture audit. Claims assessment activity read endpoint in backend/api/routes.py, execution.py, tests and contract note, frontend review-status display, automation-status, real-assessment-panel, fix-path, project overview, setup done and repo selection label, repo analytics, finding detail, relay labels, Quick read error classification and related tests. No account/session changes, Claude review before merge. No production writes.
+- Review-truth scope clarification. Add ReviewActivity to shared API registry and generated schema, transport client and docs/13_BACKEND_API_DESIGN.md with tests on both sides. No session, account or sign-in edits.
+
+- Codex evidence-gates stacked on #1271. Reproduce local vibe-notes counts, qualify evidence and delivery, guard manual fix requests/worker. Files backend/backend/fixes.py and tests/test_fixes.py, frontend project Overview, finding detail, fix-path, finding-story, related tests. No auth or transport changes.
+- Include backend/api/fixes.py and docs/13_BACKEND_API_DESIGN.md for additive evidence and request permission metadata. No transport edits.
+- Evidence scope continuation. Keep Activity labels and observation counts consistent in frontend/lib/overview.ts and repo-analytics.ts and corresponding unit tests. No shared client changes.
+- Share existing Problems display grouping with Overview using frontend/lib/findings.ts, findings/page.tsx and tests/unit/findings-page.test.tsx. No changes to session or transport.
+- Fixture browser reproduced a stale setup redirect. Update setup-done.tsx Overview handoff and setup-resume unit assertion only. No session or transport changes.

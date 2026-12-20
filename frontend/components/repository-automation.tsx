@@ -23,7 +23,7 @@ export function RepositoryAutomation({ repoId }: { repoId: string }) {
   };
   return <section className="mb-5 rounded-xl border border-line bg-panel px-5 py-4" aria-label="Automatic assessments">
     <div className="flex items-center justify-between gap-5">
-      <div><h2 className="text-sm font-semibold">Automatic runs</h2><p className="mt-1 max-w-xl text-sm text-muted">{enabled === null ? 'Loading repository settings…' : enabled ? 'On. Ari reviews every new commit. Open a commit to see its result.' : 'Off. New commits are not reviewed until you turn this on.'}</p></div>
+      <div><h2 className="text-sm font-semibold">Automatic runs</h2><p className="mt-1 max-w-xl text-sm text-muted">{enabled === null ? 'Loading repository settings…' : enabled ? 'On for eligible changes. Check Settings for blockers.' : 'Off. New commits are not reviewed until you turn this on.'}</p></div>
       <button type="button" role="switch" aria-checked={enabled ?? false} aria-label="Automatic runs" disabled={enabled === null || busy || resource.refreshError !== undefined} onClick={() => void toggle()} className={`shrink-0 rounded-lg border border-line-2 px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50 ${enabled ? 'bg-brand text-on-brand' : 'bg-panel-2 text-muted'}`}>{busy ? 'Saving…' : enabled ? 'ON' : 'OFF'}</button>
     </div>
     <p className="mt-2 text-xs text-muted">Needs approved sandbox testing. When many commits arrive at once, they wait in line.</p>

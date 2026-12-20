@@ -1,4 +1,3 @@
-import { backendOrigin } from '@/lib/backend-proxy';
 import { LiveError, liveAnalysis } from '@/lib/live-analysis';
 
 /** Live analyses take one model call of up to a few minutes. */
@@ -22,8 +21,7 @@ export async function POST(request: Request): Promise<Response> {
   const sha = typeof body.sha === 'string' ? body.sha.toLowerCase() : '';
   if (!FULL_NAME.test(repo) || !SHA.test(sha)) return fail(400, 'BAD_REQUEST', 'Expected repo "owner/name" and a 40-character commit SHA.');
 
-  const access = await canReach(request, repo);
-  if (access !== true) return access;
+  if (!request.headers.get('cookie')) return fail(401, 'UNAUTHENTICATED', 'Sign in with GitHub, then retry Quick read.');
 
   try {
     return Response.json(await liveAnalysis(repo, sha, request.headers.get('cookie') ?? ''));
@@ -32,20 +30,4 @@ export async function POST(request: Request): Promise<Response> {
     console.error('live analysis failed', error);
     return fail(500, 'INTERNAL', 'The live analysis failed unexpectedly.');
   }
-}
-
-async function canReach(request: Request, repo: string): Promise<true | Response> {
-  const cookie = request.headers.get('cookie');
-  if (!cookie) return fail(401, 'UNAUTHENTICATED', 'Sign in first.');
-  let res: Response;
-  try {
-    res = await fetch(`${backendOrigin()}/api/v1/github/repositories`, { headers: { cookie, accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(15_000) });
-  } catch {
-    return fail(502, 'SUBSYSTEM_UNAVAILABLE', 'Could not reach the control plane to check repository access.');
-  }
-  if (res.status === 401) return fail(401, 'UNAUTHENTICATED', 'Sign in first.');
-  if (!res.ok) return fail(502, 'SUBSYSTEM_UNAVAILABLE', 'Could not check repository access.');
-  const list = (await res.json().catch(() => null)) as { items?: { full_name?: unknown }[] } | null;
-  const ok = list?.items?.some(r => typeof r.full_name === 'string' && r.full_name.toLowerCase() === repo.toLowerCase());
-  return ok ? true : fail(403, 'FORBIDDEN', 'This repository is not reachable through your GitHub App installation.');
 }

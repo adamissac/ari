@@ -42,7 +42,7 @@ const STATUS_TEXT: Record<RelayStatus, string> = {
   not_needed: 'Not needed',
   not_reached: 'Not reached',
   queued: 'Waiting to start',
-  running: 'Working now',
+  running: 'Started',
   done: 'Finished',
   failed: 'Failed',
   cancelled: 'Cancelled',
@@ -120,7 +120,7 @@ function handoff(agent: AgentName, status: RelayStatus, findings: readonly Findi
   if (status === 'not_run') return 'Nothing handed on yet.';
   if (status === 'failed') return 'Stopped with an error, so nothing was handed on.';
   if (status === 'cancelled') return 'Cancelled before handing anything on.';
-  if (status !== 'done') return 'Still working.';
+  if (status !== 'done') return 'No finished result recorded.';
   const sec = findings.filter(f => f.kind === 'security');
   switch (agent) {
     case 'reviewer': {

@@ -14,7 +14,7 @@ vi.mock('@/lib/use-resource', () => ({
   useResource: (key: string | null) => {
     if (key?.startsWith('commit-review-patches:')) {
       state.resourceKeys.push(key);
-      const findingId = key.slice('commit-review-patches:'.length);
+      const findingId = key.slice('commit-review-patches:'.length).split(':')[0]!;
       return state.patchPages[findingId] ?? { status: 'ready', data: { items: [] }, reload: vi.fn() };
     }
     return state.detail ? { status: 'ready', data: state.detail, reload: vi.fn() } : { status: 'loading', reload: vi.fn() };
@@ -166,7 +166,7 @@ it('shows a flat quick glance of every finding with locations and patch verifica
   expect(fullRunLink.parentElement?.textContent).toContain('+1 more ·');
   expect(fullRunLink.getAttribute('href')).toBe('/projects/prj_one/assessments/asm_one?repo=repo_one');
   expect(screen.getByRole('link', { name: 'SQL injection' }).getAttribute('href')).toBe('/projects/prj_one/findings/fnd_security');
-  expect(state.resourceKeys).toContain('commit-review-patches:fnd_security');
+  expect(state.resourceKeys).toContain('commit-review-patches:fnd_security:verified');
   const fixSummary = rows[0]?.querySelector('summary');
   expect(fixSummary?.textContent).toBe('Show the fix');
   expect(fixSummary?.closest('details')?.hasAttribute('open')).toBe(false);
@@ -183,4 +183,14 @@ it('shows no fix when a finding has no patch record', () => {
   render(<CommitRunWorkspace assessmentId="asm_one" repoId="repo_one" sha="abc" fullName="acme/one" />);
 
   expect(screen.getByTestId('commit-finding').textContent).toContain('No fix yet');
+});
+
+it('does not leave a suspected fixture finding waiting on a fix lookup', () => {
+  const run = detail();
+  run.findings = [{ ...finding('bucket', 'security', 'Check bucket policy', 'storage.sql'), status: 'hypothesis', confidence: 0.6 }];
+  state.detail = run;
+  render(<CommitRunWorkspace assessmentId="asm_one" repoId="repo_one" sha="abc" fullName="acme/one" />);
+  expect(screen.getByText(/Not proven/)).toBeTruthy();
+  expect(state.resourceKeys).toEqual([]);
+  expect(screen.queryByText(/Loading fix/)).toBeNull();
 });

@@ -3,8 +3,8 @@ import { LiveSiteOnboarding } from '@/components/live-check';
 import { Button } from '@/components/ui';
 
 const WORKSPACE_LINKS = [
-  ['Overview', '', 'What a stranger can see, with a Fix it button for each problem.'],
-  ['Problems', '/findings', 'Every problem Ari found, open and fixed.'],
+  ['Overview', '', 'Review saved evidence and available actions.'],
+  ['Problems', '/findings', 'Review confirmed findings and unproven suspicions.'],
   ['Live check', '/live', 'Check your deployed site from the outside, the way a stranger would.'],
   ['Settings', '/settings', 'Change how Ari checks and how fixes arrive.'],
 ] as const;
@@ -24,7 +24,7 @@ export function SetupDone({ projectId, repoId, onBack, firstCheck = null, firstC
     <section data-testid="setup-done" className="rounded-xl border border-line bg-panel p-5 sm:p-6">
       <p className="text-sm font-semibold text-ok">Setup complete</p>
       <h2 className="mt-1 text-xl font-semibold tracking-tight">You&apos;re set up</h2>
-      <p className="mt-1 text-sm text-muted">Ari is checking your code now. Your results appear on the overview in a few minutes.</p>
+      <p className="mt-1 text-sm text-muted">Open Overview to see whether your first review has started and what it found.</p>
       {firstCheck === 'started' && (
         <p role="status" data-testid="setup-first-check" className="mt-3 text-sm text-ok">
           Ari started the first full check of this repository.{' '}
@@ -47,7 +47,8 @@ export function SetupDone({ projectId, repoId, onBack, firstCheck = null, firstC
         ))}
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <Link href={`${base}?${repoQuery}`} className="btn label-mono inline-flex h-8 items-center justify-center rounded-md bg-brand px-3 text-on-brand shadow-[0_6px_16px_-8px_rgba(156,187,199,0.6)] transition-[background-color,color,box-shadow,transform] duration-[250ms] hover:bg-brand-deep hover:shadow-[0_8px_20px_-8px_rgba(156,187,199,0.5)] active:scale-[0.97]">See what a stranger can see</Link>
+        {/* Reload the project layout so an earlier incomplete setup snapshot cannot redirect back. */}
+        <a href={`${base}?${repoQuery}`} className="btn label-mono inline-flex h-8 items-center justify-center rounded-md bg-brand px-3 text-on-brand shadow-[0_6px_16px_-8px_rgba(156,187,199,0.6)] transition-[background-color,color,box-shadow,transform] duration-[250ms] hover:bg-brand-deep hover:shadow-[0_8px_20px_-8px_rgba(156,187,199,0.5)] active:scale-[0.97]">Open Overview</a>
         <Button onClick={onBack}>Back to setup</Button>
       </div>
     </section>

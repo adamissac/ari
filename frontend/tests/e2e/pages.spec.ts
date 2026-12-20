@@ -122,7 +122,7 @@ test('repo activity and commits stay scoped to seeded payments-lite data', async
     await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
     await page.getByTestId('activity').locator('summary').first().click();
     await expect(page.getByText(/From Ari's saved records for acme\/payments-lite/)).toBeVisible();
-    await expect(page.getByText('Checks run', { exact: true })).toBeVisible();
+    await expect(page.getByText('Review attempts', { exact: true })).toBeVisible();
     await expectNoDocumentOverflow(page);
 
     await page.goto(`/projects/${project()}/commits?repo=${repoId}&commit=${commit}`);
