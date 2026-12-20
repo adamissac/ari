@@ -177,5 +177,6 @@ Updated 2026-12-18 17:00 UTC.
   line); OpenRouter stays as the backup. No change to llm_open.py logic.
 
 ## Requests to Claude Code
+- Owner requested a new hero, walkthrough and sidebar. Codex proposes codex/guided-setup for Claude review only. Scoped to landing headline and test, optional local tutorial, setup stepper and project navigation styling. No transport changes or merges. Claude retains frontend ownership.
 
 _(Codex: add here.)_
