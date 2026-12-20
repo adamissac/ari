@@ -11,7 +11,7 @@ import { api } from '@/lib/api';
 import { useResource } from '@/lib/use-resource';
 
 export default function LiveCheckPage() {
-  const { project } = useProject();
+  const { project, selectedRepo } = useProject();
   const live = useResource(
     `live-check:${project.id}`,
     signal => api().liveCheck(project.id, { signal }),
@@ -26,7 +26,18 @@ export default function LiveCheckPage() {
     return (
       <div className="flex flex-col gap-4" data-testid="live-disabled">
         <PageTitle title="Live check" />
-        <p className="text-sm text-muted">The live check is not switched on for this Ari server yet.</p>
+        <p className="text-sm text-muted">Live checks are unavailable here. Repository checks alone can’t confirm what visitors can see on your site.</p>
+        <div className="flex flex-wrap items-center gap-4">
+          {selectedRepo ? (
+            <Link className="font-semibold text-brand" href={`/projects/${project.id}/findings?repo=${encodeURIComponent(selectedRepo.id)}`}>
+              View repository findings
+            </Link>
+          ) : (
+            <Link className="font-semibold text-brand" href={`/projects/${project.id}/settings#connect-repo`}>Connect a repository</Link>
+          )}
+          <Button onClick={live.reload}>Refresh availability</Button>
+        </div>
+        {live.refreshError != null && <p role="alert">Couldn’t refresh availability. Try again.</p>}
       </div>
     );
   }
