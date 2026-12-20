@@ -9,38 +9,55 @@ from backend.supabase_watch import Observation, diff
 
 _CSS = """
 * { box-sizing:border-box }
-body { color-scheme:dark; margin:0; background:#0d1418; color:#edf3f5;
-       font:1rem/1.55 system-ui,sans-serif; overflow-wrap:anywhere }
-main { max-width:36rem; margin:clamp(1rem,7vh,6rem) auto; padding:1rem }
-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem }
-strong { letter-spacing:.08em; font-size:1.25rem }
-small { color:#9cbbc7; font-weight:600 }
-section { padding:clamp(1rem,5vw,2rem); background:#1c282e; border:1px solid #30434b;
-          border-radius:1.25rem }
-h1 { font-size:clamp(1.55rem,5vw,2rem); line-height:1.2; letter-spacing:-.035em; margin:0 }
-p { color:#cbdce3; margin:.8rem 0 }
-aside,footer { font-size:.9rem; color:#a7bac2 }
-footer { margin:1rem }
-summary { cursor:pointer; font-weight:600 }
-details { margin-top:1rem }
-form { border-top:1px solid #40575f; padding-top:1.2rem; margin-top:1.25rem }
-label { font-weight:600 }
-input,button { font:inherit; color:inherit; display:block; width:100%; padding:.75rem;
-               border:1px solid #78939e; border-radius:.55rem; background:#0d1418; margin-top:.5rem }
-button { cursor:pointer; font-weight:600; margin-top:1.2rem; background:#acd0dd; color:#0d1418 }
-button:disabled { cursor:wait; opacity:.55 }
-button.secondary { color:#edf3f5; background:transparent }
-:focus-visible { outline:3px solid #9cbbc7; outline-offset:3px }
-code { color:#b3dfca; font-size:1rem }
-#feedback { color:#e0bc80 }
-#feedback:empty { margin:0 }
+body {color-scheme:dark;margin:0;background:radial-gradient(ellipse at 50% 0,#222039,transparent 65%),#0d0e14;
+min-height:100vh;color:#f6f5ff;font:1rem/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
+main {max-width:35rem;margin:auto;padding:clamp(1.4rem,7vh,5rem) 1rem 2rem}
+header,.pair {display:flex;align-items:center}
+header {justify-content:space-between;margin:0 .3rem 1.5rem}
+strong {font-size:1.55rem;letter-spacing:-.05em}
+small,aside,footer {color:#b7b7cc;font-size:.88rem}
+section {background:#191a24;border:1px solid #373748;border-radius:1.4rem;
+padding:clamp(1.15rem,5vw,2.25rem);box-shadow:0 22px 60px #0003}
+.pair {gap:.6rem;margin-bottom:1.25rem;color:#8e8ba8}
+.pair b,.pair svg {background:#282838;width:2.75rem;height:2.75rem;border-radius:.9rem;display:grid;
+place-items:center;color:#d2c4ff;font-size:1.6rem;border:1px solid #434257}
+.pair svg {padding:.55rem;background:#16302c;border-color:#265147}
+h1 {font-size:clamp(1.6rem,6vw,2.05rem);line-height:1.15;letter-spacing:-.045em;margin:0 0 .5rem}
+h2,h3 {font-size:1.08rem;margin:1.4rem 0 .1rem}
+p {margin:.65rem 0;color:#dddeeb}
+footer {text-align:center;margin:1.2rem .4rem}
+details {border-top:1px solid #383846;margin-top:1.3rem;padding-top:1rem}
+summary {cursor:pointer;color:#c8bbff;font-weight:550}
+label {display:block;margin-top:1.4rem;font-size:.94rem;font-weight:600}
+input,button {font:inherit;color:inherit;display:block;width:100%;padding:.8rem .95rem;
+border:1px solid #57586e;border-radius:.75rem;background:#101119;margin:.5rem 0}
+button {cursor:pointer;font-weight:650;margin-top:1.3rem;background:#c5b5ff;border-color:transparent;color:#1a1231}
+input::placeholder {color:#9799ad}
+button:hover {filter:brightness(1.07)}
+button:disabled {cursor:wait;opacity:.55}
+button.secondary {background:transparent;color:#ffbcb6;border-color:#744e59}
+:focus-visible {outline:3px solid #9987ff;outline-offset:3px}
+code {color:#c7cae2;font-size:.95rem}
+#feedback,.notice {color:#ffd69c}
+#feedback:empty {margin:0}
+ul {list-style:none;margin:0;padding:0}
+li {background:#272632;padding:.9rem;border-left:3px solid #ffbe79;border-radius:.45rem;margin:.6rem 0}
 """
 
-_SCRIPT = """
+_SCRIPT = r"""
 const form = document.querySelector('form');
 const button = form.querySelector('button');
 const feedback = document.getElementById('feedback');
 const ref = form.querySelector('input');
+if (ref) {
+  ref.addEventListener('input', () => {
+    const value = ref.value.trim();
+    const match = value.match(/^https:\/\/(?:([a-z0-9]{20})\.supabase\.co|supabase\.com\/dashboard\/project\/([a-z0-9]{20}))(?:\/|$)/);
+    const id = match ? match[1] || match[2] : value;
+    if (/^[a-z0-9]{20}$/.test(id)) ref.value = id;
+    ref.setCustomValidity(ref.validity.patternMismatch ? 'Paste the 20-character project ID or a Supabase project URL.' : '');
+  });
+}
 if (window.self === window.top) {
   button.disabled = false;
 } else {
@@ -58,7 +75,18 @@ form.addEventListener('submit', async event => {
       headers: {'Content-Type': 'application/json', 'X-CSRF-Token': form.dataset.csrf},
       body: ref ? JSON.stringify({project_ref: ref.value}) : undefined
     });
-    if (!response.ok) throw new Error();
+    if (!response.ok) {
+      const messages = {
+        401: 'Your session expired. Sign back in to Ari.',
+        403: 'Reload this page and check that you are a project owner.',
+        409: 'Access changed in another tab. Reload to see the current connection.',
+        429: 'Too many attempts. Wait a minute and try again.',
+        503: 'Supabase connections are temporarily unavailable. Try again later.'
+      };
+      feedback.textContent = messages[response.status] || 'Could not update access. Reload and try again.';
+      button.disabled = false;
+      return;
+    }
     if (!ref && response.status === 204) {
       location.replace(location.pathname);
       return;
@@ -76,6 +104,24 @@ window.addEventListener('pageshow', event => {
   if (event.persisted) location.replace(location.pathname);
 });
 """
+
+
+def _valid_change(change: Any) -> bool:
+    if not isinstance(change, dict) or not isinstance(change.get("at"), str):
+        return False
+    try:
+        if datetime.fromisoformat(change["at"]).tzinfo is None:
+            return False
+    except ValueError:
+        return False
+    for field, total in (("messages", "cleared"), ("new_subjects", "added")):
+        count = change.get(total)
+        items = change.get(field, [])
+        if type(count) is not int or count < 0 or not isinstance(items, list):
+            return False
+        if len(items) > min(count, 5) or not all(isinstance(x, str) for x in items):
+            return False
+    return "messages" in change
 
 
 def _report(data: dict[str, Any] | None, observed_at: datetime | None, status: str) -> str:
@@ -97,7 +143,7 @@ def _report(data: dict[str, Any] | None, observed_at: datetime | None, status: s
     else:
         parts.append("<p>No public buckets or advisor warnings found.</p>")
     change = data.get("last_change")
-    if change:
+    if change is not None and _valid_change(change):
         changed_at = datetime.fromisoformat(change["at"]).astimezone(UTC)
         parts.append(f"<h3>Most recent change</h3><small>{changed_at:%d %b %Y, %H:%M UTC}</small>")
         parts.append(f"<p>{change['added']} new · {change['cleared']} no longer reported</p>")
@@ -107,7 +153,8 @@ def _report(data: dict[str, Any] | None, observed_at: datetime | None, status: s
             parts.append(f"<p>{escape(message)}</p>")
         if change["cleared"] > len(change["messages"]):
             parts.append("<p>Showing the first five cleared warnings.</p>")
-    parts.append("<aside>A cleared warning does not prove access is blocked.</aside>")
+        if change["cleared"]:
+            parts.append("<aside>A cleared warning does not prove access is blocked.</aside>")
     return "".join(parts)
 
 
@@ -126,29 +173,37 @@ def render(
         "failed": "Ari could not verify access. Check your project reference and permissions.",
     }.get(result, "")
     if ref:
-        title = "Supabase connected"
+        title = {"read_failed": "Check interrupted", "no_read_access": "Reconnect Supabase"}.get(
+            status, "Supabase connected"
+        )
         check = {
             "checked": "The last check completed.",
             "read_failed": "The last check failed. If this continues, check your Supabase permissions.",
             "no_read_access": "Access unavailable. Disconnect and reconnect to authorize Ari.",
         }.get(status, "Waiting for the first check.")
+        report = _report(observation, observed_at, status)
+        if status == "checked" and not report:
+            check = "Results unavailable. Wait for the next daily check."
         controls = f"""
         <code>{escape(ref)}</code>
-        {f"<p>{check}</p>" if status != "checked" or not observed_at else ""}
-        {_report(observation, observed_at, status)}
+        {f"<p>{check}</p>" if status != "checked" or not report else ""}
+        {report}
         <details><summary>Manage access</summary>
         <p>To revoke access, remove Ari in Supabase.</p>
         <button class="secondary" disabled>Disconnect from Ari</button></details>"""
     else:
         title = "Connect Supabase"
         controls = """
-        <p>Ari checks for public files and database warnings each day.</p>
-        <aside>Supabase allows read-only SQL. Ari never sends SQL.</aside>
-        <label for="ref">Project reference</label>
-        <input id="ref" required minlength="20" maxlength="20" pattern="[a-z0-9]{20}"
+        <p>Get a daily check for public storage buckets and database warnings.</p>
+
+        <label for="ref">Project ID or URL</label>
+        <input id="ref" required placeholder="https://your-project.supabase.co" pattern="[a-z0-9]{20}"
                autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="hint">
-        <aside id="hint">Copy the 20-character ID from your project URL. Approve only that project.</aside>
-        <button disabled>Continue to Supabase</button>"""
+        <aside id="hint">Paste your dashboard link or 20-character ID.</aside>
+        <button disabled>Continue to Supabase</button>
+        <aside>Approve only this project on the next screen.</aside>
+        <details><summary>What can Ari access?</summary>
+        <p>Ari reads project details, bucket settings and security warnings. Supabase allows read-only SQL. Ari never sends SQL.</p></details>"""
     return f"""<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
@@ -158,8 +213,9 @@ form-action 'none'; connect-src 'self'; style-src 'nonce-{nonce}'; script-src 'n
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title} · Ari</title><style nonce="{nonce}">{_CSS}</style>
 </head><body><main>
-<header><strong>ARI</strong><small>Project connections</small></header>
+<header><strong>Ari</strong><small>Project connections</small></header>
 <section>
+<div class="pair" aria-hidden="true"><b>A</b>—<svg viewBox="0 0 24 24"><path fill="#52e5ab" d="M14 1 2 14h9l-1 9 12-14h-9z"/></svg></div>
 <h1>{title}</h1>
 <form data-csrf="{escape(csrf)}">
 {controls}

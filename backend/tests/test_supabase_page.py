@@ -18,7 +18,7 @@ def test_connection_display_uses_stored_state_and_never_echoes_query_text():
     assert "Supabase connected" not in html
     html = render(ref="example", status="checked", csrf="test", result="failed")
     assert "<input" not in html
-    assert "last check completed" in html
+    assert "Results unavailable" in html
     assert "Disconnect from Ari" in html and "remove Ari in Supabase" in html
     assert "could not verify" in html
 
@@ -32,3 +32,36 @@ def test_page_escapes_fields_and_nonce_changes():
     assert "&lt;script&gt;" in first
     nonce = re.findall(r'<script nonce="([^"]+)">', first)[0]
     assert f"script-src 'nonce-{nonce}'" in first and nonce not in second
+
+
+def test_partial_check_does_not_look_clean():
+    from datetime import UTC, datetime
+
+    page = render(
+        ref="a" * 20,
+        status="checked",
+        csrf="test",
+        result="",
+        observation={"public_buckets": []},
+        observed_at=datetime.now(UTC),
+    )
+    assert "Results unavailable" in page
+    assert "No public buckets" not in page
+
+
+def test_bad_change_summary_cannot_hide_valid_results():
+    from datetime import UTC, datetime
+
+    from backend.supabase_watch import Observation
+
+    data = {**Observation(frozenset({"documents"})).to_json(), "last_change": {"at": "yesterday"}}
+    page = render(
+        ref="a" * 20,
+        status="checked",
+        csrf="test",
+        result="",
+        observation=data,
+        observed_at=datetime.now(UTC),
+    )
+    assert "documents is public" in page
+    assert "Most recent change" not in page

@@ -342,3 +342,24 @@ def test_recovery_is_recorded_once_per_subject_across_quiet_checks(
     ]
     change = _row(pid)["observation"]["last_change"]
     assert change["added"] == 1 and change["cleared"] == 3
+
+
+@pytest.mark.parametrize("bad", [None, "files", [False], [{}], ["   "]])
+def test_invalid_bucket_list_never_counts_as_an_empty_check(bad):
+    assert Observation.from_json({**obs().to_json(), "public_buckets": bad}) is None
+
+
+def test_recover_from_partial_snapshot_without_repeating_stale_history(
+    client_factory, settings_override
+):
+    settings_override(supabase_watch_enabled="true")
+    pid = _watched_project(client_factory)
+    with transaction() as conn:
+        conn.execute(
+            sa.update(supabase_watches)
+            .where(supabase_watches.c.project_id == pid)
+            .values(observation={"public_buckets": ["old"], "last_change": {"messages": ["old"]}})
+        )
+    assert check_project(pid, Scripted(obs())) == {"drifts": [], "first_check": True}
+    assert _row(pid)["observation"] == obs().to_json()
+    assert _exposures(pid) == []

@@ -59,8 +59,14 @@ class Observation:
 
     @classmethod
     def from_json(cls, data: dict[str, Any] | None) -> Observation | None:
-        if not data:
+        if not isinstance(data, dict):
             return None
+        for key in ("public_buckets", "rls_off_tables", "advisor_lints"):
+            items = data.get(key)
+            if not isinstance(items, list) or not all(
+                isinstance(x, str) and x.strip() for x in items
+            ):
+                return None
         return cls(
             public_buckets=frozenset(data.get("public_buckets", [])),
             rls_off_tables=frozenset(data.get("rls_off_tables", [])),
@@ -356,7 +362,7 @@ def check_project(
                 "new_subjects": [d.subject[:200] for d in drifts[:5]],
                 "messages": [d.message[:500] for d in resolved[:5]],
             }
-        elif saved.observation and "last_change" in saved.observation:
+        elif previous is not None and "last_change" in saved.observation:
             snapshot["last_change"] = saved.observation["last_change"]
         changed = conn.execute(
             sa.update(supabase_watches)
