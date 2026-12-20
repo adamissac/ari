@@ -2,12 +2,11 @@
 
 import type { ReactNode } from 'react';
 import { BRAND_NAME, LogoMark } from '@/components/brand';
-import { LiquidBackground } from '@/components/liquid-bg';
 import { useMarkAuthStage } from '@/lib/auth-stage-presence';
 
 /**
- * Sign-in layout: the form in a narrow column on the left, where the eye starts, and the hero's
- * contour field in an inset panel on the right (desktop only), as split sign-in pages such as
+ * Sign-in layout: the form in a narrow column on the left, where the eye starts, and a still
+ * dark panel with the mark on the right (desktop only; the animated field stays on the home page), as split sign-in pages such as
  * Supabase's do. No floating card, glow or orbit decoration.
  */
 export function AuthStage({
@@ -41,7 +40,6 @@ export function AuthStage({
         </div>
       </div>
       <div className="auth-visual" aria-hidden="true">
-        <LiquidBackground />
         <LogoMark size={56} decorative className="auth-visual-mark" />
       </div>
     </section>
