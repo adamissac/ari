@@ -182,3 +182,5 @@ _(Codex: add here.)_
 
 - Codex codex/review-truth, owner-requested fixture audit. Claims assessment activity read endpoint in backend/api/routes.py, execution.py, tests and contract note, frontend review-status display, automation-status, real-assessment-panel, fix-path, project overview, setup done and repo selection label, repo analytics, finding detail, relay labels, Quick read error classification and related tests. No account/session changes, Claude review before merge. No production writes.
 - Review-truth scope clarification. Add ReviewActivity to shared API registry and generated schema, transport client and docs/13_BACKEND_API_DESIGN.md with tests on both sides. No session, account or sign-in edits.
+
+- Codex evidence-gates stacked on #1271. Reproduce local vibe-notes counts, qualify evidence and delivery, guard manual fix requests/worker. Files backend/backend/fixes.py and tests/test_fixes.py, frontend project Overview, finding detail, fix-path, finding-story, related tests. No auth or transport changes.
