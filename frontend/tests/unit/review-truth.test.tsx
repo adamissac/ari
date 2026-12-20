@@ -1,5 +1,5 @@
 import { setApiClient } from '@/lib/api';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { evidenceSummary } from '@/lib/finding-story';
 import { ReviewActivity } from '@/components/review-activity';
@@ -20,7 +20,7 @@ it('does not turn a suspected storage bucket into a confirmed leak', () => {
   expect(evidenceSummary('hypothesis', 'confirmed', problem).what).not.toBe(problem.what);
 });
 
-it.each([['leased', 'Worker connected'], ['stale', 'contact expired'], ['dead', 'Retries exhausted'], ['unconfirmed', 'unconfirmed']])('explains %s worker status', async (activity, text) => {
+it.each([['leased', 'A worker claimed'], ['stale', 'contact expired'], ['dead', 'Retries exhausted'], ['unconfirmed', 'unconfirmed']])('explains %s worker status', async (activity, text) => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ activity })));
   render(<ReviewActivity id="fixture" />);
   expect(await screen.findByText(new RegExp(text))).toBeTruthy();
@@ -40,4 +40,13 @@ it.each([[401, 'Sign in'], [403, 'read permission'], [404, 'commit still exists'
   const text = await response.text();
   expect(text).toContain(hint);
   expect(text).not.toContain('private upstream detail');
+});
+
+it('offers recovery from a failed status lookup without starting another run', async () => {
+  const read = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(Response.json({ activity: 'stale' }));
+  vi.stubGlobal('fetch', read);
+  render(<ReviewActivity id="fixture" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry status' }));
+  expect(await screen.findByText(/contact expired/)).toBeTruthy();
+  expect(read).toHaveBeenCalledTimes(2);
 });
