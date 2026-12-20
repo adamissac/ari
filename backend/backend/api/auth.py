@@ -317,10 +317,17 @@ def github_callback(
 
 @router.post("/auth/logout", status_code=204)
 def logout(request: Request, response: Response) -> None:
+    """End the session. A live session needs its CSRF token, so a forged request cannot
+    sign anyone out; an expired or unknown cookie has nothing left to protect, so it is
+    simply cleared (otherwise the browser could never finish signing out)."""
     with transaction() as conn:
-        user = require_user(conn, request)
-        conn.execute(sa.delete(sessions).where(sessions.c.token_hash == user.session_hash))
-    response.delete_cookie(SESSION_COOKIE, path="/")
+        if session_user(conn, request) is not None:
+            user = require_user(conn, request)
+            conn.execute(sa.delete(sessions).where(sessions.c.token_hash == user.session_hash))
+    s = get_settings()
+    response.delete_cookie(
+        SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=not s.is_dev
+    )
 
 
 def _me(conn: Connection, user_id: str, csrf: str) -> MeResponse:

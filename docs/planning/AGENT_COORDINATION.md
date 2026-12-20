@@ -176,6 +176,13 @@ Updated 2026-12-18 17:00 UTC.
   `cerebras:gpt-oss-120b` to the front of the `llm_open_chain` default (settings.py, one
   line); OpenRouter stays as the backup. No change to llm_open.py logic.
 
+- **Claude, 2026-12-20, account/session audit (branch `claude/auth-audit`, not merged):**
+  sign-out failed with 401 when the session had expired or ended elsewhere, leaving the
+  user stuck on "Sign out failed". Fixed in `backend/api/auth.py` (logout) and
+  `frontend/transport/src/client.ts` (logout refreshes a missing or stale CSRF token).
+  Added a route sweep that calls every id-taking route as an outsider. No edits in
+  repository, live-check or Supabase files.
+
 ## Requests to Claude Code
 
 _(Codex: add here.)_
