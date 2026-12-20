@@ -25,3 +25,23 @@ it('offers setup when no repository is selected', () => {
   render(<LiveCheckPage />);
   expect(screen.getByRole('link').getAttribute('href')).toBe('/projects/p1/settings#connect-repo');
 });
+
+afterEach(() => vi.unstubAllGlobals());
+
+it.each([[403, 'project owner'], [404, 'unavailable for this project'], [503, 'Try again']] as const)(
+  'checks owner access without granting consent and recovers from %i', async (code, message) => {
+    const send = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: code }))
+      .mockResolvedValueOnce(new Response(null, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
+    vi.stubGlobal('fetch', send);
+    render(<LiveCheckPage />);
+    expect(send).not.toHaveBeenCalled();
+    const button = screen.getByRole('button', { name: 'Check Supabase access' });
+    fireEvent.click(button);
+    await screen.findByText(new RegExp(message));
+    expect(screen.queryByText('Manage Supabase connection')).toBeNull();
+    fireEvent.click(button);
+    expect((await screen.findByText('Manage Supabase connection')).getAttribute('href')).toBe('/api/v1/projects/p1/supabase');
+    expect(send).toHaveBeenCalledWith('/api/v1/projects/p1/supabase', expect.objectContaining({ cache: 'no-store', redirect: 'error' }));
+  },
+);

@@ -26,6 +26,7 @@ export default function LiveCheckPage() {
     return (
       <div className="flex flex-col gap-4" data-testid="live-disabled">
         <PageTitle title="Live check" />
+        <SupabaseConnection key={project.id} projectId={project.id} />
         <p className="text-sm text-muted">Live checks are unavailable here. Repository checks alone can’t confirm what visitors can see on your site.</p>
         <div className="flex flex-wrap items-center gap-4">
           {selectedRepo ? (
@@ -77,13 +78,14 @@ function LiveCheck({ projectId, state, onChange, reload }: {
     <div className="flex min-w-0 flex-col gap-6">
       <PageTitle title="Live check" subtitle="What a stranger can actually read from your live site, asked from the outside." />
 
+      <SupabaseConnection key={projectId} projectId={projectId} />
       {latest?.report && (
         <section data-testid="live-headline" className="rounded-xl border border-line bg-panel p-5">
           <p className="label-mono text-muted">Latest check · <Time iso={latest.finished_at} /></p>
           <h2 className="mt-1 text-xl font-semibold tracking-tight">{latest.report.headline}</h2>
           {state.fixes.length > 0 && (
             <div className="mt-3 text-sm" data-testid="live-fixes">
-              <p className="text-muted">Ari&apos;s fix for each, drafted and tested on a copy of your database:</p>
+              <p className="text-muted">Review the related findings and available repair evidence.</p>
               <ul className="mt-1 list-disc pl-5">
                 {state.fixes.map(fix => (
                   <li key={fix.finding_id}>
@@ -144,5 +146,42 @@ function LiveCheck({ projectId, state, onChange, reload }: {
         <LiveSiteSetup projectId={projectId} state={state} onChange={onChange} isOwner={isOwner} />
       </Panel>
     </div>
+  );
+}
+
+function SupabaseConnection({ projectId }: { projectId: string }) {
+  const path = `/api/v1/projects/${encodeURIComponent(projectId)}/supabase`;
+  const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'owner' | 'disabled' | 'error'>('idle');
+
+  async function check() {
+    setStatus('loading');
+    try {
+      const result = await fetch(path, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
+      const available = result.ok && result.headers.get('content-type')?.startsWith('text/html');
+      await result.body?.cancel();
+      if (available) setStatus('ready');
+      else if (result.status === 403) setStatus('owner');
+      else if (result.status === 404) setStatus('disabled');
+      else setStatus('error');
+    } catch {
+      setStatus('error');
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-line bg-panel p-4 text-sm">
+      <h2 className="font-semibold">Supabase monitoring</h2>
+      <p className="mb-2 text-muted">Optional daily checks for one project. Only an owner can connect it.</p>
+      {status === 'ready' ? (
+        <a className="font-semibold text-brand" href={path}>Manage Supabase connection</a>
+      ) : (
+        <Button onClick={check} disabled={status === 'loading'}>
+          {status === 'loading' ? 'Checking access…' : 'Check Supabase access'}
+        </Button>
+      )}
+      {status === 'owner' && <p role="status">Ask a project owner to connect Supabase.</p>}
+      {status === 'disabled' && <p role="status">Supabase monitoring is unavailable for this project.</p>}
+      {status === 'error' && <p role="alert">Couldn’t check access. Try again.</p>}
+    </section>
   );
 }
