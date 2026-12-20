@@ -187,3 +187,4 @@ _(Codex: add here.)_
 - Include backend/api/fixes.py and docs/13_BACKEND_API_DESIGN.md for additive evidence and request permission metadata. No transport edits.
 - Evidence scope continuation. Keep Activity labels and observation counts consistent in frontend/lib/overview.ts and repo-analytics.ts and corresponding unit tests. No shared client changes.
 - Share existing Problems display grouping with Overview using frontend/lib/findings.ts, findings/page.tsx and tests/unit/findings-page.test.tsx. No changes to session or transport.
+- Fixture browser reproduced a stale setup redirect. Update setup-done.tsx Overview handoff and setup-resume unit assertion only. No session or transport changes.
