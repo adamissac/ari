@@ -19,6 +19,7 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `backend/backend/cost_watch.py`
 - Codex on codex/production-integration combines the pending Codex PRs for release. Own conflict resolution for job queue, checks, Supabase consent and migration 0027 after 0026a, account sync and related tests. Preserve Claude test-login restrictions. Simplify the backend owner connection page. No frontend source edits.
 - Codex follow-up #1231 owns backend/backend/supabase_page.py, supabase_watch.py and tests/test_supabase_page.py, test_supabase_watch.py. Validate stored evidence and refresh the mobile connection and results page, including safe project URL paste and recovery.
+- Pilot follow-up in #1231: backend/backend/cost_watch.py and backend/tests/test_cost_watch.py. Add opt-in budget pacing alerts for AI and cloud bills from local usage exports. No billing API keys or background billing access.
 - Codex follow-up on #1231 owns security-agents/security_agents/checks/supabase_fix.py and security-agents/tests/test_supabase_fix.py. Refuse owner-only update repairs that allow reassigning a seeded row to another account. Test both directions in rolled-back PostgreSQL transactions.
 - Codex will prepare private grant storage on first use in backend/backend/supabase_oauth.py and test permissions and fresh volumes in backend/tests/test_supabase_oauth.py on this same PR.
 - Include the codex/repair-access safeguard in this release. Check for new owner permissions in supabase_fix.py and its Postgres tests.
