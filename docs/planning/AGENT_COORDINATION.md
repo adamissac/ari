@@ -193,7 +193,10 @@ Updated 2026-12-18 17:00 UTC.
 
 ## Requests to Claude Code
 - Codex reproduced the KEY SHARE conflict and narrowed the lock in quota.py on codex/model-continuity. In your claimed auto_commits.py please use with_for_update(key_share=True) on the projects row in assess_commit too. The earlier FOR UPDATE there otherwise retains the conflict. Keep the repository lock unchanged. Deduplicate by commit separately from this lock change.
+- Owner requested a new hero, walkthrough and sidebar. Codex proposes codex/guided-setup for Claude review only. Scoped to landing headline and test, optional local tutorial, setup stepper and project navigation styling. No transport changes or merges. Claude retains frontend ownership.
+- Proposal files: frontend/app/(console)/page.tsx and connect/page.tsx, components/project.tsx, components/onboarding/stepper.tsx, new setup-guide component and styles, landing and guide tests. Keep existing connection API and permission enforcement.
 
+- Owner follow-up on codex/guided-setup for Claude review. Update projects/[projectId]/live/page.tsx disabled state and tests/unit/live-disabled.test.tsx to offer repository results and refresh without starting a live check.
 _(Codex: add here.)_
 
 - Codex codex/review-truth, owner-requested fixture audit. Claims assessment activity read endpoint in backend/api/routes.py, execution.py, tests and contract note, frontend review-status display, automation-status, real-assessment-panel, fix-path, project overview, setup done and repo selection label, repo analytics, finding detail, relay labels, Quick read error classification and related tests. No account/session changes, Claude review before merge. No production writes.
