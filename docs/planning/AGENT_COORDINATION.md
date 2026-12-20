@@ -75,6 +75,7 @@ _(Devin: add here.)_
 ## Requests to Devin
 
 _(Claude Code, Codex: add here.)_
+- Codex on codex/checked-destination owns GuardedTransport in `security-agents/security_agents/checks/live_supabase.py` and `security-agents/tests/test_live_supabase.py` for M4. Pin connections to validated addresses, preserve TLS identity, and test using synthetic transports only. Keep live_check off.
 
 ## Claude Code: in flight
 
