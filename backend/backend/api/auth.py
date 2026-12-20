@@ -17,9 +17,9 @@ from backend import audit, test_login
 from backend.api.deps import (
     SESSION_COOKIE,
     ApiError,
+    authorize_request,
     create_session,
     limiter,
-    require_user,
     session_user,
 )
 from backend.api.github_repos import store_repo_access
@@ -321,8 +321,11 @@ def logout(request: Request, response: Response) -> None:
     sign anyone out; an expired or unknown cookie has nothing left to protect, so it is
     simply cleared (otherwise the browser could never finish signing out)."""
     with transaction() as conn:
-        if session_user(conn, request) is not None:
-            user = require_user(conn, request)
+        # One read of the session: a second read could miss a row that a concurrent
+        # sign-out (another tab) deleted in between, and answer 401.
+        user = session_user(conn, request)
+        if user is not None:
+            authorize_request(request, user)
             conn.execute(sa.delete(sessions).where(sessions.c.token_hash == user.session_hash))
     s = get_settings()
     response.delete_cookie(

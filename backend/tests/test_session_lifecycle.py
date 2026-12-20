@@ -84,3 +84,61 @@ def test_signing_in_as_someone_else_replaces_the_session(client_factory) -> None
     assert r.status_code == 200
     assert c.get("/api/v1/me").json()["user"]["github_login"] == "bob"
     assert c.cookies[SESSION_COOKIE] != first
+
+
+def test_signing_out_with_an_unknown_cookie_clears_it_and_touches_no_session(
+    client_factory,
+) -> None:
+    alice = client_factory("alice")
+    stranger = client_factory()
+    stranger.cookies.set(SESSION_COOKIE, "not-a-real-session-token")
+    r = stranger.post("/api/v1/auth/logout")
+    assert r.status_code == 204
+    cookie = r.headers["set-cookie"].lower()
+    assert f"{SESSION_COOKIE}=" in cookie and "max-age=0" in cookie and "httponly" in cookie
+    assert alice.get("/api/v1/me").status_code == 200  # nobody else was signed out
+
+
+def test_signing_out_with_an_expired_cookie_returns_the_clearing_cookie(client_factory) -> None:
+    alice = client_factory("alice")
+    _expire_all(alice.me["user"]["id"])
+    r = alice.post("/api/v1/auth/logout")
+    assert r.status_code == 204
+    assert "max-age=0" in r.headers["set-cookie"].lower()
+
+
+def test_signing_out_after_the_session_was_revoked_mid_way(client_factory) -> None:
+    """The page still holds the CSRF token of a session the server already deleted (another
+    tab signed out, or an admin revoked it): sign-out succeeds and clears the cookie."""
+    alice = client_factory("alice")
+    with transaction() as conn:
+        conn.execute(sa.delete(sessions).where(sessions.c.user_id == alice.me["user"]["id"]))
+    r = alice.post("/api/v1/auth/logout")  # stale X-CSRF-Token still attached
+    assert r.status_code == 204 and SESSION_COOKIE not in alice.cookies
+
+
+def test_two_tabs_signing_out_at_once_both_succeed(client_factory) -> None:
+    """Regression: logout read the session twice, so a concurrent sign-out that deleted it
+    between the two reads turned the second tab's sign-out into a 401."""
+    import threading
+
+    for _ in range(5):
+        alice = client_factory("alice")
+        token, csrf = alice.cookies[SESSION_COOKIE], alice.headers["X-CSRF-Token"]
+        tabs = [client_factory() for _ in range(4)]
+        for tab in tabs:
+            tab.cookies.set(SESSION_COOKIE, token)
+            tab.headers["X-CSRF-Token"] = csrf
+        start, codes = threading.Barrier(len(tabs)), []
+
+        def sign_out(tab, start=start, codes=codes):
+            start.wait()
+            codes.append(tab.post("/api/v1/auth/logout").status_code)
+
+        threads = [threading.Thread(target=sign_out, args=(tab,)) for tab in tabs]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
+        assert codes == [204] * len(tabs), codes
+        assert alice.get("/api/v1/me").status_code == 401

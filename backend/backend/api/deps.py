@@ -80,6 +80,12 @@ def require_user(conn: Connection, request: Request) -> CurrentUser:
     user = session_user(conn, request)
     if user is None:
         raise ApiError(ErrorCode.UNAUTHENTICATED, "sign in required", 401)
+    return authorize_request(request, user)
+
+
+def authorize_request(request: Request, user: CurrentUser) -> CurrentUser:
+    """CSRF and rate limits for a session already looked up. Callers that must not read the
+    session twice (a concurrent sign-out could delete it in between) use this directly."""
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         sent = request.headers.get(CSRF_HEADER, "")
         if not secrets.compare_digest(sent.encode(), user.csrf_token.encode()):
