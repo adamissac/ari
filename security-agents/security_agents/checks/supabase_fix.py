@@ -329,6 +329,45 @@ def _seed(cur: Any, root: Path, table: str, owner: str) -> _Fixture | str:
     return _Fixture(alice, bob, insert_sql)
 
 
+def _check_owner_changes(cur: Any, proof: RlsProof, owner: str, fixture: _Fixture) -> None:
+    """An owner-only edit must also check the new owner, not just the original row."""
+    from psycopg.errors import InsufficientPrivilege
+
+    for name, source, target in (
+        ("alice", fixture.alice, fixture.bob),
+        ("bob", fixture.bob, fixture.alice),
+    ):
+        if not proof.after[f"{name}_updates_own_rows"]:
+            continue
+        with cur.connection.transaction(force_rollback=True):
+            # A unique owner column would otherwise mask an unsafe update policy.
+            cur.execute(f"delete from public.{proof.table} where {owner} = %s", (target,))
+            if cur.rowcount != 1:
+                raise ValueError("expected one synthetic row per owner")
+            cur.execute("select set_config('request.jwt.claim.sub', %s, true)", (source,))
+            cur.execute("set local role authenticated")
+            try:
+                cur.execute(
+                    f"update public.{proof.table} set {owner} = %s where {owner} = %s",
+                    (target, source),
+                )
+            except InsufficientPrivilege:
+                continue
+            # An update trigger can restore the original owner even when rowcount is one.
+            # Inspect as the fixture owner so a changed row cannot hide behind RLS.
+            cur.execute("reset role")
+            cur.execute(
+                f"select count(*) filter (where {owner} = %s), count(*) filter (where {owner} = %s) "
+                f"from public.{proof.table}",
+                (source, target),
+            )
+            remaining, transferred = cur.fetchone()
+            if transferred:
+                proof.problems.append(f"{name}: an edit can transfer a row to another account")
+            elif remaining != 1:
+                proof.problems.append(f"{name}: the original owner lost their row during an edit")
+
+
 def prove_rls_fix(dsn: str, root: Path, fix: RlsFix) -> RlsProof:
     """Apply migrations, then the fix, to an EMPTY throwaway database at `dsn` and record what
     `anon` and both signed-in users can do before and after. See the module docstring."""
@@ -343,6 +382,7 @@ def prove_rls_fix(dsn: str, root: Path, fix: RlsFix) -> RlsProof:
         proof.before = _observe(cur, fix.table, fix.owner_column, seeded)
         cur.execute(fix.sql)
         proof.after = _observe(cur, fix.table, fix.owner_column, seeded)
+        _check_owner_changes(cur, proof, fix.owner_column, seeded)
     if proof.before.get("anon_reads", 0) < 2:
         proof.problems.append("before the fix anon could not read both rows: the exposure did not reproduce")
     if proof.after.get("anon_reads") != 0:
@@ -444,15 +484,15 @@ def draft_policy_fix(root: Path, table: str) -> PolicyFix | NoFix:
             "delete": f"using ({who})",
         }.get(cmd, f"using ({who}) with check ({who})")
         lines.append(f'create policy "{quoted}" on public.{table}\n  for {cmd} to authenticated {clause};')
-    path = _next_migration_name(root, table, "owner_policies")
-    if isinstance(path, NoFix):
-        return path
+    migration_path = _next_migration_name(root, table, "owner_policies")
+    if isinstance(migration_path, NoFix):
+        return migration_path
     return PolicyFix(
         table=table,
         owner_column=owner,
         policies=tuple(n for n, _ in found),
         commands=tuple(sorted({cmd for _, cmd in found})),
-        path=path,
+        path=migration_path,
         sql="\n".join(lines) + "\n",
     )
 
@@ -471,6 +511,7 @@ def prove_policy_fix(dsn: str, root: Path, fix: PolicyFix) -> RlsProof:
         proof.before = _observe(cur, fix.table, fix.owner_column, seeded)
         cur.execute(fix.sql)
         proof.after = _observe(cur, fix.table, fix.owner_column, seeded)
+        _check_owner_changes(cur, proof, fix.owner_column, seeded)
     for key in ("anon_reads", "alice_reads_owners", "bob_reads_owners"):
         if proof.before[key] != proof.after[key]:
             proof.problems.append(f"the write-only fix changed read access ({key})")

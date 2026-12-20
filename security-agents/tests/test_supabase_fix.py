@@ -342,3 +342,58 @@ def test_previously_hidden_owner_rows_cannot_become_readable(tmp_path: Path, dsn
         assert proof.before[f"{user}_reads_owners"] == []
         assert proof.after[f"{user}_reads_owners"] == [user]
         assert f"{user}: the fix would grant a new permission to read their own row" in proof.problems
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        PROFILES,
+        PROFILES.replace(
+            "id uuid primary key", "id uuid primary key default gen_random_uuid(),\n  user_id uuid not null"
+        ),
+    ],
+)
+def test_owner_change_blocks_repair_even_when_ordinary_edits_pass(
+    tmp_path: Path, dsn: str, schema: str
+) -> None:
+    from dataclasses import replace
+
+    root = _repo(tmp_path, {"1.sql": schema})
+    fix = draft_policy_fix(root, "profiles")
+    assert isinstance(fix, PolicyFix)
+    broken = replace(fix, sql=fix.sql.split("with check (")[0] + "with check (true);")
+    proof = prove_policy_fix(dsn, root, broken)
+    assert proof.after["alice_updates_own_rows"] == 1
+    assert proof.after["alice_updates_bobs_rows"] == 0
+    assert not proof.proven
+    for user in ("alice", "bob"):
+        assert f"{user}: an edit can transfer a row to another account" in proof.problems
+    assert render_fix_pr([(broken, proof)], head_sha="a" * 40) is None
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute(f"select count(distinct {fix.owner_column}) from public.profiles").fetchone() == (
+            2,
+        )
+
+
+def test_trigger_preserving_owner_is_not_a_transfer(tmp_path: Path, dsn: str) -> None:
+    from dataclasses import replace
+
+    schema = (
+        PROFILES
+        + """
+    create function public.keep_owner() returns trigger language plpgsql as $$
+    begin
+      new.id := old.id;
+      return new;
+    end;
+    $$;
+    create trigger keep_owner before update on public.profiles
+      for each row execute function public.keep_owner();
+    """
+    )
+    root = _repo(tmp_path, {"1.sql": schema})
+    fix = draft_policy_fix(root, "profiles")
+    assert isinstance(fix, PolicyFix)
+    guarded = replace(fix, sql=fix.sql.split("with check (")[0] + "with check (true);")
+    proof = prove_policy_fix(dsn, root, guarded)
+    assert proof.proven, proof.problems
