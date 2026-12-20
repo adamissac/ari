@@ -277,6 +277,9 @@ export class ApiClient {
     if (typeof key !== 'string' || !key.trim()) throw new ProtocolError('An idempotency key is required');
     return this.request(`/projects/${segment(projectId)}/assessments`, 'Assessment', options, body, key, 'assessment') as Promise<C.Assessment>;
   }
+  reviewActivity(id: string, options?: RequestOptions): Promise<C.ReviewActivity> {
+    return this.request(`/assessments/${segment(id)}/activity`, 'ReviewActivity', options) as Promise<C.ReviewActivity>;
+  }
   assessment(id: string, options?: RequestOptions): Promise<C.AssessmentDetail> {
     return this.request(`/assessments/${segment(id)}`, 'AssessmentDetail', options) as Promise<C.AssessmentDetail>;
   }

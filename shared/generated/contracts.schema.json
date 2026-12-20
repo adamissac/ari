@@ -5368,6 +5368,37 @@
       "title": "RepositoryUpdate",
       "type": "object"
     },
+    "ReviewActivity": {
+      "additionalProperties": false,
+      "description": "Current worker ownership or terminal outcome for a saved assessment.",
+      "properties": {
+        "activity": {
+          "enum": [
+            "queued",
+            "waiting",
+            "leased",
+            "stale",
+            "cancelling",
+            "cancelled",
+            "approval",
+            "failed",
+            "dead",
+            "timed_out",
+            "recovery_required",
+            "completed",
+            "budget_exhausted",
+            "unconfirmed"
+          ],
+          "title": "Activity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "activity"
+      ],
+      "title": "ReviewActivity",
+      "type": "object"
+    },
     "ReviewRequest": {
       "additionalProperties": false,
       "properties": {

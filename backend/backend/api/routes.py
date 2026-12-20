@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -89,6 +90,7 @@ from shared.api import (
     RepositorySetup,
     RepositorySetupUpdate,
     RepositoryUpdate,
+    ReviewActivity,
     ScopeCreate,
     SnapshotCreate,
 )
@@ -171,7 +173,7 @@ def _keyset_where(table: sa.Table, cursor: str | None) -> list[Any]:
     ]
 
 
-def _keyset_page(rows: list[Any], limit: int) -> tuple[list[Any], str | None]:
+def _keyset_page(rows: Sequence[Any], limit: int) -> tuple[list[Any], str | None]:
     """``rows`` are (created_at, id, doc) fetched with limit+1."""
     items = rows[:limit]
     if len(rows) > limit and items:
@@ -1593,6 +1595,16 @@ def _assessment_access(
         raise not_found("assessment")
     org_id, _ = require_project(conn, user, row["project_id"], role)
     return {**row, "org_id": org_id}
+
+
+@router.get("/assessments/{assessment_id}/activity", response_model=ReviewActivity)
+def assessment_activity(assessment_id: str, request: Request) -> ReviewActivity:
+    """Separate worker ownership from the last recorded pipeline phase."""
+    from backend.execution import review_activity
+
+    with transaction() as conn:
+        row = _assessment_access(conn, _user(conn, request), assessment_id)
+        return ReviewActivity.model_validate({"activity": review_activity(conn, row)})
 
 
 @router.get("/assessments/{assessment_id}", response_model=AssessmentDetail)

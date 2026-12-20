@@ -196,7 +196,7 @@ export function handoffNote(own: readonly RunFacts[], next: readonly RunFacts[] 
   if (own.length === 0) return 'Nothing to hand off: this agent has not run.';
   const latest = own[own.length - 1];
   if (latest?.status === 'failed') return 'This run failed, so there is no successful handoff.';
-  if (latest?.status === 'running' || latest?.status === 'queued') return 'Still working. The next agent has not received a finished result.';
+  if (latest?.status === 'running' || latest?.status === 'queued') return 'No finished result recorded for this step.';
   if (next === null) return 'This is the last agent in the sequence.';
   if (next.length === 0) return 'Finished. The next agent has not run yet.';
   return 'Finished, and the next agent has a recorded run.';

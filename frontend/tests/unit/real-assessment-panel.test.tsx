@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AccessibleRepository, AuthorizedScope } from '@hackatl/frontend-transport';
 
-const mocks = vi.hoisted(() => ({ repository: vi.fn(), updateRepository: vi.fn(), scopes: vi.fn(), assessments: vi.fn(), approveScope: vi.fn(), startAssessment: vi.fn(), assessment: vi.fn(), push: vi.fn() }));
+const mocks = vi.hoisted(() => ({ reviewActivity: async () => ({ activity: 'queued' }), repository: vi.fn(), updateRepository: vi.fn(), scopes: vi.fn(), assessments: vi.fn(), approveScope: vi.fn(), startAssessment: vi.fn(), assessment: vi.fn(), push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock('@/lib/api', () => ({ api: () => mocks, idempotencyKey: () => 'key-test' }));
 vi.mock('@/lib/github-connect', () => ({ projectForRepository: async () => 'prj_test', connectRepo: vi.fn(), liveRepoId: (r: AccessibleRepository) => r.disconnected ? null : r.connected_repo_id }));
@@ -99,7 +99,7 @@ it('shows automatic mode without a manual start and switches to manual only afte
   mocks.scopes.mockResolvedValue({ items: [{ ...scope, status: 'active' }], next_cursor: null });
   render(view());
   const toggle = await screen.findByRole('switch', { name: 'Automatic runs' });
-  await screen.findByText(/Waiting for an automatic run/);
+  await screen.findByText(/No run recorded for this commit/);
   expect(screen.queryByRole('button', { name: 'Run the 7 agents' })).toBeNull();
   expect(mocks.startAssessment).not.toHaveBeenCalled();
   fireEvent.click(toggle);

@@ -37,12 +37,12 @@ it('filters full repository names case-insensitively and titles long names', () 
   expect(screen.getAllByText('public')).toHaveLength(2);
   expect(screen.getByText('private')).toBeTruthy();
   expect(screen.getByText('Connected')).toBeTruthy();
-  expect(screen.getByText('Continue setup')).toBeTruthy();
+  expect(screen.getByText('Open repository')).toBeTruthy();
   // A disconnected repository is never shown as connected.
   const parked = screen.getByTestId('connect-repo-acme/parked');
   expect(parked.textContent).toContain('Disconnected');
   expect(parked.textContent).toContain('Reconnect');
-  expect(parked.textContent).not.toContain('Continue setup');
+  expect(parked.textContent).not.toContain('Open repository');
 
   fireEvent.change(screen.getByLabelText('Filter repositories'), { target: { value: 'PAYMENTS' } });
   expect(screen.getByTestId('connect-repo-acme/payments-lite')).toBeTruthy();

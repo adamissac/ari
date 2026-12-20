@@ -938,6 +938,11 @@ export interface RepositoryUpdate {
   automatic_assessments: boolean;
 }
 
+/** Current worker ownership or terminal outcome for a saved assessment. */
+export interface ReviewActivity {
+  activity: "queued" | "waiting" | "leased" | "stale" | "cancelling" | "cancelled" | "approval" | "failed" | "dead" | "timed_out" | "recovery_required" | "completed" | "budget_exhausted" | "unconfirmed";
+}
+
 export interface ReviewRequest {
   assessment_id: string;
   snapshot_ref: SnapshotRef;

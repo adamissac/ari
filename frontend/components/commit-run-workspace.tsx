@@ -81,7 +81,7 @@ function ReviewPanel({ detail, liveView, liveState }: { detail: AssessmentDetail
         </p>
       )}
     </section>}
-    {liveState?.status === 'loading' && <section className="glass p-6"><Loading label="Reading the real diff" /></section>}
+    {liveState?.status === 'loading' && <section className="glass p-6"><Loading label="Checking repository access and preparing Quick read" /></section>}
     {liveState?.status === 'error' && (
       <section className="glass p-6" data-testid="commit-quick-read-error">
         <p className="label-mono text-white/55">Quick read</p>
@@ -211,8 +211,9 @@ function PreviewSectorMap({ view }: { view: LiveCommitView }) {
 // ------------------------------------------------------------------ shared bits
 
 function ReviewFinding({ finding, projectId }: { finding: AssessmentDetail['findings'][number]; projectId: string }) {
-  const patches = useResource(`commit-review-patches:${finding.id}`, signal => api().patches(finding.id, { signal }));
-  const latest = patches.status === 'ready' ? patches.data.items.at(-1) : undefined;
+  const suspected = finding.status === 'hypothesis';
+  const patches = useResource(suspected ? null : `commit-review-patches:${finding.id}:${finding.status}`, signal => api().patches(finding.id, { signal }));
+  const latest = !suspected && patches.status === 'ready' ? patches.data.items.at(-1) : undefined;
   const status = FINDING_STATUS[finding.status];
   const severity = finding.severity?.level ? SEVERITY[finding.severity.level] : null;
   const evidence = finding.evidence.find(item => item.path);
@@ -229,7 +230,7 @@ function ReviewFinding({ finding, projectId }: { finding: AssessmentDetail['find
     </p>
     {where && <p className="mt-1 font-mono text-xs text-white/50">{where}</p>}
     <div className="mt-1 text-xs text-white/55">
-      {patches.status === 'loading' && <span>Loading fix…</span>}
+      {suspected ? <span>Not proven. Awaiting confirmation.</span> : patches.status === 'loading' && <span>Loading fix…</span>}
       {patches.status === 'error' && <span>Could not load fix</span>}
       {patches.status === 'ready' && !latest && <span>No fix yet</span>}
       {latest && (
@@ -248,7 +249,7 @@ function ReviewFinding({ finding, projectId }: { finding: AssessmentDetail['find
 
 const RECORDED_STATUS_LABEL: Record<SectorMapStatus, string> = {
   queued: 'Queued',
-  running: 'Running',
+  running: 'Started',
   done: 'Done',
   skipped: 'Not run',
   failed: 'Failed',

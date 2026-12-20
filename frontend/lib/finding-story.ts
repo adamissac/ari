@@ -63,3 +63,23 @@ export function repoFullNameForEvidence(
   if (ids.length !== 1) return undefined;
   return repos.find(repo => repo.id === ids[0])?.full_name;
 }
+
+/** A validation can reproduce a condition without showing that anyone took data. */
+export function evidenceSummary(status: string, validation: string | null, problem: { what: string; why: string; kind?: string | null }) {
+  if (status === 'refuted' || validation === 'refuted') {
+    return { heading: 'Not reproduced', what: 'The check did not confirm this issue.', why: 'No exposure was established by this result.' };
+  }
+  if (validation === 'confirmed' && ['validated', 'diagnosed', 'patch_proposed', 'verified', 'patch_rejected', 'hardened', 'accepted_risk'].includes(status)) {
+    return { heading: 'What the test confirmed', what: problem.what, why: problem.why };
+  }
+  const check = problem.kind === 'policy_allows_all' ? 'Check whether the write policy restricts changes to the row owner.'
+    : problem.kind === 'public_bucket' ? 'Check whether the bucket should allow public reads.'
+    : problem.kind === 'rls_disabled' ? 'Check row-level security and owner permissions.'
+    : problem.kind === 'service_role_in_client' ? 'Check the browser bundle for privileged keys.'
+    : 'Review the supporting records and validate the suspected behavior in isolation.';
+  return {
+    heading: 'Possible issue · not proven',
+    what: 'Ari flagged a potential risk. This finding does not establish that anyone accessed data.',
+    why: check,
+  };
+}

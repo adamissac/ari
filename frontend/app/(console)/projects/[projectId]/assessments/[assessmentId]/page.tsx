@@ -1,4 +1,5 @@
 'use client';
+import { ReviewActivity } from '@/components/review-activity';
 
 import { watchAssessment, type AgentName, type AgentRun, type Approval, type AssessmentDetail, type AssessmentState, type ConnectionState, type StreamEvent } from '@hackatl/frontend-transport';
 import Link from 'next/link';
@@ -147,7 +148,7 @@ export default function AssessmentPage() {
       <p className="mb-4 text-base text-ink" data-testid="assessment-phase">{currentPhaseSentence(a.state)}</p>
       {!terminal && a.state !== 'AWAITING_APPROVAL' && (
         <p className="-mt-2 mb-4 text-sm text-muted" data-testid="assessment-running-note">
-          Running for <Elapsed since={a.created_at} />. Safe to leave this page.
+          Requested <Elapsed since={a.created_at} /> ago. <ReviewActivity id={a.id} />
         </p>
       )}
       {a.error && (

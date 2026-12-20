@@ -33,11 +33,11 @@ test('workspace design stays navigable and fits desktop and phone', async ({ bro
     await expectNoSideScroll(page);
     if (screenshots) await page.screenshot({ animations: 'disabled', path: `${screenshots}/organizations-${width}.png`, fullPage: true });
     await page.getByTestId(`connect-org-${org}`).click();
-    await expect(page.getByTestId(`connect-repo-${full}`).getByRole('button', { name: 'Continue setup' })).toBeVisible();
+    await expect(page.getByTestId(`connect-repo-${full}`).getByRole('button', { name: 'Open repository' })).toBeVisible();
     await expect(page.getByLabel('Filter repositories')).toBeVisible();
     await expectNoSideScroll(page);
     if (screenshots) await page.screenshot({ animations: 'disabled', path: `${screenshots}/repositories-${width}.png`, fullPage: true });
-    await page.getByTestId(`connect-repo-${full}`).getByRole('button', { name: 'Continue setup' }).click();
+    await page.getByTestId(`connect-repo-${full}`).getByRole('button', { name: 'Open repository' }).click();
     await expect(page).toHaveURL(/\/projects\/[^/]+\/setup\?repo=/);
     await expect(page.getByTestId('setup-step-1')).toBeVisible();
     await expect(page.locator('[data-testid^="setup-step-"]')).toHaveCount(1);

@@ -91,15 +91,27 @@ interface BackendCommit {
 // Reads go through the backend's GitHub App installation token, so private repos work
 // without a GITHUB_TOKEN PAT on this server; the caller's session cookie grants access.
 async function fetchCommit(fullName: string, sha: string, cookie: string, signal: AbortSignal): Promise<GitHubCommit> {
-  const res = await fetch(
-    `${backendOrigin()}/api/v1/github/commit?repo=${encodeURIComponent(fullName)}&sha=${encodeURIComponent(sha)}`,
-    { headers: { accept: 'application/json', cookie }, signal, cache: 'no-store' },
-  );
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
-    throw new LiveError(res.status, body?.error?.code ?? 'GITHUB_ERROR', body?.error?.message ?? `The commit could not be read (${res.status}).`);
+  let res: Response;
+  try {
+    res = await fetch(
+      `${backendOrigin()}/api/v1/github/commit?repo=${encodeURIComponent(fullName)}&sha=${encodeURIComponent(sha)}`,
+      { headers: { accept: 'application/json', cookie }, signal, cache: 'no-store', redirect: 'error' },
+    );
+  } catch {
+    throw new LiveError(503, 'ACCESS_UNAVAILABLE', 'Ari could not reach the commit service. Retry Quick read shortly.');
   }
-  const data = (await res.json()) as BackendCommit;
+  if (!res.ok) {
+    const message = res.status === 401 ? 'Sign in with GitHub again, then retry Quick read.'
+      : res.status === 403 ? 'Check your GitHub read permission and that the Ari GitHub App includes this repository.'
+      : res.status === 404 ? 'Check that the commit still exists and the Ari GitHub App can read this repository.'
+      : res.status === 429 ? 'GitHub access is rate limited. Wait before retrying Quick read.'
+      : 'Ari could not verify commit access. Retry shortly. If this persists, contact your Ari administrator.';
+    throw new LiveError(res.status, 'COMMIT_ACCESS', message);
+  }
+  const data = (await res.json().catch(() => null)) as BackendCommit | null;
+  if (!data || data.sha !== sha || typeof data.message !== 'string' || !Array.isArray(data.files)) {
+    throw new LiveError(502, 'INVALID_COMMIT', 'Ari could not verify this commit. Refresh the commit list and try again.');
+  }
   return {
     sha: data.sha,
     html_url: data.html_url,
@@ -199,23 +211,24 @@ Write plainly. Be specific to this diff.`;
 const cache = new Map<string, Promise<LiveResult>>();
 
 /** Analyse a commit once per server instance; concurrent callers share the same run. */
-export function liveAnalysis(fullName: string, sha: string, cookie: string): Promise<LiveResult> {
+export async function liveAnalysis(fullName: string, sha: string, cookie: string): Promise<LiveResult> {
+  // Reauthorize the exact commit for every caller, even before sharing cached model work.
+  const gh = await fetchCommit(fullName, sha, cookie, AbortSignal.timeout(20_000));
   const key = `${fullName}@${sha}`;
   let run = cache.get(key);
   if (!run) {
-    run = analyse(fullName, sha, cookie);
+    run = analyse(fullName, sha, gh);
     cache.set(key, run);
     run.catch(() => cache.delete(key));
   }
   return run;
 }
 
-async function analyse(fullName: string, sha: string, cookie: string): Promise<LiveResult> {
+async function analyse(fullName: string, sha: string, gh: GitHubCommit): Promise<LiveResult> {
   if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
     throw new LiveError(503, 'NOT_CONFIGURED', 'Live analysis is not configured: set ANTHROPIC_API_KEY on the server.');
   }
   const started = Date.now();
-  const gh = await fetchCommit(fullName, sha, cookie, AbortSignal.timeout(20_000));
   const files = gh.files ?? [];
   const [subject = '', ...rest] = gh.commit.message.split('\n');
   const { text, truncated } = promptDiff(files);

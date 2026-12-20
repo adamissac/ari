@@ -77,3 +77,20 @@ export const OPEN_REASON: Record<string, string> = {
   unresolved: 'Ari could not produce a fix in 4 attempts; needs a manual fix',
   needs_recheck: 'marked for a recheck',
 };
+
+/** Untested suspicions and undecided tests share one tab: neither is a confirmed problem. */
+export function findingTab(status: string) {
+  const bucket = findingBucket(status);
+  return bucket === 'untested' || bucket === 'inconclusive' ? 'unconfirmed' : bucket;
+}
+
+/** One repository page, newest first. Repeats count records, not distinct reviews. */
+export function collapseFindings<T extends { title: string; status: string }>(items: readonly T[]): (T & { repeats: number })[] {
+  const seen = new Map<string, T & { repeats: number }>();
+  for (const f of items) {
+    const key = `${findingTab(f.status)}\u0000${f.title}`;
+    const first = seen.get(key);
+    if (first) first.repeats++; else seen.set(key, { ...f, repeats: 0 });
+  }
+  return [...seen.values()];
+}

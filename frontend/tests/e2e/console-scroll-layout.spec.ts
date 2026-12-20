@@ -17,7 +17,7 @@ test('console navigation stays in place while the overview scrolls', async ({ br
     await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
     await expect(page.getByTestId('fix-path')).toBeVisible();
     await page.getByTestId('activity').locator('summary').first().click();
-    await expect(page.getByText('Checks run', { exact: true })).toBeVisible();
+    await expect(page.getByText('Review attempts', { exact: true })).toBeVisible();
     await page.waitForTimeout(300);
 
     if (width >= 1024) {

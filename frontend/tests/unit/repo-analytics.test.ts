@@ -1,3 +1,5 @@
+import { collapseFindings } from "@/lib/findings";
+import { projectOverview } from "@/lib/overview";
 import type { Assessment, Finding } from '@hackatl/frontend-transport';
 import { describe, expect, it } from 'vitest';
 import { repoAnalytics } from '@/lib/repo-analytics';
@@ -92,4 +94,36 @@ describe('repoAnalytics', () => {
     });
     expect(result.checksPerDay).toHaveLength(30);
   });
+});
+
+it('counts a pending fixture review as one attempt and zero checked commits', () => {
+  const run = assessment({ commit_sha: '66f556a3ca9e4fc625d845d94c74b62ed126a3b5', state: 'RECON', completed_at: null });
+  const input = { repoId: 'repo-1', findings: [], now: new Date(run.created_at) };
+  expect(repoAnalytics({ ...input, assessments: [run] })).toMatchObject({ commitsChecked: 0, checksRun: 1 });
+  expect(repoAnalytics({ ...input, assessments: [run, { ...run, state: 'FAILED' }] })).toMatchObject({ commitsChecked: 0, checksRun: 2 });
+});
+
+it('groups repeated records without merging confirmed and unproven dispositions', () => {
+  const items = ['Policy', 'Bucket', 'Row access', 'Key'].flatMap(title =>
+    ['first', 'second'].map(id => finding({ title, id: title + id, status: 'hypothesis' })));
+  const grouped = collapseFindings(items);
+  expect(items).toHaveLength(8);
+  expect(grouped).toHaveLength(4);
+  expect(grouped.every(row => row.repeats === 1)).toBe(true);
+  const mixed = collapseFindings([...items, finding({ title: 'Bucket', status: 'validated', kind: 'security' })]);
+  expect(mixed).toHaveLength(5);
+  const summary = projectOverview({ projectId: 'p', repoCount: 1, activeScopeCount: 1, monitoringEnabled: false,
+    assessments: [assessment({})], findings: mixed });
+  expect(summary.untested).toBe(4);
+  expect(summary.securityOpen).toBe(1);
+});
+
+it('does not count inconclusive records as confirmed or errored reviews as checked', () => {
+  const failed = assessment({ error: { message: 'incomplete' } as Assessment['error'] });
+  const records = [finding({ status: 'inconclusive' }), finding({ status: 'refuted' })];
+  const counts = repoAnalytics({ repoId: 'repo-1', assessments: [failed], findings: records, now: new Date() });
+  expect(counts).toMatchObject({ openFindings: 0, commitsChecked: 0, topOpen: [] });
+  const summary = projectOverview({ projectId: 'p', repoCount: 1, activeScopeCount: 1, monitoringEnabled: false,
+    assessments: [failed], findings: records });
+  expect(summary.headline).toContain('error');
 });

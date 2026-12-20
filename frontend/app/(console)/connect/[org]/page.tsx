@@ -90,7 +90,7 @@ export default function ConnectReposPage() {
                           </span>
                         </span>
                         <span className="flex items-center justify-end gap-2 whitespace-nowrap text-sm text-muted transition-colors group-hover:text-ink xl:col-start-5">
-                          <span>{busy === repo.full_name ? 'Connecting…' : !repo.connected_repo_id ? 'Connect' : repo.disconnected ? 'Reconnect' : 'Continue setup'}</span>
+                          <span>{busy === repo.full_name ? 'Connecting…' : !repo.connected_repo_id ? 'Connect' : repo.disconnected ? 'Reconnect' : 'Open repository'}</span>
                           <span aria-hidden="true" className="transition-colors group-hover:text-brand">→</span>
                         </span>
                       </button>

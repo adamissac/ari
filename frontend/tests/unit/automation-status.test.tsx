@@ -30,3 +30,11 @@ it('hides the real off state in demo view', () => {
   expect(mocks.useResource).toHaveBeenCalledWith(null, expect.any(Function), 30000);
   document.cookie = 'ari_demo_view=; Max-Age=0; Path=/';
 });
+
+it('shows the blocker without requiring a click', () => {
+  mocks.useResource.mockReturnValue({ status: 'ready', reload: vi.fn(), data: {
+    state: 'blocked', reasons: [{ code: 'no_active_scope', message: 'Approve a testing scope.' }],
+  } });
+  render(<AutomationStatus repoId="rep_1" />);
+  expect(screen.getByText('Approve a testing scope.').closest('details')).toBeNull();
+});

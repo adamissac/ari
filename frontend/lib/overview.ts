@@ -12,7 +12,7 @@ export interface OverviewInput {
   /** Null while scopes are loading or failed to load; never treated as zero. */
   activeScopeCount: number | null;
   monitoringEnabled: boolean;
-  assessments: readonly { id: string; state: string; created_at: string }[];
+  assessments: readonly { id: string; state: string; created_at: string; error?: unknown }[];
   findings: readonly { status: string; kind: string }[];
 }
 
@@ -33,7 +33,7 @@ export interface Overview {
 /** One next step and three counts, taken only from records the page already loaded. */
 export function projectOverview(input: OverviewInput): Overview {
   const projectBase = `/projects/${input.projectId}`;
-  const latest = [...input.assessments].sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0];
+  const latest = [...input.assessments].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))[0];
   const all = bucketCounts(input.findings);
   const codeOpen = bucketCounts(input.findings, 'functional').confirmed;
   const securityOpen = bucketCounts(input.findings, 'security').confirmed;
@@ -75,7 +75,7 @@ export function projectOverview(input: OverviewInput): Overview {
   if (RUNNING.has(latest.state)) {
     return {
       ...base,
-      headline: 'A check is running.',
+      headline: 'A review has no final result yet.',
       detail: 'Open it to see which agents have a recorded run. Nothing here is guessed ahead of those records.',
       action: { label: 'View the run', href: `/projects/${input.projectId}/assessments/${latest.id}` },
     };
@@ -88,10 +88,10 @@ export function projectOverview(input: OverviewInput): Overview {
       action: { label: 'Review the proposed fix', href: `/projects/${input.projectId}/approvals` },
     };
   }
-  if (latest.state === 'FAILED' || latest.state === 'BUDGET_EXHAUSTED' || latest.state === 'CANCELLED') {
+  if (latest.error || latest.state === 'FAILED' || latest.state === 'BUDGET_EXHAUSTED' || latest.state === 'CANCELLED') {
     return {
       ...base,
-      headline: latest.state === 'FAILED' ? 'The latest check failed.' : `The latest check is ${latest.state === 'CANCELLED' ? 'cancelled' : 'out of budget'}.`,
+      headline: latest.error ? 'The latest review recorded an error.' : latest.state === 'FAILED' ? 'The latest check failed.' : `The latest check is ${latest.state === 'CANCELLED' ? 'cancelled' : 'out of budget'}.`,
       detail: 'Open the run for the recorded error. This is not a clean result.',
       action: { label: 'View the run', href: `/projects/${input.projectId}/assessments/${latest.id}` },
     };

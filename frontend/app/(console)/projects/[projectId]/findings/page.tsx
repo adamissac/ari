@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useProject } from '@/components/project';
 import { Async, Badge, Button, Empty, Mono, PageTitle, Panel, Time } from '@/components/ui';
 import { api } from '@/lib/api';
-import { findingBucket, OPEN_REASON } from '@/lib/findings';
+import { collapseFindings as collapse, findingTab as tabOf, OPEN_REASON } from '@/lib/findings';
 import { shortSha } from '@/lib/format';
 import { FINDING_STATUS, SEVERITY } from '@/lib/status';
 import { useResource } from '@/lib/use-resource';
@@ -25,12 +25,6 @@ const NOTE: Record<Tab, string> = {
   dismissed: 'A test showed the problem is not there, or someone accepted the risk or closed it.',
 };
 
-/** Untested suspicions and undecided tests share one tab: neither is a confirmed problem. */
-function tabOf(status: string): Tab {
-  const bucket = findingBucket(status);
-  return bucket === 'untested' || bucket === 'inconclusive' ? 'unconfirmed' : bucket;
-}
-
 export default function FindingsPage() {
   const { project, selectedRepo } = useProject();
   const findings = useResource(selectedRepo ? `findings:${project.id}:${selectedRepo.id}` : null, s => api().findings(project.id, { signal: s, dedupe: true, repoId: selectedRepo!.id }));
@@ -39,7 +33,7 @@ export default function FindingsPage() {
   const authority = useResource(`delivery-authority:${project.id}`, s => api().deliveryAuthority(project.id, { signal: s }), 30000);
   const pendingIds = new Set(approvals.status === 'ready' ? approvals.data.items.filter(a => a.subject_type === 'remediation' && a.status === 'pending').map(a => a.subject_id) : []);
   const waiting = approvals.status === 'ready' ? approvals.data.items.filter(a => a.subject_type === 'remediation' && a.status === 'pending').length : 0;
-  const automatic = authority.status === 'ready' && authority.data.state === 'active';
+  const automatic = authority.status === 'ready' && !authority.refreshError && authority.data.state === 'active';
   const [tab, setTab] = useState<Tab>('confirmed');
   const counts = findings.status === 'ready' ? collapse(findings.data.items).reduce<Record<Tab, number>>((n, g) => { n[tabOf(g.status)]++; return n; }, { confirmed: 0, fixed: 0, unconfirmed: 0, dismissed: 0 }) : null;
   return (
@@ -48,7 +42,7 @@ export default function FindingsPage() {
       {!selectedRepo && <Empty>No repository connected. <Link className="text-brand hover:underline" href={`/projects/${project.id}/settings#connect-repo`}>Connect a repository</Link>.</Empty>}
       {selectedRepo && waiting > 0 && (
         <div role="status" data-testid="findings-approval-banner" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
-          <p><span className="font-medium text-ink">{waiting} fix{waiting === 1 ? ' is' : 'es are'} waiting for your approval.</span> Ari has proven the problem and planned the fix, but does not write it until you approve.{!automatic && ' To stop being asked, turn on automatic fix delivery in Settings.'}</p>
+          <p><span className="font-medium text-ink">{waiting} fix{waiting === 1 ? ' is' : 'es are'} waiting for your approval.</span> Review the evidence before approving a proposed change.</p>
           <span className="flex flex-wrap gap-3">
             <Link className="inline-flex items-center rounded-lg bg-brand px-4 py-2 font-medium text-on-brand hover:bg-brand-deep" href={`/projects/${project.id}/approvals?repo=${encodeURIComponent(selectedRepo.id)}`}>Approve fixes</Link>
             {!automatic && <Link className="inline-flex items-center text-brand hover:underline" href={`/projects/${project.id}/settings`}>Settings</Link>}
@@ -99,7 +93,7 @@ export default function FindingsPage() {
                   <tbody className="divide-y divide-line">
                     {items.map(f => (
                       <tr key={f.id}>
-                        <td className="py-2 pr-3"><Link className="hover:text-accent" href={`/projects/${project.id}/findings/${f.id}?repo=${encodeURIComponent(selectedRepo.id)}`}>{f.title}</Link>{f.repeats > 0 && <span className="ml-2 whitespace-nowrap text-xs text-faint" data-testid="finding-repeats">also on {f.repeats} earlier review{f.repeats === 1 ? '' : 's'}</span>}</td>
+                        <td className="py-2 pr-3"><Link className="hover:text-accent" href={`/projects/${project.id}/findings/${f.id}?repo=${encodeURIComponent(selectedRepo.id)}`}>{f.title}</Link>{f.repeats > 0 && <span className="ml-2 whitespace-nowrap text-xs text-faint" data-testid="finding-repeats">{f.repeats} more record{f.repeats === 1 ? '' : 's'}</span>}</td>
                         <td className="whitespace-nowrap pr-4">{pendingIds.has(f.id) ? <Badge view={WAITING} /> : <Badge view={FINDING_STATUS[f.status]} />}</td>
                         <td className="pr-3">{f.severity ? <Badge view={SEVERITY[f.severity.level]} /> : <span className="text-faint">—</span>}</td>
                         <td className="pr-3"><Mono>{shortSha(f.commit_sha)}</Mono></td>
@@ -115,7 +109,7 @@ export default function FindingsPage() {
                     <Link className="block break-words hover:text-accent" href={`/projects/${project.id}/findings/${f.id}?repo=${encodeURIComponent(selectedRepo.id)}`}>{f.title}</Link>
                     <div className="mt-2 flex flex-wrap gap-2">
                       <span data-testid="finding-mobile-status">{pendingIds.has(f.id) ? <Badge view={WAITING} /> : <Badge view={FINDING_STATUS[f.status]} />}</span>
-                      {f.repeats > 0 && <span className="text-xs text-faint">also on {f.repeats} earlier review{f.repeats === 1 ? '' : 's'}</span>}
+                      {f.repeats > 0 && <span className="text-xs text-faint">{f.repeats} more record{f.repeats === 1 ? '' : 's'}</span>}
                       {f.severity && <Badge view={SEVERITY[f.severity.level]} />}
                       <Mono>{shortSha(f.commit_sha)}</Mono>
                       <span className="text-xs text-muted"><Time iso={f.updated_at} /></span>
@@ -134,22 +128,6 @@ export default function FindingsPage() {
 }
 
 const WAITING = { label: 'Waiting for your approval', tone: 'warn', glyph: '⏸' } as const;
-
-/**
- * Every commit's review saves its own copy of a finding, so the same title repeats. Show the
- * newest copy once (the API returns newest first) and say how many older reviews raised it.
- * shortcut: matches on exact title only, so reworded repeats stay separate; replace with a
- * backend fingerprint when findings get one.
- */
-function collapse<T extends { title: string; status: string }>(items: readonly T[]): (T & { repeats: number })[] {
-  const seen = new Map<string, T & { repeats: number }>();
-  for (const f of items) {
-    const key = `${tabOf(f.status)}\u0000${f.title}`;
-    const first = seen.get(key);
-    if (first) first.repeats++; else seen.set(key, { ...f, repeats: 0 });
-  }
-  return [...seen.values()];
-}
 
 /** Why the proven problems in the Needs a fix tab are still open. */
 function TabBreakdown({ tab, items, pendingIds }: { tab: Tab; items: readonly { id: string; status: string }[]; pendingIds: ReadonlySet<string> }) {

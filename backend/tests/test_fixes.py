@@ -89,7 +89,7 @@ def test_problems_are_plain_and_keyed(scanned):
         "service_role_in_client",
     }
     notes = problems["rls_disabled"]
-    assert notes["what"] == "Anyone can read and change every row in public.notes."
+    assert notes["what"] == "Not proven · Row access · public.notes"
     assert notes["why"] and notes["state"] == "open" and notes["fixable"] is True
     assert problems["public_bucket"]["fixable"] is False
     assert len({p["key"] for p in problems.values()}) == 4
@@ -136,7 +136,8 @@ def test_fix_it_opens_one_pr_and_the_recheck_says_fixed(
     opened: list[tuple[str, str, dict]] = []
     flaky = {"left": 1}
 
-    def fake_open(repo, commit, branch, pr):
+    def fake_open(repo, commit, branch, pr, recheck):
+        recheck()
         if flaky["left"]:
             flaky["left"] -= 1
             request = httpx.Request("POST", "https://api.github.com/x")
@@ -281,7 +282,7 @@ def test_the_last_attempt_ends_the_request_as_failed(scanned, settings_override,
             .values(installation_id=4242)
         )
 
-    def always_502(repo, commit, branch, pr):
+    def always_502(repo, commit, branch, pr, recheck):
         request = httpx.Request("POST", "https://api.github.com/x")
         raise httpx.HTTPStatusError(
             "bad gateway", request=request, response=httpx.Response(502, request=request)
@@ -361,3 +362,362 @@ def test_repository_migration_error_says_so(scanned, settings_override, monkeypa
     assert fix["state"] == "failed", fix
     assert fix["message"].startswith("Your migrations failed on a fresh database: ")
     assert "missing" in fix["message"] and "Ari's side" not in fix["message"]
+
+
+def test_two_reviews_are_eight_observations_not_eight_confirmations(scanned):
+    alice = scanned["alice"]
+    base = f"/api/v1/projects/{scanned['pid']}"
+    old = _problems(scanned)["policy_allows_all"]
+    scanned["scan"](NEXT)
+    raw = alice.get(base + "/findings?dedupe=false").json()["items"]
+    grouped = alice.get(base + "/findings?dedupe=true").json()["items"]
+    assert len(raw) == 8 and len(grouped) == 4
+    assert {f["status"] for f in raw} == {"hypothesis"}
+    items = _problems(scanned)
+    assert len(items) == 4
+    for p in items.values():
+        assert p["evidence_state"] == "unproven" and p["what"].startswith("Not proven")
+    assert alice.post(f"/api/v1/findings/{old['finding_id']}/fix").status_code == 422
+    path = f"/api/v1/findings/{items['policy_allows_all']['finding_id']}"
+    with transaction() as conn:
+        conn.execute(
+            fixes.findings.update()
+            .where(fixes.findings.c.id == items["policy_allows_all"]["finding_id"])
+            .values(status="refuted")
+        )
+    assert "policy_allows_all" not in _problems(scanned)
+    refuted = alice.get(path + "/problem").json()
+    assert refuted["evidence_state"] == "refuted" and not refuted["can_request"]
+    assert alice.post(path + "/fix").status_code == 422
+
+
+def test_status_without_validation_is_not_proof(scanned):
+    from backend.db import finding_records, findings
+
+    policy = _problems(scanned)["policy_allows_all"]
+    fid = policy["finding_id"]
+    with transaction() as conn:
+        conn.execute(findings.update().where(findings.c.id == fid).values(status="validated"))
+    assert not _problems(scanned)["policy_allows_all"]["can_request"]
+    assert scanned["alice"].post(f"/api/v1/findings/{fid}/fix").status_code == 422
+    with transaction() as conn:
+        conn.execute(
+            finding_records.insert().values(
+                id="fixture-outcome",
+                finding_id=fid,
+                record_type="validation_result",
+                doc={"outcome": "confirmed"},
+            )
+        )
+    confirmed = _problems(scanned)["policy_allows_all"]
+    assert confirmed["evidence_state"] == "confirmed" and confirmed["can_request"]
+    assert "Confirmed in testing" in confirmed["what"]
+    with transaction() as conn:
+        conn.execute(
+            finding_records.update()
+            .where(finding_records.c.id == "fixture-outcome")
+            .values(doc={"outcome": "refuted"})
+        )
+    assert scanned["alice"].post(f"/api/v1/findings/{fid}/fix").status_code == 422
+
+
+def test_recheck_authorization_before_drafting(scanned, settings_override, monkeypatch):
+    row = _problems(scanned)["rls_disabled"]
+    assert row["can_request"]
+    path = f"/api/v1/findings/{row['finding_id']}/fix"
+    request = scanned["alice"].post(path).json()
+    settings_override(pilot_recommendation_only=True)
+    assert not _problems(scanned)["rls_disabled"]["can_request"]
+    assert scanned["alice"].post(path).status_code == 422
+    monkeypatch.setattr(fixes, "_extract", lambda *_: pytest.fail("drafting after revocation"))
+    assert fixes.run_fix(request["id"]) == {"state": "failed"}
+
+
+def test_revocation_during_proof_stops_delivery(scanned, settings_override, monkeypatch):
+    _proof_db(settings_override)
+    from backend import checkouts
+
+    monkeypatch.setattr(checkouts, "ensure_checkout", lambda *a, **k: None)
+    with transaction() as conn:
+        conn.execute(
+            repositories.update()
+            .where(repositories.c.id == scanned["rid"])
+            .values(installation_id=123)
+        )
+    row = _problems(scanned)["rls_disabled"]
+    request = scanned["alice"].post(f"/api/v1/findings/{row['finding_id']}/fix").json()
+    prove = fixes._prove
+
+    def revoke(*args):
+        result = prove(*args)
+        assert result[1].proven
+        settings_override(pilot_recommendation_only=True)
+        return result
+
+    monkeypatch.setattr(fixes, "_prove", revoke)
+    monkeypatch.setattr(fixes, "_open_pr", lambda *_: pytest.fail("delivery after revocation"))
+    assert fixes.run_fix(request["id"]) == {"state": "failed"}
+    assert "permission" in _problems(scanned)["rls_disabled"]["fix"]["message"]
+
+
+@pytest.mark.parametrize("loss", ["requester", "approver", "scope", "approval", "disconnect"])
+def test_original_authorization_required_at_enqueue_and_execution(scanned, monkeypatch, loss):
+    from backend.db import approvals, assessments, memberships
+
+    alice = scanned["alice"]
+    item = _problems(scanned)["policy_allows_all"]
+    endpoint = f"/api/v1/findings/{item['finding_id']}/fix"
+    queued = alice.post(endpoint)
+    assert queued.status_code == 202
+    with transaction() as conn:
+        sid = conn.scalar(
+            sa.select(assessments.c.scope_id).where(assessments.c.repo_id == scanned["rid"])
+        )
+    if loss == "scope":
+        assert alice.post(f"/api/v1/scopes/{sid}/revoke").status_code == 200
+        # A new approval on the same repository cannot authorize the original assessment.
+        replacement = alice.post(
+            f"/api/v1/projects/{scanned['pid']}/scopes",
+            json={
+                "name": "replacement",
+                "expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+                "targets": [
+                    {
+                        "kind": "sandbox_build",
+                        "repo_id": scanned["rid"],
+                        "build_recipe_ref": "build_recipe.json",
+                    }
+                ],
+                "allowed_check_categories": ["access_control.authentication"],
+            },
+        ).json()["id"]
+        assert alice.post(f"/api/v1/scopes/{replacement}/approve").status_code == 200
+    else:
+        with transaction() as conn:
+            if loss == "disconnect":
+                conn.execute(
+                    repositories.update()
+                    .where(repositories.c.id == scanned["rid"])
+                    .values(disconnected_at=datetime.now(UTC))
+                )
+            elif loss == "approval":
+                conn.execute(
+                    approvals.update()
+                    .where(approvals.c.subject_id == sid)
+                    .values(status="declined")
+                )
+            else:
+                user = alice if loss == "requester" else scanned["bob"]
+                conn.execute(
+                    memberships.update()
+                    .where(memberships.c.user_id == user.me["user"]["id"])
+                    .values(role="viewer")
+                )
+    assert not alice.get(endpoint.removesuffix("/fix") + "/problem").json()["can_request"]
+    assert alice.post(endpoint).status_code in (403, 422)
+    monkeypatch.setattr(fixes, "_extract", lambda *_: pytest.fail("unauthorized drafting"))
+    assert fixes.run_fix(queued.json()["id"]) == {"state": "failed"}
+
+
+@pytest.mark.parametrize("state", ["FAILED", "RECON", "CANCELLED", "error", "agent_failed"])
+def test_incomplete_review_cannot_clear_or_repair_prior_evidence(scanned, state):
+    from backend.db import agent_runs, assessments, findings
+
+    original = _problems(scanned)["rls_disabled"]
+    latest = scanned["scan"](NEXT)
+    with transaction() as conn:
+        conn.execute(
+            findings.update().where(findings.c.assessment_id == latest).values(status="refuted")
+        )
+        if state == "error":
+            conn.execute(
+                assessments.update()
+                .where(assessments.c.id == latest)
+                .values(doc=assessments.c.doc.concat({"error": {"message": "incomplete"}}))
+            )
+        elif state == "agent_failed":
+            conn.execute(
+                agent_runs.insert().values(
+                    id="failed_fixture",
+                    assessment_id=latest,
+                    status="failed",
+                    agent="reviewer",
+                    doc={},
+                )
+            )
+        else:
+            conn.execute(assessments.update().where(assessments.c.id == latest).values(state=state))
+    saved = _problems(scanned)["rls_disabled"]
+    assert saved["finding_id"] == original["finding_id"]
+    assert saved["state"] == "open" and not saved["can_request"] and saved["fixed_in"] is None
+    assert scanned["alice"].post(f"/api/v1/findings/{saved['finding_id']}/fix").status_code == 422
+
+
+def test_other_branch_or_repository_cannot_clear_a_default_branch_finding(scanned):
+    from backend.db import (
+        assessments,
+        findings,
+    )
+    from backend.db import (
+        monitoring_events as events,
+    )
+    from backend.db import (
+        reassessment_requests as requests,
+    )
+
+    original = _problems(scanned)["policy_allows_all"]
+    latest = scanned["scan"](NEXT)
+    alice = scanned["alice"]
+    pid, rid = scanned["pid"], scanned["rid"]
+    other = alice.post(
+        f"/api/v1/projects/{pid}/repositories", json={"full_name": "demo/other"}
+    ).json()["id"]
+    with transaction() as conn:
+        conn.execute(
+            requests.insert().values(
+                id="request_fixture",
+                project_id=pid,
+                repo_id=rid,
+                status="completed",
+                doc={"event_ids": ["event_fixture"], "head_sha": NEXT},
+            )
+        )
+        conn.execute(
+            assessments.update()
+            .where(assessments.c.id == latest)
+            .values(trigger="monitoring", reassessment_request_id="request_fixture")
+        )
+        conn.execute(
+            findings.update().where(findings.c.assessment_id == latest).values(status="refuted")
+        )
+        conn.execute(
+            events.insert().values(
+                id="event_fixture",
+                project_id=pid,
+                repo_id=rid,
+                dedupe_key="fixture",
+                status="processed",
+                doc={},
+            )
+        )
+    for repo, ref, pr in [
+        (rid, "refs/heads/topic", None),
+        (other, "refs/heads/main", None),
+        (rid, "refs/heads/main", 4),
+        (rid, "refs/heads/main", None),
+    ]:
+        with transaction() as conn:
+            conn.execute(
+                events.update()
+                .where(events.c.id == "event_fixture")
+                .values(
+                    repo_id=repo,
+                    doc={"ref": ref, "pr_number": pr, "commit_range": {"head_sha": NEXT}},
+                )
+            )
+        if (repo, ref, pr) == (rid, "refs/heads/main", None):
+            assert "policy_allows_all" not in _problems(scanned)
+        else:
+            assert _problems(scanned)["policy_allows_all"]["finding_id"] == original["finding_id"]
+    assert alice.get(f"/api/v1/projects/{pid}/problems?repo_id={other}").json()["items"] == []
+
+
+def test_latest_disposition_wins_within_a_review(scanned):
+    from backend.db import findings
+
+    original = _problems(scanned)["policy_allows_all"]
+    with transaction() as conn:
+        row = dict(
+            conn.execute(sa.select(findings).where(findings.c.id == original["finding_id"]))
+            .mappings()
+            .one()
+        )
+        newer = {
+            **row,
+            "id": "later_policy",
+            "created_at": row["created_at"] + timedelta(seconds=1),
+            "status": "refuted",
+            "doc": {**row["doc"], "id": "later_policy", "status": "refuted"},
+        }
+        conn.execute(findings.insert().values(**newer))
+    assert "policy_allows_all" not in _problems(scanned)
+    assert (
+        scanned["alice"].post(f"/api/v1/findings/{original['finding_id']}/fix").status_code == 422
+    )
+    historical = scanned["alice"].get(f"/api/v1/findings/{original['finding_id']}/problem").json()
+    assert historical["finding_id"] == original["finding_id"] and not historical["can_request"]
+
+
+def test_moved_default_tip_prevents_publication(monkeypatch, settings_override, tmp_path):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from backend import checkouts, connection_guard, delivery, github
+
+    settings_override(security_workdir=str(tmp_path))
+    monkeypatch.setattr(connection_guard, "github_write", lambda *_: nullcontext())
+    monkeypatch.setattr(checkouts, "_locked", lambda *_: nullcontext())
+    monkeypatch.setattr(
+        github, "GitHubApp", lambda **_: SimpleNamespace(installation_token=lambda *a, **kw: "")
+    )
+
+    def changed(_dir, name, branch, _diff, _token, **options):
+        assert (name, branch, options["base_sha"]) == ("demo/vibe-notes", "main", HEAD)
+        return NEXT, "applies"
+
+    monkeypatch.setattr(delivery, "default_tip_state", changed)
+    monkeypatch.setattr(delivery, "push_patch", lambda *a, **kw: pytest.fail("must not push"))
+    with pytest.raises(fixes.FixError, match="default branch changed"):
+        fixes._open_pr(
+            {
+                "id": "fixture",
+                "installation_id": 1,
+                "full_name": "demo/vibe-notes",
+                "default_branch": "main",
+            },
+            HEAD,
+            "candidate",
+            SimpleNamespace(title="fixture", files={}),
+            lambda: None,
+        )
+
+
+def test_failed_ai_reviewer_preserves_static_observations_without_clearing_old_ones(scanned):
+    from backend.db import agent_runs, assessments, findings
+
+    with transaction() as conn:
+        first = conn.scalar(
+            sa.select(assessments.c.id).where(assessments.c.repo_id == scanned["rid"])
+        )
+        conn.execute(
+            agent_runs.insert().values(
+                id="partial_fixture_first",
+                assessment_id=first,
+                agent="reviewer",
+                status="failed",
+                doc={},
+            )
+        )
+    items = _problems(scanned)
+    assert len(items) == 4
+    assert all(i["incomplete_review"] and i["evidence_state"] == "unproven" for i in items.values())
+    assert items["rls_disabled"]["can_request"]
+    latest = scanned["scan"](NEXT)
+    with transaction() as conn:
+        conn.execute(
+            agent_runs.insert().values(
+                id="partial_fixture_next",
+                assessment_id=latest,
+                agent="reviewer",
+                status="failed",
+                doc={},
+            )
+        )
+        conn.execute(
+            findings.update()
+            .where(findings.c.assessment_id == latest)
+            .values(status="inconclusive")
+        )
+    stale = _problems(scanned)["rls_disabled"]
+    assert stale["previous_observation"] and not stale["can_request"]
+    assert stale["fixed_in"] is None

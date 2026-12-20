@@ -304,6 +304,49 @@ def stuck_jobs(
 _ASSESSMENT_PARKED = ("COMPLETED", "FAILED", "CANCELLED", "BUDGET_EXHAUSTED", "AWAITING_APPROVAL")
 
 
+def review_activity(conn: Connection, assessment: dict[str, Any]) -> str:
+    """An unexpired lease shows ownership, not that a model is making progress."""
+    state = assessment["state"]
+    if state == "AWAITING_APPROVAL":
+        return "approval"
+    if state in _ASSESSMENT_PARKED:
+        return state.lower()
+    row = (
+        conn.execute(
+            sa.select(
+                jobs.c.status,
+                jobs.c.cancel_requested,
+                (jobs.c.lease_expires_at > sa.func.now()).label("leased"),
+                sa.and_(jobs.c.lease_owner.is_not(None), jobs.c.heartbeat_at.is_not(None)).label(
+                    "claimed"
+                ),
+                (jobs.c.deadline_at <= sa.func.now()).label("expired"),
+            )
+            .where(
+                jobs.c.kind == "run_assessment",
+                jobs.c.payload["assessment_id"].astext == assessment["id"],
+            )
+            .order_by(jobs.c.created_at.desc())
+            .limit(1)
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        return "unconfirmed"
+    if row["status"] in ("queued", "running", "waiting") and row["expired"]:
+        return "timed_out"
+    if row["status"] == "running":
+        if not row["leased"] or not row["claimed"]:
+            return "stale"
+        return "cancelling" if row["cancel_requested"] else "leased"
+    if row["status"] in ("queued", "waiting"):
+        return "cancelling" if row["cancel_requested"] else str(row["status"])
+    if row["status"] in ("failed", "dead", "cancelled", "timed_out", "recovery_required"):
+        return str(row["status"])
+    return "unconfirmed"
+
+
 def stuck_assessments(
     conn: Connection, older_than_s: int | None = None, limit: int = 200
 ) -> list[dict[str, Any]]:
