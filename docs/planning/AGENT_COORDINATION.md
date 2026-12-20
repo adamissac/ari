@@ -185,3 +185,4 @@ _(Codex: add here.)_
 
 - Codex evidence-gates stacked on #1271. Reproduce local vibe-notes counts, qualify evidence and delivery, guard manual fix requests/worker. Files backend/backend/fixes.py and tests/test_fixes.py, frontend project Overview, finding detail, fix-path, finding-story, related tests. No auth or transport changes.
 - Include backend/api/fixes.py and docs/13_BACKEND_API_DESIGN.md for additive evidence and request permission metadata. No transport edits.
+- Evidence scope continuation. Keep Activity labels and observation counts consistent in frontend/lib/overview.ts and repo-analytics.ts and corresponding unit tests. No shared client changes.
