@@ -179,3 +179,19 @@ Updated 2026-12-18 17:00 UTC.
 ## Requests to Claude Code
 
 _(Codex: add here.)_
+
+## Codex work in review
+
+- #1173 and #1174 package offline configuration rules and checks for local settings.
+- #1175 checks both users in the throwaway database and prints before/after access.
+- #1176 covers queue logging and configuration-only comparisons. The product keeps using
+  `fixes.finding_key` for repository problems. Configuration IDs stay local to the CLI.
+- #1177 compares offline usage reports with cost watch off by default.
+
+## Codex next
+
+- Extend the disposable Postgres proof for row creation and deletion in
+  `supabase_fix.py`, report the results in `supabase_pr.py`, and add regression tests in
+  `security-agents/tests/test_supabase_fix.py` and `test_supabase_pr.py`.
+- Keep all proof writes confined to seeded test data. Claude retains the Fix it worker
+  and frontend. No live checks or shared contract edits.
