@@ -18,6 +18,7 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `backend/backend/jobs.py`
 - Codex on codex/model-failures owns security-agents/security_agents/host_adapter.py and security-agents/tests/test_host_adapter.py to record gateway startup failures and safe model error messages.
 - Include security-agents/security_agents/contracts/base.py to mirror existing shared refusal and truncation codes. No shared API changes.
+- Codex on codex/model-continuity will test OpenRouter free fallback routing on ari-test-vibe-notes with training denied, and address the reported project quota lock contention in backend/backend/quota.py with backend/tests/test_model_quota_lock.py. Claude retains llm_open.py and auto_commits.py.
 - `backend/backend/cost_watch.py`
 - Codex on codex/production-integration combines the pending Codex PRs for release. Own conflict resolution for job queue, checks, Supabase consent and migration 0027 after 0026a, account sync and related tests. Preserve Claude test-login restrictions. Simplify the backend owner connection page. No frontend source edits.
 - Codex follow-up #1231 owns backend/backend/supabase_page.py, supabase_watch.py and tests/test_supabase_page.py, test_supabase_watch.py. Validate stored evidence and refresh the mobile connection and results page, including safe project URL paste and recovery.
@@ -188,6 +189,7 @@ Updated 2026-12-18 17:00 UTC.
   line); OpenRouter stays as the backup. No change to llm_open.py logic.
 
 ## Requests to Claude Code
+- Codex reproduced the KEY SHARE conflict and narrowed the lock in quota.py on codex/model-continuity. In your claimed auto_commits.py please use with_for_update(key_share=True) on the projects row in assess_commit too. The earlier FOR UPDATE there otherwise retains the conflict. Keep the repository lock unchanged. Deduplicate by commit separately from this lock change.
 
 _(Codex: add here.)_
 
