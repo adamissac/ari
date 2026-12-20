@@ -7,7 +7,7 @@ import { answerSetupSteps, env, evidenceShot, expectNoSideScroll, newUser } from
  * The whole product path on the Lovable-style sample (examples/vibe-notes-supabase), through
  * the real API, worker, queue, Postgres, git and Next app: a new user signs in, connects the
  * repository, finishes setup, sees what a stranger can see, presses Fix it, merges the pull
- * request, and the re-check on the push says "Proven fixed". GitHub itself is a test stand-in
+ * request, and the re-check on the push says "No longer flagged". GitHub itself is a test stand-in
  * at the network edge (stack.py `_fake_github`): a local bare repository and a recorded PR.
  */
 
@@ -45,20 +45,20 @@ test('sign up, see what a stranger can see, Fix it, merge, proven fixed', async 
   // 3. What a stranger can see, in plain words.
   await page.getByRole('link', { name: 'See what a stranger can see' }).click();
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
-  const notes = page.getByTestId('problem').filter({ hasText: 'Anyone can read and change every row in public.notes.' });
+  const notes = page.getByTestId('problem').filter({ hasText: 'Not proven · Row access · public.notes' });
   await expect(notes).toBeVisible({ timeout: 180_000 });
   await expect(page.getByTestId('problem')).toHaveCount(4);
-  await expect(page.getByTestId('fix-path')).toContainText('4 open problems.');
-  await expect(page.getByTestId('problem').filter({ hasText: 'master database key' })).toContainText("can't write this fix by itself");
+  await expect(page.getByTestId('fix-path')).toContainText('0 confirmed · 4 not proven.');
+  await expect(page.getByTestId('problem').filter({ hasText: 'Possible privileged key' })).toContainText("Review the evidence manually");
   await evidenceShot(page, 'fix-it-2-stranger');
 
   // 4. Fix it: written, tested on a throwaway database, opened as one pull request.
-  await notes.getByRole('button', { name: 'Fix it' }).click();
+  await notes.getByRole('button', { name: 'Test a candidate' }).click();
   await expect(notes.getByTestId('fix-state')).toContainText('Pull request opened', { timeout: 120_000 });
-  await expect(notes.getByTestId('fix-proof')).toContainText('another user can no longer read or change these rows');
+  await expect(notes.getByTestId('fix-proof')).toContainText('passed the isolated access tests');
   const pr = notes.getByRole('link', { name: /pull request/ });
   await expect(pr).toHaveAttribute('href', `https://github.com/${repoName}/pull/1`);
-  await expect(notes.getByRole('button', { name: /Fix it/ })).toHaveCount(0); // one PR, never two
+  await expect(notes.getByRole('button', { name: /Test a candidate/ })).toHaveCount(0); // one PR, never two
   await expect(page.getByTestId('fix-path')).toContainText('1 fix pull request opened.');
   await evidenceShot(page, 'fix-it-3-pr-opened');
 
@@ -104,16 +104,16 @@ test('sign up, see what a stranger can see, Fix it, merge, proven fixed', async 
   });
   expect(delivered.status()).toBe(202);
 
-  // 6. Proven fixed: the re-check of the merged commit no longer finds it; the rest stay open.
+  // 6. No longer flagged: the re-check of the merged commit no longer finds it; the rest stay open.
   await page.goto(`/projects/${projectId}?repo=${encodeURIComponent(repoId)}`);
   const fixed = page.getByTestId('problem').filter({ hasText: 'public.notes' });
   await expect(async () => {
     await page.reload();
-    await expect(fixed.getByTestId('problem-fixed')).toContainText('Proven fixed', { timeout: 5_000 });
+    await expect(fixed.getByTestId('problem-fixed')).toContainText('No longer flagged', { timeout: 5_000 });
   }).toPass({ timeout: 240_000, intervals: [3_000] });
   await expect(fixed.getByTestId('problem-fixed')).toContainText(after.slice(0, 7));
-  await expect(page.getByTestId('fix-path')).toContainText('1 proven fixed by a fresh check.');
-  await expect(page.getByTestId('problem').filter({ hasText: 'public.profiles' })).not.toContainText('Proven fixed');
+  await expect(page.getByTestId('fix-path')).toContainText('1 no longer flagged in the latest review.');
+  await expect(page.getByTestId('problem').filter({ hasText: 'public.profiles' })).not.toContainText('No longer flagged');
   await evidenceShot(page, 'fix-it-5-proven-fixed');
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoSideScroll(page);

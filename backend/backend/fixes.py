@@ -56,10 +56,15 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from backend import audit, jobs
 from backend.db import (
+    agent_runs,
+    approvals,
     assessments,
+    authorized_scopes,
     finding_records,
     findings,
     fix_requests,
+    monitoring_events,
+    reassessment_requests,
     repositories,
     transaction,
 )
@@ -142,40 +147,144 @@ def finding_kind(conn: Connection, finding_id: str) -> str | None:
     return None
 
 
-# What leaked and why it matters, in plain words, for the problems Ari checks for itself.
-PLAIN: dict[str, tuple[str, str]] = {
-    "rls_disabled": (
-        "Anyone can read and change every row in {subject}.",
-        "Your app ships its database key to every visitor's browser. With row-level security "
-        "off, that key opens this whole table to anyone on the internet.",
-    ),
-    "policy_allows_all": (
-        "Any signed-in user can change other people's rows in {subject}.",
-        "A rule on this table says yes to everyone, so one user can edit or delete another "
-        "user's data.",
-    ),
-    "public_bucket": (
-        "Files in the {subject} storage bucket can be downloaded by anyone.",
-        "A public bucket serves every file to whoever has or guesses the link, with no sign-in.",
-    ),
-    "service_role_in_client": (
-        "Your app's master database key is sent to every visitor's browser.",
-        "That key skips every security rule. Anyone who opens your site can read, change or "
-        "delete all of your data.",
-    ),
-}
+def evidence_state(status: str, outcome: str | None) -> str:
+    if status == "refuted" or outcome == "refuted":
+        return "refuted"
+    if status in ("closed", "accepted_risk", "verified", "hardened"):
+        return "closed"
+    if outcome == "confirmed" and status in (
+        "validated",
+        "diagnosed",
+        "patch_proposed",
+        "patch_rejected",
+    ):
+        return "confirmed"
+    return "unproven"
 
 
-def plain_words(kind: str | None, doc: dict[str, Any]) -> dict[str, str]:
-    evidence = (doc.get("evidence") or [{}])[0]
-    subject = str(evidence.get("symbol") or "").removeprefix("storage:")
-    if kind in PLAIN:
-        what, why = PLAIN[kind]
-        return {"what": what.format(subject=subject or "this table"), "why": why}
-    return {
-        "what": str(doc.get("title", "")),
-        "why": "Ari found this by reading your code. Open the details to see where.",
-    }
+def plain_words(
+    kind: str | None, doc: dict[str, Any], evidence: str = "unproven"
+) -> dict[str, str]:
+    subject = str((doc.get("evidence") or [{}])[0].get("symbol") or "").removeprefix("storage:")
+    label, advice = {
+        "rls_disabled": ("Row access", "Check row-level security and owner permissions."),
+        "policy_allows_all": (
+            "Write policy",
+            "Check whether the policy limits changes to the row owner.",
+        ),
+        "public_bucket": (
+            "Storage visibility",
+            "Check whether this bucket is intended to be public.",
+        ),
+        "service_role_in_client": (
+            "Possible privileged key",
+            "Check the client bundle. Rotate the key if exposure is confirmed.",
+        ),
+    }.get(
+        kind or "",
+        ("Review finding", "Review the supporting records and validate the behavior in isolation."),
+    )
+    if evidence == "refuted":
+        return {"what": "Not reproduced", "why": "The check did not confirm this issue."}
+    if evidence == "closed":
+        return {
+            "what": "Historical finding",
+            "why": "Review its disposition in the technical details.",
+        }
+    prefix = "Confirmed in testing" if evidence == "confirmed" else "Not proven"
+    return {"what": f"{prefix} · {label}" + (f" · {subject}" if subject else ""), "why": advice}
+
+
+def _validation() -> Any:
+    return (
+        sa.select(finding_records.c.doc["outcome"].astext)
+        .where(
+            finding_records.c.finding_id == findings.c.id,
+            finding_records.c.record_type == "validation_result",
+        )
+        .order_by(finding_records.c.created_at.desc(), finding_records.c.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+
+
+def can_request(
+    conn: Connection, project_id: str, repo_id: str, user_id: str, finding_id: str
+) -> bool:
+    """Manual requests belong to the original sandbox approval, never a replacement."""
+    from backend.api.deps import org_role
+    from backend.host import scope_problem
+    from shared.scope import AuthorizedScope
+    from shared.tenancy import MemberRole
+
+    if get_settings().recommendation_only:
+        return False
+    org = project_org(conn, project_id)
+    if org_role(conn, user_id, org) is not MemberRole.owner:
+        return False
+    row = conn.execute(
+        sa.select(authorized_scopes.c.doc, assessments.c.id)
+        .select_from(findings)
+        .join(assessments, assessments.c.id == findings.c.assessment_id)
+        .join(repositories, repositories.c.id == assessments.c.repo_id)
+        .join(authorized_scopes, authorized_scopes.c.id == assessments.c.scope_id)
+        .where(
+            findings.c.id == finding_id,
+            findings.c.project_id == project_id,
+            assessments.c.project_id == project_id,
+            repositories.c.id == repo_id,
+            repositories.c.project_id == project_id,
+            repositories.c.disconnected_at.is_(None),
+            authorized_scopes.c.project_id == project_id,
+            authorized_scopes.c.status == "active",
+            authorized_scopes.c.expires_at > sa.func.now(),
+        )
+    ).first()
+    if not row:
+        return False
+    scope = AuthorizedScope.model_validate(row.doc)
+    if scope_problem(scope, repo_id) or not scope.approved_by or not scope.approved_at:
+        return False
+    if not any(t.repo_id == repo_id and t.kind == "sandbox_build" for t in scope.targets):
+        return False
+    if org_role(conn, scope.approved_by, org) is not MemberRole.owner:
+        return False
+    decision = conn.scalar(
+        sa.select(approvals.c.status)
+        .where(
+            approvals.c.project_id == project_id,
+            approvals.c.subject_type == "scope",
+            approvals.c.subject_id == scope.id,
+        )
+        .order_by(approvals.c.created_at.desc(), approvals.c.id.desc())
+        .limit(1)
+    )
+    if decision != "approved":
+        return False
+    return (
+        conn.scalar(
+            sa.select(approvals.c.id)
+            .where(
+                approvals.c.assessment_id == row.id,
+                approvals.c.subject_type == "remediation",
+                approvals.c.status != "approved",
+            )
+            .limit(1)
+        )
+        is None
+    )
+
+
+def _check_request(
+    conn: Connection, project_id: str, repo_id: str, user_id: str, finding_id: str
+) -> None:
+    if not can_request(conn, project_id, repo_id, user_id, finding_id):
+        raise FixError(
+            "Check owner access, repository connection, sandbox approval and deployment permissions."
+        )
+    problem = problem_for(conn, finding_id)
+    if not problem or not problem["fixable"] or problem["finding_id"] != finding_id:
+        raise FixError("This finding is no longer eligible. Review the latest completed check.")
 
 
 # --------------------------------------------------------------------------- problems
@@ -197,11 +306,12 @@ def _fix_json(row: Any) -> dict[str, Any] | None:
     }
 
 
-def _latest_fix(conn: Connection, repo_id: str, key: str) -> dict[str, Any] | None:
+def _latest_fix(conn: Connection, repo_id: str, key: str, finding_id: str) -> dict[str, Any] | None:
     row = (
         conn.execute(
             sa.select(fix_requests)
             .where(fix_requests.c.repo_id == repo_id, fix_requests.c.finding_key == key)
+            .where(fix_requests.c.finding_id == finding_id)
             .order_by(fix_requests.c.created_at.desc())
             .limit(1)
         )
@@ -216,49 +326,117 @@ def problems(conn: Connection, project_id: str, repo_id: str | None = None) -> l
 
     ``state``: ``open`` (the newest finished check of the repository still finds it, or it has
     not been re-checked), ``fixed`` (a newer finished check no longer finds it)."""
-    q = (
+    # Manual reviews describe a commit, not a deployed branch. For monitored reviews,
+    # only accept the linked push on this repository's default branch.
+    events = monitoring_events
+    rr = reassessment_requests
+    linked_push = (
+        sa.select(events.c.id)
+        .select_from(rr)
+        .join(
+            events,
+            rr.c.doc["event_ids"].op("?")(events.c.id),
+        )
+        .where(
+            rr.c.id == assessments.c.reassessment_request_id,
+            rr.c.project_id == project_id,
+            events.c.project_id == project_id,
+            rr.c.repo_id == assessments.c.repo_id,
+            events.c.repo_id == assessments.c.repo_id,
+            rr.c.doc["head_sha"].astext == assessments.c.commit_sha,
+            events.c.doc["commit_range"]["head_sha"].astext == assessments.c.commit_sha,
+            events.c.doc["pr_number"].astext.is_(None),
+            events.c.doc["ref"].astext.in_(
+                (
+                    repositories.c.default_branch,
+                    sa.literal("refs/heads/") + repositories.c.default_branch,
+                )
+            ),
+        )
+        .correlate(assessments, repositories)
+        .exists()
+    )
+    incomplete = (
+        sa.select(agent_runs.c.id)
+        .where(
+            agent_runs.c.assessment_id == assessments.c.id,
+            agent_runs.c.status.in_(("failed", "cancelled", "running", "queued")),
+        )
+        .exists()
+    )
+    eligible = (
+        sa.select(
+            assessments.c.id,
+            assessments.c.repo_id,
+            assessments.c.commit_sha,
+            assessments.c.created_at,
+            sa.and_(
+                assessments.c.state == "COMPLETED",
+                assessments.c.doc["error"].astext.is_(None),
+                ~assessments.c.cancel_requested,
+                ~incomplete,
+            ).label("complete"),
+        )
+        .join(repositories, repositories.c.id == assessments.c.repo_id)
+        .where(
+            assessments.c.project_id == project_id,
+            repositories.c.project_id == project_id,
+            sa.or_(
+                sa.and_(
+                    assessments.c.trigger == "manual",
+                    assessments.c.reassessment_request_id.is_(None),
+                ),
+                linked_push,
+            ),
+        )
+    )
+    if repo_id:
+        eligible = eligible.where(assessments.c.repo_id == repo_id)
+    reviews = eligible.cte("reviews")
+    # Window includes reviews with zero findings. A later error never proves absence.
+    window: dict[str, Any] = {
+        "partition_by": reviews.c.repo_id,
+        "order_by": (reviews.c.created_at.desc(), reviews.c.id.desc()),
+    }
+    ranked = sa.select(
+        reviews,
+        sa.func.first_value(reviews.c.id).over(**window).label("latest_id"),
+        sa.func.first_value(reviews.c.commit_sha).over(**window).label("latest_sha"),
+        sa.func.first_value(reviews.c.complete).over(**window).label("latest_complete"),
+    ).cte("ranked")
+    rows = conn.execute(
         sa.select(
             findings.c.id,
             findings.c.doc,
             findings.c.status,
-            assessments.c.repo_id,
-            assessments.c.id.label("assessment_id"),
-            assessments.c.commit_sha,
-            assessments.c.created_at.label("assessed_at"),
+            _validation().label("outcome"),
+            ranked.c.repo_id,
+            ranked.c.latest_id,
+            ranked.c.latest_sha,
+            ranked.c.latest_complete,
+            ranked.c.id.label("assessment_id"),
         )
-        .join(assessments, assessments.c.id == findings.c.assessment_id)
-        .where(findings.c.project_id == project_id)
-        .where(assessments.c.state == "COMPLETED")
-        .order_by(assessments.c.created_at.desc())
-    )
-    if repo_id:
-        q = q.where(assessments.c.repo_id == repo_id)
-    rows = conn.execute(q).mappings().all()
-    latest_check: dict[str, Any] = {}
-    keys_in_latest: dict[str, set[str]] = {}
-    for r in rows:
-        latest_check.setdefault(r["repo_id"], r["assessment_id"])
-    newest = {
-        repo: conn.execute(
-            sa.select(assessments.c.id, assessments.c.commit_sha, assessments.c.created_at)
-            .where(assessments.c.repo_id == repo, assessments.c.state == "COMPLETED")
-            .order_by(assessments.c.created_at.desc())
-            .limit(1)
-        ).first()
-        for repo in latest_check
-    }
-    for r in rows:
-        if newest[r["repo_id"]] is not None and r["assessment_id"] == newest[r["repo_id"]].id:
-            keys_in_latest.setdefault(r["repo_id"], set()).add(finding_key(r["repo_id"], r["doc"]))
+        .join(ranked, ranked.c.id == findings.c.assessment_id)
+        .where(findings.c.project_id == project_id, ranked.c.complete)
+        .order_by(
+            ranked.c.created_at.desc(),
+            ranked.c.id.desc(),
+            findings.c.created_at.desc(),
+            findings.c.id.desc(),
+        )
+    ).mappings()
     seen: set[tuple[str, str]] = set()
     out: list[dict[str, Any]] = []
     for r in rows:
         key = finding_key(r["repo_id"], r["doc"])
-        if (r["repo_id"], key) in seen or r["status"] in ("refuted", "accepted_risk", "closed"):
+        if (r["repo_id"], key) in seen:
             continue
         seen.add((r["repo_id"], key))
-        last = newest[r["repo_id"]]
-        still = key in keys_in_latest.get(r["repo_id"], set())
+        evidence = evidence_state(r["status"], r["outcome"])
+        if evidence in ("refuted", "closed"):
+            continue
+        current = r["latest_id"] == r["assessment_id"]
+        still = current or not r["latest_complete"]
         kind = finding_kind(conn, r["id"])
         out.append(
             {
@@ -268,13 +446,20 @@ def problems(conn: Connection, project_id: str, repo_id: str | None = None) -> l
                 "title": r["doc"].get("title"),
                 "kind": kind,
                 "severity": (r["doc"].get("severity") or {}).get("level"),
-                **plain_words(kind, r["doc"]),
+                "evidence_state": evidence,
+                **plain_words(kind, r["doc"], evidence),
                 "state": "open" if still else "fixed",
                 "fixed_in": None
                 if still
-                else {"assessment_id": last.id, "commit_sha": last.commit_sha},
-                "fixable": kind in FIXABLE,
-                "fix": _latest_fix(conn, r["repo_id"], key),
+                else {"assessment_id": r["latest_id"], "commit_sha": r["latest_sha"]},
+                "fixable": current
+                and kind in FIXABLE
+                and r["doc"].get("kind") == "security"
+                and (
+                    evidence == "confirmed"
+                    or (r["status"] == "hypothesis" and r["outcome"] is None)
+                ),
+                "fix": _latest_fix(conn, r["repo_id"], key, r["id"]),
             }
         )
     out.sort(key=lambda p: (p["state"] != "open", not p["fixable"]))
@@ -289,29 +474,37 @@ def problem_for(conn: Connection, finding_id: str) -> dict[str, Any] | None:
     ).first()
     if row is None:
         return None
-    doc = conn.execute(sa.select(findings.c.doc).where(findings.c.id == finding_id)).scalar_one()
-    key = finding_key(row.repo_id, doc)
-    return next(
-        (p for p in problems(conn, row.project_id, row.repo_id) if p["key"] == key),
-        {
-            "key": key,
-            "finding_id": finding_id,
-            "repo_id": row.repo_id,
-            "title": doc.get("title"),
-            "kind": finding_kind(conn, finding_id),
-            **plain_words(finding_kind(conn, finding_id), doc),
-            "state": "open",
-            "fixed_in": None,
-            "fixable": finding_kind(conn, finding_id) in FIXABLE,
-            "fix": _latest_fix(conn, row.repo_id, key),
-        },
-    )
+    doc, status, outcome = conn.execute(
+        sa.select(findings.c.doc, findings.c.status, _validation()).where(
+            findings.c.id == finding_id
+        )
+    ).one()
+    for item in problems(conn, row.project_id, row.repo_id):
+        if item["finding_id"] == finding_id:
+            return item
+    # Never borrow a newer sighting's evidence or action for an older detail page.
+    kind = finding_kind(conn, finding_id)
+    evidence = evidence_state(status, outcome)
+    return {
+        "key": finding_key(row.repo_id, doc),
+        "finding_id": finding_id,
+        "repo_id": row.repo_id,
+        "title": doc.get("title"),
+        "kind": kind,
+        "severity": (doc.get("severity") or {}).get("level"),
+        "evidence_state": evidence,
+        **plain_words(kind, doc, evidence),
+        "state": "open",
+        "fixed_in": None,
+        "fixable": False,
+        "fix": None,
+    }
 
 
 # --------------------------------------------------------------------------- Fix it
 
 
-ABANDONED = "Ari stopped working on this fix before it finished. Press Fix it to try again."
+ABANDONED = "Ari stopped working on this fix before it finished. Retry the candidate test."
 
 
 def _open_request(conn: Connection, repo_id: str, key: str) -> Any:
@@ -359,6 +552,7 @@ def request_fix(conn: Connection, finding_id: str, user_id: str) -> dict[str, An
     kind = finding_kind(conn, finding_id)
     if kind not in FIXABLE:
         raise FixError("Ari can't write this fix itself yet. The details explain what to change.")
+    _check_request(conn, row["project_id"], row["repo_id"], user_id, finding_id)
     key = finding_key(row["repo_id"], row["doc"])
     existing = _open_request(conn, row["repo_id"], key)
     if existing is not None and _abandoned(conn, existing):
@@ -370,6 +564,10 @@ def request_fix(conn: Connection, finding_id: str, user_id: str) -> dict[str, An
         )
         _log("fix.abandoned", fix_id=existing["id"], state=existing["state"])
         existing = _open_request(conn, row["repo_id"], key)
+    if existing is not None and existing["finding_id"] != finding_id:
+        raise FixError(
+            "A previous review has a request for this item. Check that request before retrying."
+        )
     if existing is not None and existing["state"] not in ("drafted", "proven"):
         # idempotent: a second click returns the request in progress or the PR it opened
         return _fix_json(existing)  # type: ignore[return-value]
@@ -382,7 +580,12 @@ def request_fix(conn: Connection, finding_id: str, user_id: str) -> dict[str, An
         conn.execute(
             sa.update(fix_requests)
             .where(fix_requests.c.id == fix_id)
-            .values(state="queued", message="Waiting for a worker.", updated_at=utcnow())
+            .values(
+                state="queued",
+                requested_by=user_id,
+                message="Waiting for a worker.",
+                updated_at=utcnow(),
+            )
         )
     else:
         fix_id = f"fix_{ulid()}"
@@ -662,7 +865,7 @@ def _check_proof_server(proof: str, own: list[str], strict: bool) -> None:
         except Exception as exc:  # not cached: the server may be back on the next request
             log.warning("fix proof server check failed: %s", type(exc).__name__)
             raise FixError(
-                "Ari could not check its isolated database for testing fixes. Try Fix it again "
+                "Ari could not check its isolated database for testing fixes. Retry the candidate test "
                 "later."
             ) from exc
     with _GUARD_LOCK:
@@ -968,7 +1171,7 @@ def _verify_branch(
     )  # fmt: skip
     mismatch = FixError(
         f"Your repository already has a branch named {branch} with different changes, so Ari "
-        "did not open a pull request. Delete that branch and press Fix it again."
+        "did not open a pull request. Review the existing branch before retrying."
     )
     try:
         changed = _git("-C", str(repo_dir), "diff", "--name-only", "--no-renames", base_sha, ref)
@@ -986,10 +1189,10 @@ def _verify_branch(
         raise mismatch from exc
 
 
-def _open_pr(repo: Any, commit_sha: str, branch: str, pr: Any) -> str:
+def _open_pr(repo: Any, commit_sha: str, branch: str, pr: Any, recheck: Callable[[], None]) -> str:
     from backend.checkouts import _locked, auth_env, fetch_commit
     from backend.connection_guard import github_write
-    from backend.delivery import push_patch
+    from backend.delivery import default_tip_state, push_patch
     from backend.github import GitHubApp
 
     s = get_settings()
@@ -1002,9 +1205,24 @@ def _open_pr(repo: Any, commit_sha: str, branch: str, pr: Any) -> str:
         token = app.installation_token(iid, write=True, repository=full_name.split("/", 1)[1])
     repo_dir = s.security_workdir / "repos" / f"{repo['id']}.git"
     message = f"{pr.title}\n\nOpened by Ari after the fix was proven on a throwaway database."
+
     with _locked(repo_dir):
+        _, relation = default_tip_state(
+            repo_dir,
+            full_name,
+            str(repo["default_branch"]),
+            _new_file_diff(pr.files),
+            token,
+            base_sha=commit_sha,
+            github_web_url=s.github_web_url,
+        )
+        if relation != "same":
+            raise FixError(
+                "The default branch changed. Review its latest commit before proposing changes."
+            )
         fetch_commit(repo_dir, full_name, commit_sha, token, github_web_url=s.github_web_url)
         with github_write(str(repo["id"]), iid):
+            recheck()
             push_patch(
                 repo_dir, full_name, commit_sha, _new_file_diff(pr.files), token, message, branch,
                 github_web_url=s.github_web_url,
@@ -1012,6 +1230,7 @@ def _open_pr(repo: Any, commit_sha: str, branch: str, pr: Any) -> str:
         remote = f"{s.github_web_url.rstrip('/')}/{full_name}.git"
         _verify_branch(repo_dir, remote, auth_env(token), branch, commit_sha, dict(pr.files))
     with github_write(str(repo["id"]), iid):
+        recheck()
         return app.open_pull_request(
             iid,
             full_name,
@@ -1053,18 +1272,34 @@ def run_fix(fix_id: str, *, last_attempt: bool = False) -> dict[str, Any]:
     commit = str(finding["commit_sha"])
     branch = ""
     try:
-        _set(fix_id, "drafting", "Writing the fix from your migrations.")
+
+        def recheck() -> None:
+            with transaction() as current:
+                _check_request(
+                    current,
+                    fix["project_id"],
+                    fix["repo_id"],
+                    fix["requested_by"],
+                    fix["finding_id"],
+                )
+
+        recheck()
+        _set(fix_id, "drafting", "Drafting a candidate from your migrations.")
         with tempfile.TemporaryDirectory(prefix="ari-fix-") as tmp:
             root = Path(tmp)
             _extract(fix["repo_id"], commit, root)
-            _set(fix_id, "proving", "Testing the fix on a throwaway copy of your database.")
+            _set(
+                fix_id,
+                "proving",
+                "Testing a candidate on isolated sample rows built from migrations.",
+            )
             drafted, proof = _prove(root, str(kind), table)
         if proof is None:
             _set(
                 fix_id,
                 "drafted",
-                "Ari wrote the fix but this server has no isolated database to prove it on, so "
-                "it did not open a pull request. You can copy the migration below.",
+                "Ari drafted a candidate but this server has no isolated database to test it on, so "
+                "it did not open a pull request. Review and test the draft before use.",
                 files={drafted.path: drafted.sql},
             )
             return {"state": "drafted"}
@@ -1093,8 +1328,8 @@ def run_fix(fix_id: str, *, last_attempt: bool = False) -> dict[str, Any]:
             _set(
                 fix_id,
                 "proven",
-                "The fix is proven. Connect the repository through the Ari GitHub App and press "
-                "Fix it again to get it as a pull request, or copy the migration below.",
+                "The candidate passed isolated tests. Connect the repository through the Ari GitHub App "
+                "and retry to request a pull request.",
                 proof=proof_json,
                 files=pr.files,
             )
@@ -1107,11 +1342,12 @@ def run_fix(fix_id: str, *, last_attempt: bool = False) -> dict[str, Any]:
             files=pr.files,
             branch=branch,
         )
-        url = _open_pr(repo, commit, branch, pr)
+        recheck()
+        url = _open_pr(repo, commit, branch, pr, recheck)
         _set(
             fix_id,
             "pr_opened",
-            "Pull request opened. Merge it, and Ari re-checks on the push.",
+            "Pull request opened. Review the change and run another check after merging.",
             pr_url=url,
         )
     except _Superseded:
@@ -1128,7 +1364,7 @@ def run_fix(fix_id: str, *, last_attempt: bool = False) -> dict[str, Any]:
                     fix_id,
                     "failed",
                     "GitHub did not answer after several tries, so no pull request was opened. "
-                    "Press Fix it to try again.",
+                    "Retry the candidate test.",
                 )
                 raise  # the job ends dead; the request already says what happened
             _set(fix_id, "queued", "GitHub did not answer. Ari will try again shortly.")
@@ -1149,7 +1385,7 @@ def run_fix(fix_id: str, *, last_attempt: bool = False) -> dict[str, Any]:
         _set(
             fix_id,
             "failed",
-            "Something went wrong on Ari's side while making this fix. Try Fix it again.",
+            "Something went wrong on Ari's side while making this fix. Retry the candidate test.",
         )
         raise PermanentJobError(ErrorCode.INTERNAL, "fix failed") from exc
     with transaction() as conn:

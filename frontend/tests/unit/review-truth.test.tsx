@@ -50,3 +50,16 @@ it('offers recovery from a failed status lookup without starting another run', a
   expect(await screen.findByText(/contact expired/)).toBeTruthy();
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+it.each(['policy_allows_all', 'rls_disabled', 'public_bucket', 'service_role_in_client', null])('calibrates detail for %s even with categorical legacy prose', kind => {
+  const problem = { kind, what: 'Anyone can edit every row', why: 'A stranger saw private data' };
+  for (const status of ['hypothesis', 'inconclusive', 'refuted']) {
+    const copy = evidenceSummary(status, null, problem);
+    expect(copy.what).not.toBe(problem.what);
+    expect(copy.why).not.toBe(problem.why);
+    expect(copy.heading).not.toContain('leaked');
+  }
+  if (kind === 'policy_allows_all') expect(evidenceSummary('hypothesis', null, problem).why).toMatch(/row owner/);
+  expect(evidenceSummary('validated', 'confirmed', problem).heading).toBe('What the test confirmed');
+  expect(evidenceSummary('validated', 'refuted', problem).heading).toBe('Not reproduced');
+});

@@ -1,10 +1,11 @@
 'use client';
+import { collapseFindings } from '@/lib/findings';
 import { ReviewActivity } from '@/components/review-activity';
 
 import type { Finding, SeverityLevel } from '@hackatl/frontend-transport';
 import Link from 'next/link';
 import { ChecksChart } from '@/components/checks-chart';
-import { FixPath, fixInProgress, pathStops, ProblemsSection } from '@/components/fix-path';
+import { deliveryCopy, settledProblems, FixPath, pathStops, ProblemsSection } from '@/components/fix-path';
 import { PillarLoopSection, ProjectJourney } from '@/components/project-progress';
 import { useProject } from '@/components/project';
 import { Async, Badge, Empty, ErrorState, Loading, PageTitle, Panel, Time } from '@/components/ui';
@@ -19,17 +20,15 @@ export default function ProjectOverview() {
   const { project, selectedRepo } = useProject();
   const repoId = selectedRepo?.id;
   const assessments = useResource(`asm:${project.id}:${repoId}`, signal => api().assessments(project.id, { signal, ...(repoId ? { repoId } : {}) }), 5000);
-  const findings = useResource(`fnd:${project.id}:${repoId}`, signal => api().findings(project.id, { signal, dedupe: true, ...(repoId ? { repoId } : {}) }), 10000);
-  // Re-read whenever a check of this repository finishes, so new problems and "Proven fixed"
-  // appear without a reload; poll while a fix is being written.
+  // Invalidate both evidence sources together when the completed review set changes.
   const lastChecked = assessments.status === 'ready'
     ? assessments.data.items.filter(a => a.repo_id === repoId && a.state === 'COMPLETED').map(a => a.id).sort().join(',')
     : 'loading';
+  const findings = useResource(`fnd:${project.id}:${repoId}:${lastChecked}`, signal => api().findings(project.id, { signal, dedupe: true, ...(repoId ? { repoId } : {}) }), 10000);
   const problems = useResource(
     repoId ? `problems:${project.id}:${repoId}:${lastChecked}` : null,
     signal => api().problems(project.id, { signal, ...(repoId ? { repoId } : {}) }),
-    4000,
-    list => list.items.some(p => fixInProgress(p.fix)),
+    10000,
   );
   const scopes = useResource(`scopes:${project.id}`, signal => api().scopes(project.id, { signal }));
   const snapshots = useResource(
@@ -39,11 +38,14 @@ export default function ProjectOverview() {
       : Promise.resolve({ items: [], next_cursor: null }),
   );
 
+  const delivery = useResource(`delivery:${project.id}`, signal => api().deliveryAuthority(project.id, { signal }), 30000);
+  const ready = assessments.status === 'ready' && findings.status === 'ready'
+    && assessments.refreshError == null && findings.refreshError == null;
   const latest = assessments.status === 'ready' ? assessments.data.items.find(a => a.repo_id === repoId) : undefined;
   const stops = pathStops({
     connected: !!selectedRepo,
     assessments: assessments.status === 'ready' && selectedRepo ? assessments.data.items.filter(a => a.repo_id === selectedRepo.id) : null,
-    problems: problems.status === 'ready' ? problems.data : null,
+    problems: settledProblems(problems, ready),
   });
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -51,14 +53,15 @@ export default function ProjectOverview() {
       <FixPath stops={stops} />
       {selectedRepo && (
         <section aria-labelledby="stranger-heading" className="flex min-w-0 flex-col gap-3">
-          <h2 id="stranger-heading" className="text-xl font-semibold tracking-tight">What a stranger can see</h2>
+          <h2 id="stranger-heading" className="text-xl font-semibold tracking-tight">Review evidence</h2>
           <p className="max-w-prose text-sm text-muted">
-            Ari reads your code the way an attacker would and lists what anyone on the internet could read or change. Press Fix it and Ari writes the change, tests it on a throwaway database and opens a pull request.
+            {deliveryCopy(delivery.status === 'ready' && !delivery.refreshError ? delivery.data : null)}
           </p>
           {assessments.refreshError != null ? <p role="alert">Showing saved results. Couldn’t refresh reviews.</p> :
             latest && !['FAILED', 'CANCELLED', 'COMPLETED', 'BUDGET_EXHAUSTED'].includes(latest.state) && <ReviewActivity id={latest.id} />}
-          <ProblemsSection resource={problems} projectId={project.id} repoId={selectedRepo.id} canFix />
-          <p className="text-sm text-muted">Is your app already live? <Link className="text-brand hover:underline" href={`/projects/${project.id}/live?repo=${encodeURIComponent(selectedRepo.id)}`}>Check the live site from the outside</Link>.</p>
+          {findings.refreshError != null && <p role="alert">Couldn’t refresh findings. Review actions are paused.</p>}
+          <ProblemsSection resource={problems} projectId={project.id} repoId={selectedRepo.id} canFix={ready && latest?.state === 'COMPLETED' && !latest.error} />
+          <p className="text-sm text-muted">Repository checks cover manual reviews and default-branch pushes. They cannot confirm live access. <Link className="text-brand hover:underline" href={`/projects/${project.id}/live?repo=${encodeURIComponent(selectedRepo.id)}`}>View live check availability</Link>.</p>
         </section>
       )}
       {!selectedRepo ? (
@@ -73,11 +76,11 @@ export default function ProjectOverview() {
                 <Async resource={snapshots} label="saved snapshots">
                   {snapshotPage => {
                     const repoAssessments = assessmentPage.items.filter(assessment => assessment.repo_id === selectedRepo.id);
-                    const repoFindings = findingPage.items;
+                    const repoFindings = collapseFindings(findingPage.items);
                     const analytics = repoAnalytics({
                       repoId: selectedRepo.id,
                       assessments: assessmentPage.items,
-                      findings: findingPage.items,
+                      findings: repoFindings,
                       now: new Date(),
                     });
                     const activeScopeCount = scopes.status === 'ready'
@@ -105,6 +108,9 @@ export default function ProjectOverview() {
                       <summary>Activity and history</summary>
                       <div className="mt-4 flex min-w-0 flex-col gap-6">
                         <section aria-label="Project summary" className="min-w-0" data-testid="project-summary">
+                          {findingPage.items.length > repoFindings.length && (
+                            <p className="mb-2 text-sm text-muted">{findingPage.items.length} loaded records grouped into {repoFindings.length} items by title and evidence tab.</p>
+                          )}
                           {scopes.status === 'loading' ? <Loading label="Loading project summary" /> : (
                             <>
                               <h2 className="text-xl font-semibold tracking-tight">{summary.headline}</h2>
@@ -156,7 +162,7 @@ export default function ProjectOverview() {
                           {analytics.medianDurationMs === null && <p className="mt-2 text-sm text-muted">No completed checks yet</p>}
                         </Panel>
                         <Panel title="Top open findings">
-                          {analytics.topOpen.length === 0 ? <Empty>No open findings for this repository.</Empty> : (
+                          {analytics.topOpen.length === 0 ? <Empty>No confirmed open findings in this list. Check Not proven for unresolved results.</Empty> : (
                             <ul className="divide-y divide-line">
                               {analytics.topOpen.map(finding => <FindingRow key={finding.id} finding={finding} projectId={project.id} repoId={selectedRepo.id} />)}
                             </ul>
