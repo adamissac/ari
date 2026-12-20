@@ -1,6 +1,6 @@
 'use client';
 
-import type { Assessment, FixRequest, Problem, ProblemList } from '@hackatl/frontend-transport';
+import type { DeliveryAuthority, Assessment, FixRequest, Problem, ProblemList } from '@hackatl/frontend-transport';
 import Link from 'next/link';
 import { useState } from 'react';
 import { Term } from '@/components/term';
@@ -9,12 +9,25 @@ import { api } from '@/lib/api';
 import { shortSha } from '@/lib/format';
 import type { Resource } from '@/lib/use-resource';
 
-/**
- * The product in one line: connect → what a stranger can see → fix it → proven fixed.
- * Each stop is a real state read from the API, never a decoration.
- */
+// Older servers lack the evidence and permission fields. Fail closed on those responses.
+type EvidenceProblem = Problem & { evidence_state?: string; can_request?: boolean; incomplete_review?: boolean; previous_observation?: boolean };
 
+export function deliveryCopy(authority: DeliveryAuthority | null): string {
+  if (!authority) return 'Automatic delivery status unavailable. Check Settings before relying on it.';
+  if (authority.state !== 'active' || authority.effective_mode === 'manual') {
+    return authority.state === 'manual' ? 'Manual mode. Review proposed changes yourself.' : 'Automatic delivery is inactive. Check owner authorization in Settings.';
+  }
+  if (authority.effective_mode === 'auto' && authority.direct_commits_allowed) {
+    return 'Auto-commit can apply eligible verified changes directly. Check the commit before deploying.';
+  }
+  return authority.configured_mode === 'auto'
+    ? 'Direct commits are disabled here. Eligible verified changes can open pull requests.'
+    : 'Eligible verified changes can open pull requests for review.';
+}
 
+export function settledProblems(resource: Resource<ProblemList>, ready: boolean) {
+  return ready && resource.status === 'ready' && resource.refreshError == null ? resource.data : null;
+}
 
 type StopState = 'done' | 'now' | 'later' | 'alert';
 interface Stop { title: string; detail: string; state: StopState }
@@ -27,6 +40,7 @@ export function pathStops({ connected, assessments, problems }: {
   const latest = assessments?.[0];
   const checked = assessments?.some(a => a.state === 'COMPLETED') ?? false;
   const open = problems?.open ?? 0;
+  const confirmed = problems?.items.filter((p: EvidenceProblem) => p.state === 'open' && p.evidence_state === 'confirmed').length ?? 0;
   const fixed = problems?.fixed ?? 0;
   const prs = problems?.items.filter(p => p.fix?.pr_url).length ?? 0;
   return [
@@ -34,22 +48,23 @@ export function pathStops({ connected, assessments, problems }: {
     {
       title: 'Repository review',
       detail: !assessments ? 'Review status unavailable.'
+        : latest?.error ? 'The latest review recorded an error.'
         : latest && latest.state !== 'COMPLETED' ? 'Last recorded state: ' + latest.state.toLowerCase().replaceAll('_', ' ') + '.'
         : !checked ? 'Not checked yet.'
         : !problems ? 'Results unavailable.'
-        : open === 0 ? 'No open problems reported.'
-        : `${open} open ${open === 1 ? 'problem' : 'problems'}.`,
-      state: !connected ? 'later' : !checked || !problems || latest?.state !== 'COMPLETED' ? 'now' : open > 0 ? 'alert' : 'done',
+        : open === 0 ? 'No current items reported. Coverage may be incomplete.'
+        : `${confirmed} confirmed · ${open - confirmed} not proven.`,
+      state: !connected ? 'later' : !checked || !problems || latest?.error || latest?.state !== 'COMPLETED' ? 'now' : confirmed > 0 ? 'alert' : 'now',
     },
     {
-      title: 'Fix it',
-      detail: prs > 0 ? `${prs} fix ${prs === 1 ? 'pull request' : 'pull requests'} opened.` : open > 0 ? 'Press Fix it on a problem below.' : 'Nothing to fix yet.',
+      title: 'Next step',
+      detail: prs > 0 ? `${prs} fix ${prs === 1 ? 'pull request' : 'pull requests'} opened.` : open > 0 ? 'Review the evidence and available actions.' : 'Review results when available.',
       state: prs > 0 ? 'done' : open > 0 ? 'now' : 'later',
     },
     {
-      title: 'Proven fixed',
-      detail: fixed > 0 ? `${fixed} proven fixed by a fresh check.` : 'Merge the fix; Ari re-checks on the push.',
-      state: fixed > 0 ? 'done' : 'later',
+      title: 'Recheck',
+      detail: fixed > 0 ? `${fixed} no longer flagged in the latest review.` : 'Run a fresh review after changes.',
+      state: fixed > 0 ? 'now' : 'later',
     },
   ];
 }
@@ -72,13 +87,13 @@ export function FixPath({ stops }: { stops: Stop[] }) {
 
 const FIX_WORDS: Record<FixRequest['state'], string> = {
   queued: 'Starting',
-  drafting: 'Writing the fix',
-  proving: 'Testing the fix',
+  drafting: 'Drafting a candidate',
+  proving: 'Testing a candidate',
   opening_pr: 'Opening the pull request',
   pr_opened: 'Pull request opened',
-  drafted: 'Fix written, not opened',
-  proven: 'Fix proven, not opened',
-  failed: 'Fix did not work',
+  drafted: 'Untested draft · no pull request',
+  proven: 'Sandbox tests passed · no pull request',
+  failed: 'Candidate request stopped',
 };
 const WORKING = new Set<FixRequest['state']>(['queued', 'drafting', 'proving', 'opening_pr']);
 
@@ -87,14 +102,16 @@ export function fixInProgress(fix: FixRequest | null | undefined): boolean {
 }
 
 /** The single action on a problem, and what happened to it. */
-export function FixAction({ problem, canFix, onChange }: { problem: Problem; canFix: boolean; onChange: () => void }) {
+export function FixAction({ problem, canFix, onChange }: { problem: EvidenceProblem; canFix: boolean; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const eligible = problem.evidence_state === 'confirmed' || problem.evidence_state === 'unproven';
+  if (!eligible) return <p className="text-sm text-muted">Review the recorded evidence before taking action.</p>;
   const fix = problem.fix;
   if (problem.state === 'fixed') {
     return (
-      <p className="problem-status is-fixed" data-testid="problem-fixed">
-        <span aria-hidden="true">✓ </span><Term t="proven_fixed">Proven fixed</Term>
+      <p className="problem-status" data-testid="problem-fixed">
+        No longer flagged
         {problem.fixed_in && <span className="text-muted"> in <span className="font-mono">{shortSha(problem.fixed_in.commit_sha)}</span></span>}
       </p>
     );
@@ -124,18 +141,21 @@ export function FixAction({ problem, canFix, onChange }: { problem: Problem; can
       {fix?.message && !fix.pr_url && <p className="max-w-prose text-sm text-muted">{fix.message}</p>}
       {fix?.proof && (
         <p className="text-sm text-muted" data-testid="fix-proof">
-          {fix.proof.proven ? 'Tested on a throwaway copy of your database: another user can no longer read or change these rows.' : 'The test on a throwaway database did not pass.'}
+          {fix.proof.proven ? 'The candidate passed the isolated access tests. Live access has not been verified.' : 'The test on a throwaway database did not pass.'}
         </p>
       )}
-      {problem.fixable && canFix && !working && fix?.state !== 'pr_opened' && (
+      {problem.fixable && canFix && problem.can_request === true && !working && fix?.state !== 'pr_opened' && (
+        <>
+        <p className="text-sm text-muted">This separate owner request can open a pull request only if sandbox tests reproduce the issue and verify the change. It never auto-commits.</p>
         <Button variant="primary" onClick={() => void ask()} disabled={busy} data-testid="fix-it">
-          {busy ? 'Starting…' : again ? 'Try Fix it again' : 'Fix it'}
+          {busy ? 'Starting…' : again ? 'Retry candidate test' : 'Test a candidate'}
         </Button>
+        </>
       )}
-      {problem.fixable && !canFix && !fix && <p className="text-sm text-muted">Only a project owner can press Fix it.</p>}
-      {!problem.fixable && <p className="text-sm text-muted">Ari can&apos;t write this fix by itself yet. Open the problem for the steps.</p>}
+      {problem.fixable && (!canFix || problem.can_request !== true) && !fix && <p className="text-sm text-muted">Requires a project owner, a connected repository and active sandbox approval. Check deployment permissions.</p>}
+      {!problem.fixable && <p className="text-sm text-muted">Review the evidence manually. No automatic action is available here.</p>}
       {fix?.files && !fix.pr_url && <FixFiles files={fix.files} />}
-      {error !== null && <ErrorState error={error} context="Fix it did not start" />}
+      {error !== null && <ErrorState error={error} context="Candidate request failed" />}
     </div>
   );
 }
@@ -154,14 +174,16 @@ function FixFiles({ files }: { files: Record<string, string> }) {
   );
 }
 
-export function ProblemRow({ problem, href, canFix, onChange }: { problem: Problem; href: string; canFix: boolean; onChange: () => void }) {
+export function ProblemRow({ problem, href, canFix, onChange }: { problem: EvidenceProblem; href: string; canFix: boolean; onChange: () => void }) {
   return (
     <li className="problem-row" data-state={problem.state} data-testid="problem">
       <div className="min-w-0">
+        {problem.incomplete_review && problem.previous_observation &&
+          <p data-testid="previous-evidence" className="text-sm text-warn">Earlier observation · no complete recheck</p>}
         <p className="problem-what">
-          <Link href={href} className="hover:underline">{problem.what}</Link>
+          <Link href={href} className="hover:underline">{problem.evidence_state === 'confirmed' || problem.evidence_state === 'unproven' ? problem.what : 'Review evidence unavailable'}</Link>
         </p>
-        <p className="problem-why">{problem.why}</p>
+        <p className="problem-why">{problem.evidence_state === 'confirmed' || problem.evidence_state === 'unproven' ? problem.why : 'Open the finding to check its status.'}</p>
       </div>
       <FixAction problem={problem} canFix={canFix} onChange={onChange} />
     </li>
@@ -174,13 +196,17 @@ export function ProblemsSection({ resource, projectId, repoId, canFix }: {
   repoId: string;
   canFix: boolean;
 }) {
-  if (resource.status === 'loading') return <Loading label="Loading what a stranger can see" />;
+  if (resource.status === 'loading') return <Loading label="Loading review evidence" />;
   if (resource.status === 'error') return <ErrorState error={resource.error} onRetry={resource.reload} context="Could not load problems" />;
+  if (resource.refreshError != null) return <ErrorState error={resource.refreshError} onRetry={resource.reload} context="Could not refresh problems" />;
   const { items } = resource.data;
   if (items.length === 0) {
-    return <p className="empty-state rounded-lg border border-dashed border-control/60 px-4 py-8 text-center text-sm text-muted" data-testid="problems-empty">No problems yet. Ari lists here anything a stranger could read or change, as soon as a check finishes.</p>;
+    return <p className="empty-state rounded-lg border border-dashed border-control/60 px-4 py-8 text-center text-sm text-muted" data-testid="problems-empty">No items reported by completed reviews. This does not verify live access.</p>;
   }
   return (
+    <>
+    {items.some((p: EvidenceProblem) => p.incomplete_review) &&
+      <p role="status" className="text-sm text-warn" data-testid="incomplete-review">Review incomplete. Saved evidence is shown. A missing result does not prove a repair.</p>}
     <ul className="problem-list" data-testid="problems">
       {items.map(p => (
         <ProblemRow
@@ -192,5 +218,6 @@ export function ProblemsSection({ resource, projectId, repoId, canFix }: {
         />
       ))}
     </ul>
+    </>
   );
 }

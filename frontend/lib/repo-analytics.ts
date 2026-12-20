@@ -1,5 +1,5 @@
 import type { Assessment, Finding, SeverityLevel } from '@hackatl/frontend-transport';
-import { findingGroup } from '@/lib/findings';
+import { findingBucket, findingGroup } from '@/lib/findings';
 
 const FAILED = new Set(['FAILED', 'CANCELLED', 'BUDGET_EXHAUSTED']);
 const SEVERITY_ORDER: Record<SeverityLevel | 'unassessed', number> = {
@@ -70,7 +70,7 @@ export function repoAnalytics({
 
   for (const finding of repoFindings) {
     const group = findingGroup(finding.status);
-    if (group !== 'hypothesis') statusCounts[group]++;
+    if (group !== 'hypothesis' && findingBucket(finding.status) !== 'inconclusive') statusCounts[group]++;
     bySeverity[finding.severity?.level ?? 'unassessed']++;
   }
 
@@ -82,15 +82,15 @@ export function repoAnalytics({
     const date = new Date(assessment.created_at).toISOString().slice(0, 10);
     const index = dayIndexes.get(date);
     if (index === undefined) continue;
-    checksPerDay[index]![outcome(assessment.state)]++;
+    checksPerDay[index]![outcome(assessment.error ? 'FAILED' : assessment.state)]++;
   }
 
   const durations = repoAssessments
-    .filter(assessment => assessment.state === 'COMPLETED' && assessment.completed_at !== null)
+    .filter(assessment => assessment.state === 'COMPLETED' && !assessment.error && assessment.completed_at !== null)
     .map(assessment => Date.parse(assessment.completed_at!) - Date.parse(assessment.created_at))
     .filter(duration => Number.isFinite(duration) && duration >= 0);
   const topOpen = repoFindings
-    .filter(finding => findingGroup(finding.status) === 'open')
+    .filter(finding => findingBucket(finding.status) === 'confirmed')
     .sort((a, b) =>
       SEVERITY_ORDER[b.severity?.level ?? 'unassessed'] - SEVERITY_ORDER[a.severity?.level ?? 'unassessed']
       || b.updated_at.localeCompare(a.updated_at),
@@ -98,7 +98,7 @@ export function repoAnalytics({
     .slice(0, 5);
 
   return {
-    commitsChecked: new Set(repoAssessments.filter(a => a.state === 'COMPLETED').map(assessment => assessment.commit_sha).filter(Boolean)).size,
+    commitsChecked: new Set(repoAssessments.filter(a => a.state === 'COMPLETED' && !a.error).map(assessment => assessment.commit_sha).filter(Boolean)).size,
     checksRun: repoAssessments.length,
     openFindings: statusCounts.open,
     fixesVerified: statusCounts.fixed,

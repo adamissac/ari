@@ -63,7 +63,7 @@ it('lists a finding repeated across commits once and marks the one waiting for a
   state.approvals = [{ id: 'apv-1', subject_type: 'remediation', subject_id: 'fnd-new', status: 'pending' }];
   render(<FindingsPage />);
   expect(screen.getByRole('tab', { name: /Needs a fix/ }).textContent).toBe('Needs a fix1');
-  expect(screen.getByTestId('finding-repeats').textContent).toBe('also on 2 earlier reviews');
+  expect(screen.getByTestId('finding-repeats').textContent).toBe('2 more records');
   expect(screen.getByTestId('finding-group-breakdown').textContent).toContain('1 waiting for your approval before Ari writes the fix');
   expect(screen.getAllByText('Waiting for your approval').length).toBeGreaterThan(0);
 });

@@ -42,10 +42,10 @@ export default function FindingPage() {
         const patchItems = patches.status === 'ready' ? patches.data.items : null;
         const last = patchItems?.[patchItems.length - 1];
         const patchNote = patches.status === 'error' ? 'Could not load the patch record' : patches.status === 'loading' ? 'Loading the patch record' : null;
-        const validation = of(d.records, 'validation_result')[0]?.outcome ?? null;
-        const summary = problem.status === 'ready' ? evidenceSummary(d.finding.status, validation, problem.data) : null;
+        const validation = of(d.records, 'validation_result').at(-1)?.outcome ?? null;
+        const summary = problem.status === 'ready' && problem.data.finding_id === id ? evidenceSummary(d.finding.status, validation, problem.data) : null;
         const story = findingStory({
-          title: d.finding.title,
+          title: summary?.what ?? 'Review the recorded evidence.',
           status: d.finding.status,
           severityRationale: d.finding.severity?.rationale ?? null,
           validationOutcome: validation,
@@ -55,7 +55,7 @@ export default function FindingPage() {
         return (
         <>
           <PageTitle
-            title={<span className="flex flex-wrap items-center gap-2">{d.finding.title} <Badge view={FINDING_STATUS[d.finding.status]} /></span>}
+            title={<span className="flex flex-wrap items-center gap-2">{d.finding.status === 'refuted' || validation === 'refuted' ? 'Not reproduced' : validation === 'confirmed' ? d.finding.title : 'Finding under review'} <Badge view={FINDING_STATUS[d.finding.status]} /></span>}
             subtitle={<>
               <Tag tone={d.finding.kind === 'security' ? 'bad' : 'info'}>{d.finding.kind}</Tag>{' '}
               <Mono>{d.finding.id}</Mono> · commit <Mono>{shortSha(d.finding.commit_sha)}</Mono> · from{' '}
@@ -64,13 +64,14 @@ export default function FindingPage() {
             </>}
           />
           <section className="problem-card" aria-label="In plain words" data-testid="problem-card">
-            {problem.status === 'ready' && summary ? (
+            {problem.status === 'ready' && problem.data.finding_id !== id ? <p role="alert">Evidence belongs to a different finding. Reload this page.</p> : problem.status === 'ready' && problem.refreshError != null ? <ErrorState error={problem.refreshError} onRetry={problem.reload} context="Could not refresh evidence" /> : problem.status === 'ready' && summary ? (
               <>
                 <h2 className="problem-card-label">{summary.heading}</h2>
                 <p className="problem-card-what">{summary.what}</p>
                 <h2 className="problem-card-label">Why it matters</h2>
                 <p className="problem-card-why">{summary.why}</p>
-                <div className="mt-4"><FixAction problem={problem.data} canFix onChange={problem.reload} /></div>
+                {d.finding.status !== 'refuted' && validation !== 'refuted' && problem.data.finding_id === id &&
+                  <div className="mt-4"><FixAction problem={problem.data} canFix onChange={problem.reload} /></div>}
               </>
             ) : problem.status === 'error'
               ? <ErrorState error={problem.error} onRetry={problem.reload} context="Could not load the plain summary" />
