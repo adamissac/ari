@@ -10,7 +10,7 @@ import { shortSha } from '@/lib/format';
 import type { Resource } from '@/lib/use-resource';
 
 // Older servers lack the evidence and permission fields. Fail closed on those responses.
-type EvidenceProblem = Problem & { evidence_state?: string; can_request?: boolean };
+type EvidenceProblem = Problem & { evidence_state?: string; can_request?: boolean; incomplete_review?: boolean; previous_observation?: boolean };
 
 export function deliveryCopy(authority: DeliveryAuthority | null): string {
   if (!authority) return 'Automatic delivery status unavailable. Check Settings before relying on it.';
@@ -178,6 +178,8 @@ export function ProblemRow({ problem, href, canFix, onChange }: { problem: Evide
   return (
     <li className="problem-row" data-state={problem.state} data-testid="problem">
       <div className="min-w-0">
+        {problem.incomplete_review && problem.previous_observation &&
+          <p data-testid="previous-evidence" className="text-sm text-warn">Earlier observation · no complete recheck</p>}
         <p className="problem-what">
           <Link href={href} className="hover:underline">{problem.evidence_state === 'confirmed' || problem.evidence_state === 'unproven' ? problem.what : 'Review evidence unavailable'}</Link>
         </p>
@@ -202,6 +204,9 @@ export function ProblemsSection({ resource, projectId, repoId, canFix }: {
     return <p className="empty-state rounded-lg border border-dashed border-control/60 px-4 py-8 text-center text-sm text-muted" data-testid="problems-empty">No items reported by completed reviews. This does not verify live access.</p>;
   }
   return (
+    <>
+    {items.some((p: EvidenceProblem) => p.incomplete_review) &&
+      <p role="status" className="text-sm text-warn" data-testid="incomplete-review">Review incomplete. Saved evidence is shown. A missing result does not prove a repair.</p>}
     <ul className="problem-list" data-testid="problems">
       {items.map(p => (
         <ProblemRow
@@ -213,5 +218,6 @@ export function ProblemsSection({ resource, projectId, repoId, canFix }: {
         />
       ))}
     </ul>
+    </>
   );
 }

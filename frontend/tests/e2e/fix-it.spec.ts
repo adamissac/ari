@@ -17,7 +17,7 @@ async function csrf(page: Page): Promise<string> {
   return ((await (await page.request.get(`${env('E2E_API')}/me`)).json()) as { csrf_token: string }).csrf_token;
 }
 
-test('sign up, see what a stranger can see, Fix it, merge, proven fixed', async ({ browser }) => {
+test('test an isolated candidate and distinguish partial review from resolution', async ({ browser }) => {
   test.setTimeout(420_000);
   const repoName = env('E2E_VIBE_REPO');
   const [org] = repoName.split('/');
@@ -43,7 +43,7 @@ test('sign up, see what a stranger can see, Fix it, merge, proven fixed', async 
   await expect(page.getByTestId('setup-first-check')).toContainText('started the first full check');
 
   // 3. What a stranger can see, in plain words.
-  await page.getByRole('link', { name: 'See what a stranger can see' }).click();
+  await page.getByRole('link', { name: 'Open Overview' }).click();
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   const notes = page.getByTestId('problem').filter({ hasText: 'Not proven · Row access · public.notes' });
   await expect(notes).toBeVisible({ timeout: 180_000 });
@@ -104,15 +104,26 @@ test('sign up, see what a stranger can see, Fix it, merge, proven fixed', async 
   });
   expect(delivered.status()).toBe(202);
 
-  // 6. No longer flagged: the re-check of the merged commit no longer finds it; the rest stay open.
-  await page.goto(`/projects/${projectId}?repo=${encodeURIComponent(repoId)}`);
-  const fixed = page.getByTestId('problem').filter({ hasText: 'public.notes' });
+  // 6. Check the recorded outcome of this exact recheck before asserting UI evidence.
+  const assessments = `${env('E2E_API')}/projects/${projectId}/assessments?repo_id=${repoId}`;
+  let partial = false;
   await expect(async () => {
-    await page.reload();
-    await expect(fixed.getByTestId('problem-fixed')).toContainText('No longer flagged', { timeout: 5_000 });
-  }).toPass({ timeout: 240_000, intervals: [3_000] });
-  await expect(fixed.getByTestId('problem-fixed')).toContainText(after.slice(0, 7));
-  await expect(page.getByTestId('fix-path')).toContainText('1 no longer flagged in the latest review.');
+    const runs = (await (await page.request.get(assessments)).json()).items;
+    const run = runs.find((a: { commit_sha: string }) => a.commit_sha === after);
+    expect(run?.state).toBe('COMPLETED');
+    const detail = await (await page.request.get(`${env('E2E_API')}/assessments/${run.id}`)).json();
+    partial = detail.agent_runs.some((agent: { status: string }) => agent.status !== 'succeeded');
+  }).toPass({ timeout: 180_000, intervals: [3_000] });
+  await page.goto(`/projects/${projectId}?repo=${encodeURIComponent(repoId)}`);
+  const notesAfter = page.getByTestId('problem').filter({ hasText: 'public.notes' });
+  if (partial) {
+    await expect(page.getByTestId('incomplete-review')).toBeVisible();
+    await expect(notesAfter.getByTestId('previous-evidence')).toBeVisible();
+    await expect(notesAfter.getByTestId('problem-fixed')).toHaveCount(0);
+  } else {
+    await expect(notesAfter.getByTestId('problem-fixed')).toContainText(after.slice(0, 7));
+    await expect(page.getByTestId('fix-path')).toContainText('1 no longer flagged in the latest review.');
+  }
   await expect(page.getByTestId('problem').filter({ hasText: 'public.profiles' })).not.toContainText('No longer flagged');
   await evidenceShot(page, 'fix-it-5-proven-fixed');
   await page.setViewportSize({ width: 390, height: 844 });

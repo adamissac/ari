@@ -680,3 +680,44 @@ def test_moved_default_tip_prevents_publication(monkeypatch, settings_override, 
             SimpleNamespace(title="fixture", files={}),
             lambda: None,
         )
+
+
+def test_failed_ai_reviewer_preserves_static_observations_without_clearing_old_ones(scanned):
+    from backend.db import agent_runs, assessments, findings
+
+    with transaction() as conn:
+        first = conn.scalar(
+            sa.select(assessments.c.id).where(assessments.c.repo_id == scanned["rid"])
+        )
+        conn.execute(
+            agent_runs.insert().values(
+                id="partial_fixture_first",
+                assessment_id=first,
+                agent="reviewer",
+                status="failed",
+                doc={},
+            )
+        )
+    items = _problems(scanned)
+    assert len(items) == 4
+    assert all(i["incomplete_review"] and i["evidence_state"] == "unproven" for i in items.values())
+    assert items["rls_disabled"]["can_request"]
+    latest = scanned["scan"](NEXT)
+    with transaction() as conn:
+        conn.execute(
+            agent_runs.insert().values(
+                id="partial_fixture_next",
+                assessment_id=latest,
+                agent="reviewer",
+                status="failed",
+                doc={},
+            )
+        )
+        conn.execute(
+            findings.update()
+            .where(findings.c.assessment_id == latest)
+            .values(status="inconclusive")
+        )
+    stale = _problems(scanned)["rls_disabled"]
+    assert stale["previous_observation"] and not stale["can_request"]
+    assert stale["fixed_in"] is None

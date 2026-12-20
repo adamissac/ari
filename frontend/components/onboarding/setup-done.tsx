@@ -3,8 +3,8 @@ import { LiveSiteOnboarding } from '@/components/live-check';
 import { Button } from '@/components/ui';
 
 const WORKSPACE_LINKS = [
-  ['Overview', '', 'What a stranger can see, with a Fix it button for each problem.'],
-  ['Problems', '/findings', 'Every problem Ari found, open and fixed.'],
+  ['Overview', '', 'Review saved evidence and available actions.'],
+  ['Problems', '/findings', 'Review confirmed findings and unproven suspicions.'],
   ['Live check', '/live', 'Check your deployed site from the outside, the way a stranger would.'],
   ['Settings', '/settings', 'Change how Ari checks and how fixes arrive.'],
 ] as const;
@@ -47,7 +47,8 @@ export function SetupDone({ projectId, repoId, onBack, firstCheck = null, firstC
         ))}
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <Link href={`${base}?${repoQuery}`} className="btn label-mono inline-flex h-8 items-center justify-center rounded-md bg-brand px-3 text-on-brand shadow-[0_6px_16px_-8px_rgba(156,187,199,0.6)] transition-[background-color,color,box-shadow,transform] duration-[250ms] hover:bg-brand-deep hover:shadow-[0_8px_20px_-8px_rgba(156,187,199,0.5)] active:scale-[0.97]">See what a stranger can see</Link>
+        {/* Reload the project layout so an earlier incomplete setup snapshot cannot redirect back. */}
+        <a href={`${base}?${repoQuery}`} className="btn label-mono inline-flex h-8 items-center justify-center rounded-md bg-brand px-3 text-on-brand shadow-[0_6px_16px_-8px_rgba(156,187,199,0.6)] transition-[background-color,color,box-shadow,transform] duration-[250ms] hover:bg-brand-deep hover:shadow-[0_8px_20px_-8px_rgba(156,187,199,0.5)] active:scale-[0.97]">Open Overview</a>
         <Button onClick={onBack}>Back to setup</Button>
       </div>
     </section>

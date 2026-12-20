@@ -364,18 +364,30 @@ def problems(conn: Connection, project_id: str, repo_id: str | None = None) -> l
         )
         .exists()
     )
+    # The AI reviewer can fail independently of the deterministic Supabase checks.
+    # Keep positive observations from that run. Absence never clears prior evidence.
+    blocking = (
+        sa.select(agent_runs.c.id)
+        .where(
+            agent_runs.c.assessment_id == assessments.c.id,
+            agent_runs.c.status != "succeeded",
+            ~sa.and_(agent_runs.c.agent == "reviewer", agent_runs.c.status == "failed"),
+        )
+        .exists()
+    )
+    finished = sa.and_(
+        assessments.c.state == "COMPLETED",
+        assessments.c.doc["error"].astext.is_(None),
+        ~assessments.c.cancel_requested,
+    )
     eligible = (
         sa.select(
             assessments.c.id,
             assessments.c.repo_id,
             assessments.c.commit_sha,
             assessments.c.created_at,
-            sa.and_(
-                assessments.c.state == "COMPLETED",
-                assessments.c.doc["error"].astext.is_(None),
-                ~assessments.c.cancel_requested,
-                ~incomplete,
-            ).label("complete"),
+            sa.and_(finished, ~incomplete).label("complete"),
+            sa.and_(finished, ~blocking).label("static_available"),
         )
         .join(repositories, repositories.c.id == assessments.c.repo_id)
         .where(
@@ -414,10 +426,21 @@ def problems(conn: Connection, project_id: str, repo_id: str | None = None) -> l
             ranked.c.latest_id,
             ranked.c.latest_sha,
             ranked.c.latest_complete,
+            ranked.c.complete,
             ranked.c.id.label("assessment_id"),
         )
         .join(ranked, ranked.c.id == findings.c.assessment_id)
-        .where(findings.c.project_id == project_id, ranked.c.complete)
+        .where(
+            findings.c.project_id == project_id,
+            sa.or_(
+                ranked.c.complete,
+                sa.and_(
+                    ranked.c.static_available,
+                    findings.c.kind == "security",
+                    findings.c.status == "hypothesis",
+                ),
+            ),
+        )
         .order_by(
             ranked.c.created_at.desc(),
             ranked.c.id.desc(),
@@ -431,13 +454,19 @@ def problems(conn: Connection, project_id: str, repo_id: str | None = None) -> l
         key = finding_key(r["repo_id"], r["doc"])
         if (r["repo_id"], key) in seen:
             continue
+        kind = finding_kind(conn, r["id"])
+        if not r["complete"] and (
+            kind
+            not in ("rls_disabled", "policy_allows_all", "public_bucket", "service_role_in_client")
+            or r["outcome"] is not None
+        ):
+            continue
         seen.add((r["repo_id"], key))
         evidence = evidence_state(r["status"], r["outcome"])
         if evidence in ("refuted", "closed"):
             continue
         current = r["latest_id"] == r["assessment_id"]
         still = current or not r["latest_complete"]
-        kind = finding_kind(conn, r["id"])
         out.append(
             {
                 "key": key,
@@ -447,6 +476,8 @@ def problems(conn: Connection, project_id: str, repo_id: str | None = None) -> l
                 "kind": kind,
                 "severity": (r["doc"].get("severity") or {}).get("level"),
                 "evidence_state": evidence,
+                "incomplete_review": not r["latest_complete"],
+                "previous_observation": not current,
                 **plain_words(kind, r["doc"], evidence),
                 "state": "open" if still else "fixed",
                 "fixed_in": None

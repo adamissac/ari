@@ -109,3 +109,12 @@ it('describes effective delivery rather than assuming the configured mode', () =
   expect(deliveryCopy({ ...active, state: 'manual', effective_mode: 'manual' })).toContain('Manual mode');
   expect(deliveryCopy({ ...active, effective_mode: 'pull_request', configured_mode: 'pull_request' })).toContain('pull requests');
 });
+
+it('labels older evidence after an incomplete recheck and prevents another request', () => {
+  const previous = { ...base, incomplete_review: true, previous_observation: true, can_request: false };
+  const data = { items: [previous], open: 1, fixed: 0 };
+  render(<ProblemsSection projectId="p" repoId="r" canFix resource={{ status: 'ready', data, error: undefined, reload: vi.fn() }} />);
+  expect(screen.getByTestId('incomplete-review').textContent).toContain('does not prove a repair');
+  expect(screen.getByTestId('previous-evidence').textContent).toContain('Earlier observation');
+  expect(screen.queryByRole('button')).toBeNull();
+});

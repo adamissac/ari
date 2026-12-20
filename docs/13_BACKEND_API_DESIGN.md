@@ -145,7 +145,8 @@ Overview counts all recorded review attempts but only distinct SHAs with a compl
 
 ### Repository evidence and manual candidates
 
-The problems list and individual problem response add two fields per item. `evidence_state` is `confirmed`, `unproven`, `refuted` or `closed`. `can_request` is the current viewer's permission for the individual candidate action. An older server without these fields cannot authorize the button. The server rechecks the decision on POST and during processing.
+The problems list and individual problem response add evidence and authorization fields per item. `evidence_state` is `confirmed`, `unproven`, `refuted` or `closed`. `can_request` is the current viewer's permission for the individual candidate action. An older server without these fields cannot authorize the button. The server rechecks the decision on POST and during processing.
+On list items, `incomplete_review` indicates an incomplete latest review. `previous_observation` identifies evidence carried over from an earlier assessment. A failed AI reviewer can leave independent static hypotheses available for sandbox testing. Missing results in an incomplete review never establish resolution or authorize a request against an older observation.
 
 The list groups by repository, title and first evidence symbol. The newest eligible disposition wins, including a refutation. Manual reviews are commit-specific. Monitored reviews must link to the matching repository, SHA and default branch, excluding pull requests. An incomplete latest review does not clear older findings. The legacy `open` count includes suspicions. Legacy `fixed` means absence in a later review, never proof of remediation or deployment. The Activity and Problems tabs group loaded finding records by evidence tab and title after API deduplication. A repeat is a record, not necessarily another commit.
 
