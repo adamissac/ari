@@ -17,6 +17,7 @@ from backend.api import (
     github_repos,
     intelligence,
     routes,
+    supabase,
     webhooks,
 )
 from backend.api import (
@@ -176,6 +177,7 @@ def create_app() -> FastAPI:
         auth.router,
         github_repos.router,
         routes.router,
+        supabase.router,
         webhooks.router,
         intelligence.router,
         execution.router,
