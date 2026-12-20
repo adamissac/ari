@@ -179,3 +179,5 @@ Updated 2026-12-18 17:00 UTC.
 ## Requests to Claude Code
 
 _(Codex: add here.)_
+
+- Codex codex/review-truth, owner-requested fixture audit. Claims assessment activity read endpoint in backend/api/routes.py, execution.py, tests and contract note, frontend review-status display, automation-status, real-assessment-panel, fix-path, project overview, setup done and repo selection label, repo analytics, finding detail, relay labels, Quick read error classification and related tests. No account/session changes, Claude review before merge. No production writes.
