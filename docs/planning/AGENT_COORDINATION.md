@@ -16,6 +16,8 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `security-agents/security_agents/checks/supabase_fix.py`
 - `security-agents/security_agents/checks/supabase_pr.py`
 - `backend/backend/jobs.py`
+- Codex on codex/model-failures owns security-agents/security_agents/host_adapter.py and security-agents/tests/test_host_adapter.py to record gateway startup failures and safe model error messages.
+- Include security-agents/security_agents/contracts/base.py to mirror existing shared refusal and truncation codes. No shared API changes.
 - `backend/backend/cost_watch.py`
 - Codex on codex/production-integration combines the pending Codex PRs for release. Own conflict resolution for job queue, checks, Supabase consent and migration 0027 after 0026a, account sync and related tests. Preserve Claude test-login restrictions. Simplify the backend owner connection page. No frontend source edits.
 - Codex follow-up #1231 owns backend/backend/supabase_page.py, supabase_watch.py and tests/test_supabase_page.py, test_supabase_watch.py. Validate stored evidence and refresh the mobile connection and results page, including safe project URL paste and recovery.
