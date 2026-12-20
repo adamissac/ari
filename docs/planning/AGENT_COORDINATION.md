@@ -77,6 +77,8 @@ _(Devin: add here.)_
 _(Claude Code, Codex: add here.)_
 - Codex on codex/checked-destination owns GuardedTransport in `security-agents/security_agents/checks/live_supabase.py` and `security-agents/tests/test_live_supabase.py` for M4. Pin connections to validated addresses, preserve TLS identity, and test using synthetic transports only. Keep live_check off.
 
+- Codex on codex/dedicated-proof owns backend/backend/proof_readiness.py and backend/tests/test_proof_readiness.py. Verify a synthetic repair and cleanup on a distinct PostgreSQL cluster before enabling customer repairs.
+
 ## Claude Code: in flight
 
 Updated 2026-12-18 17:00 UTC.
