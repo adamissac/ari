@@ -181,6 +181,59 @@ def test_groq_daily_cap_on_one_model_still_tries_its_sibling() -> None:
     ]
 
 
+def test_a_per_minute_token_cap_waits_for_the_reset_instead_of_failing(monkeypatch) -> None:
+    """Live 2026-12-21: both Groq models answered 429 on the 8000 tokens-per-minute cap with
+    "try again in 21.72s", and the review failed instead of waiting."""
+    from backend import llm_open
+
+    slept: list[float] = []
+
+    def fake_sleep(seconds: float) -> None:  # time passes: every bench moves closer
+        slept.append(seconds)
+        with OpenChainTransport._bench_lock:
+            for k in OpenChainTransport._benched_until:
+                OpenChainTransport._benched_until[k] -= seconds
+
+    monkeypatch.setattr(llm_open, "_sleep", fake_sleep)
+
+    def handler(url: str, body: dict[str, Any], n: int) -> httpx.Response:
+        if n <= 2:
+            return httpx.Response(
+                429,
+                headers={"retry-after": "22"},
+                json={"error": {"message": "Rate limit reached on tokens per minute (TPM): "
+                                "Limit 8000, Used 6987, Requested 3909. Please try again in "
+                                "21.72s."}},
+            )  # fmt: skip
+        return httpx.Response(200, json=_reply(text="after the wait"))
+
+    provider = Provider(handler)
+    gw = _gateway(
+        provider, llm_max_retries=0,
+        llm_open_chain="groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b",
+    )  # fmt: skip
+    resp = gw.create_message(agent="scout", system="s", messages=[{"role": "user", "content": "x"}])
+    assert resp.content[0]["text"] == "after the wait"
+    assert len(slept) == 1 and 20 < slept[0] < 25
+    assert len(provider.requests) == 3
+
+
+def test_a_long_limit_still_fails_fast_without_waiting(monkeypatch) -> None:
+    from backend import llm_open
+
+    slept: list[float] = []
+    monkeypatch.setattr(llm_open, "_sleep", slept.append)
+    provider = Provider(
+        lambda u, b, n: httpx.Response(
+            429, headers={"retry-after": "3600"}, json={"error": {"message": "limit"}}
+        )
+    )
+    gw = _gateway(provider, llm_max_retries=0, llm_open_chain="groq:openai/gpt-oss-120b")
+    with pytest.raises(LLMError):
+        gw.create_message(agent="scout", system="s", messages=[{"role": "user", "content": "x"}])
+    assert slept == [] and len(provider.requests) == 1
+
+
 def test_every_provider_limited_is_a_retryable_unavailable() -> None:
     provider = Provider(lambda u, b, n: httpx.Response(429, json={"error": {"message": "limit"}}))
     gw = _gateway(provider, llm_max_retries=0)

@@ -51,6 +51,15 @@ _STOP = {
 _EFFORT = {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"}
 _BENCH_DEFAULT_S = 60.0
 _BENCH_MAX_S = 6 * 3600.0
+# When every entry is benched but one frees up soon (Groq's per-minute token cap says "try
+# again in 21.7s"), wait for it rather than fail the agent: at most this long per wait, and
+# at most _WAIT_BUDGET_S in one call. Longer limits (daily caps) still fail fast.
+_WAIT_MAX_S = 35.0
+_WAIT_BUDGET_S = 100.0
+
+
+def _sleep(seconds: float) -> None:  # a seam for tests
+    time.sleep(seconds)
 
 
 @dataclass(frozen=True)
@@ -308,22 +317,43 @@ class OpenChainTransport:
         with cls._bench_lock:
             return cls._benched_until.get(label, 0.0) <= time.monotonic()
 
+    def _soonest_free_in(self) -> float:
+        """Seconds until the first benched entry of this chain is usable again."""
+        now = time.monotonic()
+        with self._bench_lock:
+            waits = [self._benched_until.get(e.label, 0.0) - now for e in self._chain]
+        return max(0.0, min(waits)) if waits else 0.0
+
     def create(self, request: dict[str, Any]) -> ProviderResponse:
         timeout = request.get("_timeout_s") or self._settings.llm_request_timeout_s
         tried: list[str] = []
         last: LLMError | None = None
-        entries = [e for e in self._chain if self._available(e.label)] or self._chain[:1]
-        for i, entry in enumerate(entries):
-            if i and not self._available(entry.label):
-                continue  # benched by an earlier answer in this same call (e.g. a daily cap)
-            tried.append(entry.label)
-            try:
-                return self._call(entry, request, float(timeout))
-            except LLMError as e:
-                last = e
-                if not e.retryable:
-                    raise
-                continue
+        waited = 0.0
+        first_pass = True
+        while True:
+            entries = [e for e in self._chain if self._available(e.label)]
+            if not entries and first_pass:
+                entries = self._chain[:1]
+            first_pass = False
+            for i, entry in enumerate(entries):
+                if i and not self._available(entry.label):
+                    continue  # benched by an earlier answer in this same call (e.g. a daily cap)
+                tried.append(entry.label)
+                try:
+                    return self._call(entry, request, float(timeout))
+                except LLMError as e:
+                    last = e
+                    if not e.retryable:
+                        raise
+                    continue
+            wait = self._soonest_free_in()
+            # Nothing benched (e.g. a malformed tool call) means nothing to wait for.
+            if wait <= 0.0 or wait > _WAIT_MAX_S or waited + wait > _WAIT_BUDGET_S:
+                break
+            # A short per-minute limit: the provider named when it frees up, so wait for it.
+            log.info("Every free model is briefly limited; waiting %.1fs for the first", wait)
+            _sleep(wait + 0.5)
+            waited += wait + 0.5
         raise LLMError(
             ErrorCode.LLM_UNAVAILABLE,
             f"every free model is at its limit or down (tried {', '.join(tried)}): {last}",
