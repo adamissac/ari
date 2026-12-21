@@ -237,9 +237,17 @@ def from_openai_response(data: dict[str, Any], entry: ChainEntry) -> ProviderRes
 # ---------------------------------------------------------------------- the transport
 
 
-def _account_wide(body: str) -> bool:
+def _account_wide(provider: str, body: str) -> bool:
+    """A limit that covers every model on the key, so trying a sibling only wastes a request.
+
+    Only OpenRouter has one: its free-request cap counts every ``:free`` model together.
+    Groq's limits, the daily ones ("tokens per day (TPD)") included, are per model: a capped
+    gpt-oss-120b leaves gpt-oss-20b on the same key fully usable.
+    """
     text = body.lower()
-    return "per-day" in text or "per day" in text or "free-models-per" in text
+    return provider == "openrouter" and (
+        "per-day" in text or "per day" in text or "free-models-per" in text
+    )
 
 
 def _retry_after_s(resp: httpx.Response) -> float:
@@ -368,7 +376,7 @@ class OpenChainTransport:
             seconds = _retry_after_s(resp) if resp.status_code == 429 else 60.0
             if resp.status_code == 404:
                 seconds = _BENCH_MAX_S
-            if resp.status_code == 429 and _account_wide(resp.text):
+            if resp.status_code == 429 and _account_wide(entry.provider, resp.text):
                 # OpenRouter's daily free-request cap covers every free model on the key:
                 # trying the next free model there would only spend another request.
                 self._bench_provider(entry.provider, seconds)

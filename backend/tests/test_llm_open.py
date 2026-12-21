@@ -156,6 +156,31 @@ def test_daily_limit_falls_back_to_next_provider_and_benches_the_first() -> None
     assert urls == [GROQ, OPENROUTER, OPENROUTER]  # Groq benched until its limit resets
 
 
+def test_groq_daily_cap_on_one_model_still_tries_its_sibling() -> None:
+    """Live 2026-12-21: gpt-oss-120b hit Groq's tokens-per-day cap and Ari benched every Groq
+    model, so the review failed although gpt-oss-20b on the same key had its own budget."""
+
+    def handler(url: str, body: dict[str, Any], n: int) -> httpx.Response:
+        if body["model"] == "openai/gpt-oss-120b":
+            return httpx.Response(
+                429,
+                headers={"retry-after": "3600"},
+                json={"error": {"message": "Rate limit reached for model `openai/gpt-oss-120b` "
+                                "on tokens per day (TPD): Limit 200000, Used 199500"}},
+            )  # fmt: skip
+        return httpx.Response(200, json=_reply(text="20b answered"))
+
+    provider = Provider(handler)
+    gw = _gateway(provider, llm_open_chain="groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b")
+    resp = gw.create_message(agent="scout", system="s", messages=[{"role": "user", "content": "x"}])
+    assert resp.content[0]["text"] == "20b answered"
+    assert resp.model == "open:groq:openai/gpt-oss-20b"
+    assert [b["model"] for _, b, _ in provider.requests] == [
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+    ]
+
+
 def test_every_provider_limited_is_a_retryable_unavailable() -> None:
     provider = Provider(lambda u, b, n: httpx.Response(429, json={"error": {"message": "limit"}}))
     gw = _gateway(provider, llm_max_retries=0)
