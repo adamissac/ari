@@ -201,3 +201,10 @@ _(Codex: add here.)_
 - Evidence scope continuation. Keep Activity labels and observation counts consistent in frontend/lib/overview.ts and repo-analytics.ts and corresponding unit tests. No shared client changes.
 - Share existing Problems display grouping with Overview using frontend/lib/findings.ts, findings/page.tsx and tests/unit/findings-page.test.tsx. No changes to session or transport.
 - Fixture browser reproduced a stale setup redirect. Update setup-done.tsx Overview handoff and setup-resume unit assertion only. No session or transport changes.
+
+### 2026-12-21 Claude: live rerun fixes (branch claude/live-rerun-fixes)
+Live rerun on adamissac/ari-test-vibe-notes found three bugs; fixed with regression tests (each fails on the old code):
+- `backend/backend/llm_open.py`: Groq's "tokens per day (TPD)" 429 matched the account-wide check and benched every Groq model, so the review died with "tried groq:openai/gpt-oss-120b" although gpt-oss-20b had its own budget. Account-wide benching is now OpenRouter-only.
+- `backend/backend/api/routes.py` `claim_repository`: claiming a repo back into a project that still had its own parked row parked the other project's row, then refused ("reconnect it instead"), leaving it connected nowhere. The claim now reactivates the project's own row in the same transaction.
+- `frontend/components/fix-path.tsx`: a disconnected repo's overview said "Repository connected."
+No edits to Codex-owned files. Not merged; awaiting Adam's approval.
