@@ -109,3 +109,39 @@ test('auditEvents uses the default project audit page limit and validates cursor
     await assert.rejects(invalid.auditEvents('prj_12345678'), ProtocolError);
   }
 });
+
+const err = (code, status) => json({ error: { code, message: code, details: {}, request_id: null } }, status);
+
+test('logout after the session expired still reaches the server, which clears the cookie', async () => {
+  const calls = [];
+  const api = new ApiClient({ baseUrl: 'http://localhost', fetch: async (url, init) => {
+    calls.push({ url, init });
+    if (url.endsWith('/me')) return err('UNAUTHENTICATED', 401);
+    return new Response(null, { status: 204 });
+  }});
+  await api.logout(); // no session was ever loaded, and /me says it expired
+  assert.deepEqual(calls.map(c => c.url), ['http://localhost/me', 'http://localhost/auth/logout']);
+  assert.equal(calls[1].init.headers.get('X-CSRF-Token'), null);
+});
+
+test('logout from a stale tab refreshes the CSRF token and retries once', async () => {
+  const calls = [];
+  let token = 'old-csrf';
+  const api = new ApiClient({ baseUrl: 'http://localhost', fetch: async (url, init) => {
+    calls.push({ url, csrf: init.headers.get('X-CSRF-Token') });
+    if (url.endsWith('/me')) return json({ ...me, csrf_token: token });
+    return init.headers.get('X-CSRF-Token') === 'new-csrf' ? new Response(null, { status: 204 }) : err('CSRF_FAILED', 403);
+  }});
+  await api.session();
+  token = 'new-csrf'; // another tab signed in again
+  await api.logout();
+  assert.deepEqual(calls.map(c => c.csrf), [null, 'old-csrf', null, 'new-csrf']);
+});
+
+test('logout does not retry other refusals', async () => {
+  let posts = 0;
+  const api = new ApiClient({ baseUrl: 'http://localhost', fetch: async url => url.endsWith('/me') ? json(me) : (posts++, err('FORBIDDEN', 403)) });
+  await api.session();
+  await assert.rejects(api.logout(), e => e instanceof ApiError && e.status === 403);
+  assert.equal(posts, 1);
+});

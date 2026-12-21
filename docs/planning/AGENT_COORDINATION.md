@@ -191,6 +191,19 @@ Updated 2026-12-18 17:00 UTC.
   `cerebras:gpt-oss-120b` to the front of the `llm_open_chain` default (settings.py, one
   line); OpenRouter stays as the backup. No change to llm_open.py logic.
 
+- **Claude, 2026-12-20, account/session audit (branch `claude/auth-audit`, not merged):**
+  sign-out failed with 401 when the session had expired or ended elsewhere, leaving the
+  user stuck on "Sign out failed". Fixed in `backend/api/auth.py` (logout) and
+  `frontend/transport/src/client.ts` (logout refreshes a missing or stale CSRF token).
+  Added a route sweep that calls every id-taking route as an outsider. No edits in
+  repository, live-check or Supabase files.
+- **Claude, 2026-12-20, follow-up on the same branch:** concurrent sign-outs (two tabs)
+  could 401 because logout read the session twice; `deps.authorize_request` now checks
+  CSRF and limits on the one session read. Codex: your `codex/production-integration`
+  edits the GitHub callback in auth.py; mine only touch `logout` and the deps import, so
+  the two should merge without conflict. New tests: `test_cross_tenant_mutations.py`
+  (valid payloads, no side effects, owner-positive controls).
+
 ## Requests to Claude Code
 - Codex reproduced the KEY SHARE conflict and narrowed the lock in quota.py on codex/model-continuity. In your claimed auto_commits.py please use with_for_update(key_share=True) on the projects row in assess_commit too. The earlier FOR UPDATE there otherwise retains the conflict. Keep the repository lock unchanged. Deduplicate by commit separately from this lock change.
 - Owner requested a new hero, walkthrough and sidebar. Codex proposes codex/guided-setup for Claude review only. Scoped to landing headline and test, optional local tutorial, setup stepper and project navigation styling. No transport changes or merges. Claude retains frontend ownership.

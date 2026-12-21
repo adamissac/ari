@@ -32,7 +32,7 @@ export class ApiClient {
   private async request(path: string, schema: Parameters<typeof decode>[0] | null | typeof RAW, options: RequestOptions = {}, body?: unknown, key?: string, envelope?: 'assessment', page = false, method: 'POST' | 'PATCH' = 'POST'): Promise<unknown> {
     const headers = new Headers({ Accept: 'application/json' });
     if (body !== undefined) {
-      if (!this.csrf && path !== '/auth/dev/login') throw new ProtocolError('Load the authenticated session before a mutation');
+      if (!this.csrf && path !== '/auth/dev/login' && path !== '/auth/logout') throw new ProtocolError('Load the authenticated session before a mutation');
       headers.set('Content-Type', 'application/json');
       if (this.csrf) headers.set('X-CSRF-Token', this.csrf);
     }
@@ -80,8 +80,24 @@ export class ApiClient {
     this.csrf = me.csrf_token;
     return me;
   }
+  /**
+   * Sign out. Never strands the user: with no CSRF token (an earlier 401 cleared it) it
+   * reloads the session first; a stale token (another tab signed in again) is refreshed
+   * and the sign-out retried once. An expired session is cleared by the server as-is.
+   */
   async logout(options?: RequestOptions): Promise<void> {
-    await this.request('/auth/logout', null, options, {});
+    if (!this.csrf) await this.session(options).catch((error: unknown) => {
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
+    });
+    try {
+      await this.request('/auth/logout', null, options, {});
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 403 && error.error.code === 'CSRF_FAILED')) throw error;
+      await this.session(options).catch((e: unknown) => {
+        if (!(e instanceof ApiError && e.status === 401)) throw e;
+      });
+      await this.request('/auth/logout', null, options, {});
+    }
     this.clearSession();
   }
   private list<T>(path: string, schema: Parameters<typeof decode>[0], options?: RequestOptions): Promise<Page<T>> {
