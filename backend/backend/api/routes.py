@@ -569,6 +569,46 @@ def claim_repository(project_id: str, body: RepositoryConnect, request: Request)
             _park_repository(
                 conn, user, dict(live), "repository.claimed_away", claimed_by_project=project_id
             )
+        # This project held the repository before and parked it (or lost it to an earlier
+        # claim): bring that row back here, in the same transaction as the take-over. The
+        # ordinary connect path refuses a project's own parked row ("reconnect it instead"),
+        # so handing off to it would leave the repository connected to no project at all.
+        own = (
+            conn.execute(
+                sa.select(repositories)
+                .where(
+                    repositories.c.full_name == body.full_name,
+                    repositories.c.project_id == project_id,
+                )
+                .order_by(repositories.c.created_at.desc())
+                .limit(1)
+            )
+            .mappings()
+            .first()
+        )
+        if own is not None:
+            conn.execute(
+                sa.update(repositories)
+                .where(repositories.c.id == own["id"])
+                .values(disconnected_at=None, installation_id=body.installation_id)
+            )
+            _audit(
+                conn,
+                project_org(conn, project_id),
+                project_id,
+                user,
+                "repository.reconnected",
+                "repository",
+                own["id"],
+                full_name=body.full_name,
+                installation_id=body.installation_id,
+                claimed=live is not None,
+            )
+            return _repo(
+                conn.execute(sa.select(repositories).where(repositories.c.id == own["id"]))
+                .mappings()
+                .one()
+            )
     # Committed: the name is free, so the ordinary connect path (its checks, audit and
     # build-recipe proposal) applies unchanged.
     return connect_repository(project_id, body, request)
