@@ -44,6 +44,7 @@ export default function ProjectOverview() {
   const latest = assessments.status === 'ready' ? assessments.data.items.find(a => a.repo_id === repoId) : undefined;
   const stops = pathStops({
     connected: !!selectedRepo,
+    disconnected: !!selectedRepo?.disconnected,
     assessments: assessments.status === 'ready' && selectedRepo ? assessments.data.items.filter(a => a.repo_id === selectedRepo.id) : null,
     problems: settledProblems(problems, ready),
   });
