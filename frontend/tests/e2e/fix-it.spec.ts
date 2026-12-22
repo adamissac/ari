@@ -49,7 +49,7 @@ test('test an isolated candidate and distinguish partial review from resolution'
   await expect(notes).toBeVisible({ timeout: 180_000 });
   await expect(page.getByTestId('problem')).toHaveCount(4);
   await expect(page.getByTestId('fix-path')).toContainText('0 confirmed · 4 not proven.');
-  await expect(page.getByTestId('problem').filter({ hasText: 'Possible privileged key' })).toContainText("Review the evidence manually");
+  await expect(page.getByTestId('problem').filter({ hasText: 'Possible privileged key' })).toContainText("No test confirmed this");
   await evidenceShot(page, 'fix-it-2-stranger');
 
   // 4. Fix it: written, tested on a throwaway database, opened as one pull request.

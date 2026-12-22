@@ -308,7 +308,7 @@ test('walkthrough previews permission choices before sign-in', async ({ page }) 
   const dialog = page.getByRole('dialog');
   await launch.click();
   await expect(dialog).toHaveCSS('background-color', 'rgb(28, 40, 46)');
-  await expect(dialog.getByRole('button', { name: 'Next' })).toHaveCSS('background-color', 'rgb(156, 187, 199)');
+  await expect(dialog.getByRole('button', { name: 'Next' })).toHaveCSS('background-color', 'rgb(227, 236, 239)');
   await dialog.locator('summary').click();
   await expect(dialog.getByText(/AI providers may receive/)).toBeVisible();
   await page.keyboard.press('Escape');

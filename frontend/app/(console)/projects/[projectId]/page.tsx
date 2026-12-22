@@ -60,6 +60,9 @@ export default function ProjectOverview() {
           <h2 id="stranger-heading" className="text-xl font-semibold tracking-tight">
             {firstReview ? 'Ready for your first review?' : 'Review results'}
           </h2>
+          {!firstReview && !selectedRepo.disconnected && (
+            <p className="mb-3 text-sm text-muted">With automatic reviews on, Ari checks eligible commits pushed to GitHub. Branch and author filters can skip commits. <Link className="text-brand underline" href={`/projects/${project.id}/settings?repo=${encodeURIComponent(selectedRepo.id)}`}>Check review settings</Link></p>
+          )}
           {assessments.refreshError != null ? <p role="alert">Showing saved results. Couldn’t refresh reviews.</p> :
             latest && !['FAILED', 'CANCELLED', 'COMPLETED', 'BUDGET_EXHAUSTED'].includes(latest.state) && <ReviewActivity id={latest.id} />}
           {findings.refreshError != null && <p role="alert">Couldn’t refresh findings. Review actions are paused.</p>}
@@ -73,7 +76,7 @@ export default function ProjectOverview() {
           )}
           <details className="text-sm text-muted">
             <summary className="cursor-pointer py-2 font-medium text-brand">What does Ari check and how are fixes delivered?</summary>
-            <p className="mb-2">Ari reviews your repository. To check what someone can access on your deployed site, <Link className="text-brand underline" href={`/projects/${project.id}/live?repo=${encodeURIComponent(selectedRepo.id)}`}>view live check availability</Link>.</p>
+            <p className="mb-2">Repository reviews work without Supabase. The optional live database check is for Supabase apps. To see whether yours is supported, <Link className="text-brand underline" href={`/projects/${project.id}/live?repo=${encodeURIComponent(selectedRepo.id)}`}>view live check availability</Link>.</p>
             <p>{deliveryCopy(delivery.status === 'ready' && !delivery.refreshError ? delivery.data : null)}</p>
           </details>
         </section>

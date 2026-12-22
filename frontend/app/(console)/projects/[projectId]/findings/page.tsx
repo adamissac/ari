@@ -11,7 +11,7 @@ import { FINDING_STATUS, SEVERITY } from '@/lib/status';
 import { useResource } from '@/lib/use-resource';
 
 const TABS = [
-  ['confirmed', 'Needs a fix'],
+  ['confirmed', 'Confirmed'],
   ['fixed', 'Fixed'],
   ['unconfirmed', 'Not proven'],
   ['dismissed', 'Ruled out'],
@@ -19,9 +19,9 @@ const TABS = [
 type Tab = (typeof TABS)[number][0];
 
 const NOTE: Record<Tab, string> = {
-  confirmed: 'A test Ari ran proved each of these is real. None has a fix that passed independent tests yet; the breakdown says where each one stopped.',
-  fixed: "Ari's fix for each of these passed independent tests.",
-  unconfirmed: "The code reviewer or the 7 agents flagged these while reviewing a commit, but no test proved them (or the test could not decide). The same suspicion raised on several commits is listed once. No action needed unless one looks real.",
+  confirmed: 'Confirmed on the listed commits. An older result may no longer apply. Check the latest code before changing it.',
+  fixed: "These changes passed tests. Check GitHub to see whether they shipped.",
+  unconfirmed: "Possible issues only. No test confirmed them. Start with confirmed problems instead.",
   dismissed: 'A test showed the problem is not there, or someone accepted the risk or closed it.',
 };
 
@@ -35,6 +35,8 @@ export default function FindingsPage() {
   const waiting = approvals.status === 'ready' ? approvals.data.items.filter(a => a.subject_type === 'remediation' && a.status === 'pending').length : 0;
   const automatic = authority.status === 'ready' && !authority.refreshError && authority.data.state === 'active';
   const [tab, setTab] = useState<Tab>('confirmed');
+  const latest = assessments.status === 'ready' && !assessments.refreshError
+    ? assessments.data.items.find(a => a.repo_id === selectedRepo?.id) : undefined;
   const counts = findings.status === 'ready' ? collapse(findings.data.items).reduce<Record<Tab, number>>((n, g) => { n[tabOf(g.status)]++; return n; }, { confirmed: 0, fixed: 0, unconfirmed: 0, dismissed: 0 }) : null;
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -49,7 +51,7 @@ export default function FindingsPage() {
           </span>
         </div>
       )}
-      {selectedRepo && <Panel title="Everything Ari found">
+      {selectedRepo && <Panel title="Review history">
       <div role="tablist" aria-label="Finding groups" className="mb-3 flex flex-wrap gap-1">
         {TABS.map(([t, label]) => (
           <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)}
@@ -62,6 +64,7 @@ export default function FindingsPage() {
         {page => {
           const repoItems = page.items;
           const items = collapse(repoItems).filter(f => tabOf(f.status) === tab);
+          const earlier = latest ? items.filter(f => f.assessment_id !== latest.id).length : 0;
           if (repoItems.length === 0 && assessments.status === 'ready' && assessments.data.items.length === 0) {
             return (
               <div data-testid="findings-no-review">
@@ -75,16 +78,24 @@ export default function FindingsPage() {
           if (items.length === 0 && tab === 'confirmed' && counts && counts.fixed > 0) {
             return (
               <>
-                <Empty>Nothing needs a fix. {counts.fixed} fixed.</Empty>
+                <Empty>No open confirmed items in this list. {counts.fixed} passed fix tests.</Empty>
                 <div className="mt-3 flex justify-center">
                   <Button variant="primary" onClick={() => setTab('fixed')}>View fixed findings</Button>
                 </div>
               </>
             );
           }
-          if (items.length === 0) return <Empty>{tab === 'unconfirmed' ? 'Nothing unproven.' : tab === 'dismissed' ? 'Nothing ruled out.' : tab === 'fixed' ? 'No fix has been accepted by independent tests yet.' : 'Nothing needs a fix.'}</Empty>;
+          if (items.length === 0) return <Empty>{tab === 'unconfirmed' ? 'Nothing unproven.' : tab === 'dismissed' ? 'Nothing ruled out.' : tab === 'fixed' ? 'No fix has been accepted by independent tests yet.' : 'No open confirmed items in this list.'}</Empty>;
           return (
             <>
+              {tab === 'confirmed' && (
+                <p className="mb-3 text-sm text-muted" data-testid="review-age">
+                  {latest?.state === 'COMPLETED' && !latest.error && !findings.refreshError
+                    ? `${items.length - earlier} from the latest review · ${earlier} from other reviews. A new review may cover different files or branches.`
+                    : 'Showing saved results. No complete latest review could be verified.'}
+                  {!selectedRepo.disconnected && <Link className="ml-2 text-brand underline" href={`/projects/${project.id}/commits?repo=${encodeURIComponent(selectedRepo.id)}#start-assessment`}>Review a commit</Link>}
+                </p>
+              )}
               <div className="hidden min-w-0 overflow-x-auto sm:block" data-testid="findings-table-scroll">
                 <table className="w-full min-w-[640px] text-left text-sm">
                   <thead className="text-xs tracking-wider text-faint">
@@ -129,7 +140,7 @@ export default function FindingsPage() {
 
 const WAITING = { label: 'Waiting for your approval', tone: 'warn', glyph: '⏸' } as const;
 
-/** Why the proven problems in the Needs a fix tab are still open. */
+/** Why the proven problems in the Confirmed tab are still open. */
 function TabBreakdown({ tab, items, pendingIds }: { tab: Tab; items: readonly { id: string; status: string }[]; pendingIds: ReadonlySet<string> }) {
   if (tab !== 'confirmed') return null;
   const reasons = new Map<string, number>();

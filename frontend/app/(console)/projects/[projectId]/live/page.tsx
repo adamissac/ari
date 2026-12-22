@@ -76,7 +76,7 @@ function LiveCheck({ projectId, state, onChange, reload }: {
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <PageTitle title="Live check" subtitle="What a stranger can actually read from your live site, asked from the outside." />
+      <PageTitle title="Live check" subtitle="Optional for Supabase apps. Using another database? Skip this step. Ari can still review your code." />
 
       <SupabaseConnection key={projectId} projectId={projectId} />
       {latest?.report && (

@@ -41,9 +41,12 @@ def list_problems(project_id: str, request: Request, repo_id: str | None = None)
         items = fixes.problems(conn, project_id, repo_id)
         for p in items:
             p["draft_only"] = get_settings().fix_proof_database_url is None
-            p["can_request"] = p["fixable"] and fixes.can_request(
-                conn, project_id, p["repo_id"], user.id, p["finding_id"]
+            p["request_blocker"] = (
+                fixes.request_blocker(conn, project_id, p["repo_id"], user.id, p["finding_id"])
+                if p["fixable"]
+                else None
             )
+            p["can_request"] = p["fixable"] and p["request_blocker"] is None
     return {
         "items": items,
         "open": sum(1 for p in items if p["state"] == "open"),
@@ -60,9 +63,12 @@ def get_problem(finding_id: str, request: Request) -> dict[str, Any]:
         problem = fixes.problem_for(conn, finding_id)
         if problem:
             problem["draft_only"] = get_settings().fix_proof_database_url is None
-            problem["can_request"] = problem["fixable"] and fixes.can_request(
-                conn, project_id, problem["repo_id"], user.id, finding_id
+            problem["request_blocker"] = (
+                fixes.request_blocker(conn, project_id, problem["repo_id"], user.id, finding_id)
+                if problem["fixable"]
+                else None
             )
+            problem["can_request"] = problem["fixable"] and problem["request_blocker"] is None
     if problem is None:
         raise ApiError(ErrorCode.NOT_FOUND, "finding not found", 404)
     return problem

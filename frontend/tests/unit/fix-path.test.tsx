@@ -62,7 +62,7 @@ it('offers one Fix it button and reports what happened', async () => {
 it('explains a problem Ari cannot fix and a start that failed', async () => {
   render(<FixAction problem={{ ...base, fixable: false }} canFix onChange={vi.fn()} />);
   expect(screen.queryByRole('button', { name: 'Test a candidate' })).toBeNull();
-  expect(screen.getByText(/Review the evidence manually/)).toBeTruthy();
+  expect(screen.getByText(/Ari has no automatic change/)).toBeTruthy();
   cleanup();
   mocks.requestFix.mockRejectedValue(new Error('network down'));
   render(<FixAction problem={base} canFix onChange={vi.fn()} />);
@@ -137,4 +137,14 @@ it('explains a draft-only server before the owner requests anything', () => {
 it('does not promise testing when the server omits capability', () => {
   render(<FixAction problem={{ ...base, draft_only: undefined }} canFix onChange={vi.fn()} />);
   expect(screen.getByRole('button', { name: 'Prepare a change' })).toBeTruthy();
+});
+
+it.each([
+  ['owner_required', /Ask an organization owner/],
+  ['recommendations_only', /only gives advice/],
+  ['remediation_unapproved', /Check Approvals/],
+])('explains %s without offering an unauthorized action', (request_blocker, copy) => {
+  render(<FixAction problem={{ ...base, request_blocker, can_request: false }} canFix onChange={vi.fn()} />);
+  expect(screen.getByText(copy)).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
 });
