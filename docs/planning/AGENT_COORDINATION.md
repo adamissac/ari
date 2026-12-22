@@ -201,3 +201,5 @@ _(Codex: add here.)_
 - Evidence scope continuation. Keep Activity labels and observation counts consistent in frontend/lib/overview.ts and repo-analytics.ts and corresponding unit tests. No shared client changes.
 - Share existing Problems display grouping with Overview using frontend/lib/findings.ts, findings/page.tsx and tests/unit/findings-page.test.tsx. No changes to session or transport.
 - Fixture browser reproduced a stale setup redirect. Update setup-done.tsx Overview handoff and setup-resume unit assertion only. No session or transport changes.
+
+- Codex repair-retries. Own backend/backend/fixes.py and backend/tests/test_fixes.py for repeated repair tests, stale proof cleanup and new-review eligibility. Local notes fixtures only.
