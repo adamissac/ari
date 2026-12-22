@@ -243,6 +243,8 @@ def test_a_stale_request_is_failed_and_can_be_asked_for_again(scanned):
             .where(fix_requests.c.id == first["id"])
             .values(state="proving", updated_at=datetime.now(UTC) - timedelta(hours=2))
         )
+    shown = _problems(scanned)["rls_disabled"]["fix"]
+    assert shown["state"] == "failed" and shown["message"] == fixes.ABANDONED
     again = scanned["alice"].post(f"/api/v1/findings/{notes['finding_id']}/fix").json()
     assert again["id"] != first["id"] and again["state"] == "queued"
     old = _fix_row(first["id"])
@@ -266,6 +268,8 @@ def test_a_dead_job_frees_its_request(scanned):
             ),
             {"id": first["id"]},
         )
+    shown = _problems(scanned)["rls_disabled"]["fix"]
+    assert shown["state"] == "failed" and shown["message"] == fixes.ABANDONED
     again = scanned["alice"].post(f"/api/v1/findings/{notes['finding_id']}/fix").json()
     assert again["id"] != first["id"]
     assert _fix_row(first["id"])["state"] == "failed"
@@ -298,7 +302,8 @@ def test_the_last_attempt_ends_the_request_as_failed(scanned, settings_override,
             conn.execute(sa.text("UPDATE jobs SET run_after = now() WHERE kind = 'fix_request'"))
     row = _fix_row(fix["id"])
     assert row["state"] == "failed", row
-    assert "after several tries" in row["message"]
+    assert "could not confirm delivery after several tries" in row["message"]
+    assert "Check GitHub" in row["message"]
     with transaction() as conn:
         status = conn.execute(
             sa.text("SELECT status, attempts FROM jobs WHERE payload->>'fix_id' = :id"),
@@ -307,11 +312,16 @@ def test_the_last_attempt_ends_the_request_as_failed(scanned, settings_override,
     assert tuple(status) == ("dead", 3)
 
 
-def test_concurrent_first_clicks_get_the_same_request(scanned, monkeypatch):
+@pytest.mark.parametrize("retry", [False, True])
+def test_concurrent_clicks_get_the_same_request(scanned, monkeypatch, retry):
     import threading
 
     notes = _problems(scanned)["rls_disabled"]
     user_id = scanned["alice"].me["user"]["id"]
+    if retry:
+        scanned["alice"].post(f"/api/v1/findings/{notes['finding_id']}/fix")
+        worker.drain(kinds=["fix_request"])
+        assert _problems(scanned)["rls_disabled"]["fix"]["state"] == "drafted"
     both_checked = threading.Barrier(2, timeout=10)
     real_kind = fixes.finding_kind
 
@@ -343,7 +353,7 @@ def test_concurrent_first_clicks_get_the_same_request(scanned, monkeypatch):
         jobs_made = conn.execute(
             sa.text("SELECT count(*) FROM jobs WHERE kind = 'fix_request'")
         ).scalar_one()
-    assert jobs_made == 1
+    assert jobs_made == (2 if retry else 1)
 
 
 def test_repository_migration_error_says_so(scanned, settings_override, monkeypatch):
@@ -721,3 +731,117 @@ def test_failed_ai_reviewer_preserves_static_observations_without_clearing_old_o
     stale = _problems(scanned)["rls_disabled"]
     assert stale["previous_observation"] and not stale["can_request"]
     assert stale["fixed_in"] is None
+
+
+def test_repeat_candidate_does_not_show_old_proof_or_reuse_finished_job(scanned, settings_override):
+    _proof_db(settings_override)
+    finding = _problems(scanned)["rls_disabled"]["finding_id"]
+    path = f"/api/v1/findings/{finding}/fix"
+    alice = scanned["alice"]
+    first = alice.post(path).json()
+    worker.drain(kinds=["fix_request"])
+    saved = _fix_row(first["id"])
+    assert saved["state"] == "proven" and saved["proof"]["proven"]
+    assert fixes.run_fix(first["id"]) == {"skipped": "already finished"}
+    # Force two completed attempts into the same wall-clock second.
+    for _ in range(2):
+        with transaction() as conn:
+            conn.execute(
+                fixes.fix_requests.update()
+                .where(fixes.fix_requests.c.id == first["id"])
+                .values(updated_at=saved["updated_at"])
+            )
+        retry = alice.post(path).json()
+        assert retry["id"] == first["id"] and retry["state"] == "queued"
+        assert retry["proof"] is None and retry["files"] is None
+        assert alice.post(path).json()["id"] == first["id"]
+        worker.drain(kinds=["fix_request"])
+        assert _fix_row(first["id"])["state"] == "proven"
+    with transaction() as conn:
+        assert conn.scalar(sa.text("select count(*) from jobs where kind='fix_request'")) == 3
+
+
+def test_unpublished_draft_does_not_block_a_new_review(scanned):
+    alice = scanned["alice"]
+    old = _problems(scanned)["rls_disabled"]["finding_id"]
+    first = alice.post(f"/api/v1/findings/{old}/fix").json()
+    worker.drain(kinds=["fix_request"])
+    assert _fix_row(first["id"])["state"] == "drafted"
+    scanned["scan"](NEXT)
+    new = _problems(scanned)["rls_disabled"]["finding_id"]
+    assert new != old
+    response = alice.post(f"/api/v1/findings/{new}/fix")
+    assert response.status_code == 202
+    assert response.json()["id"] != first["id"]
+    assert fixes.run_fix(first["id"]) == {"skipped": "already finished"}
+    worker.drain(kinds=["fix_request"])
+    assert _fix_row(response.json()["id"])["state"] == "drafted"
+
+
+@pytest.mark.parametrize("change", ["cancel", "reclaim", "expire"])
+def test_worker_losing_lease_during_proof_cannot_publish(
+    scanned, settings_override, monkeypatch, change
+):
+    from backend import checkouts, jobs
+
+    _proof_db(settings_override)
+    monkeypatch.setattr(checkouts, "ensure_checkout", lambda *a, **k: None)
+    with transaction() as conn:
+        conn.execute(
+            repositories.update()
+            .where(repositories.c.id == scanned["rid"])
+            .values(installation_id=4242)
+        )
+    finding = _problems(scanned)["rls_disabled"]["finding_id"]
+    request = scanned["alice"].post(f"/api/v1/findings/{finding}/fix").json()
+    with transaction() as conn:
+        job = jobs.claim(conn, "local-proof", 120, ["fix_request"])
+    assert job
+    prove = fixes._prove
+
+    def interrupt(*args):
+        result = prove(*args)
+        assert result[1].proven
+        with transaction() as conn:
+            if change == "cancel":
+                jobs.request_cancel(conn, job.id)
+            else:
+                conn.execute(
+                    fixes.jobs_table.update()
+                    .where(fixes.jobs_table.c.id == job.id)
+                    .values(
+                        **(
+                            {"attempts": job.attempts + 1}
+                            if change == "reclaim"
+                            else {"lease_expires_at": datetime.now(UTC) - timedelta(minutes=1)}
+                        )
+                    )
+                )
+        return result
+
+    monkeypatch.setattr(fixes, "_prove", interrupt)
+    monkeypatch.setattr(fixes, "_open_pr", lambda *_: pytest.fail("stale worker tried to publish"))
+    with pytest.raises(worker.JobCancelled):
+        fixes.run_fix_request(worker.JobContext(job, "local-proof"))
+    row = _fix_row(request["id"])
+    assert row["state"] == "proving" and not row["proof"] and not row["pr_url"]
+
+
+@pytest.mark.parametrize("field", ["lease_expires_at", "deadline_at"])
+def test_expiry_is_checked_after_the_transaction_starts(scanned, field):
+    from backend import jobs
+
+    finding = _problems(scanned)["rls_disabled"]["finding_id"]
+    scanned["alice"].post(f"/api/v1/findings/{finding}/fix")
+    with transaction() as conn:
+        job = jobs.claim(conn, "local-proof", 120, ["fix_request"])
+        assert job
+        # The expiry lies strictly after transaction start but before the guard.
+        conn.execute(sa.text("select pg_sleep(0.01)"))
+        conn.execute(
+            fixes.jobs_table.update()
+            .where(fixes.jobs_table.c.id == job.id)
+            .values({field: sa.func.now() + sa.text("interval '1 millisecond'")})
+        )
+        with pytest.raises(worker.JobCancelled):
+            fixes._check_attempt(conn, worker.JobContext(job, "local-proof"))

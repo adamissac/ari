@@ -228,3 +228,5 @@ _(Codex: add here.)_
 
 - Codex pilot final audit. Guard GitHub PR recovery on 422 (backend/backend/github.py and tests), one-time Supabase callback failures (frontend/lib/backend-proxy.ts and focused tests), and post-lock lease expiration (backend/backend/fixes.py and tests). No GitHub session flow or transport changes.
 - Pilot final also covers owner disconnection while monitoring is paused in backend/backend/{api/supabase,supabase_page}.py and test_supabase_oauth.py. Keep new grants disabled while paused.
+- Codex repair-retries. Own backend/backend/fixes.py and backend/tests/test_fixes.py for repeated repair tests, stale proof cleanup and new-review eligibility. Local notes fixtures only.
+- Retry audit continuation in the same worker and tests. Surface terminal jobs on read and fence cancelled or reclaimed workers before state changes and publication.
