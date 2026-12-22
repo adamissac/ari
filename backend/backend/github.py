@@ -40,6 +40,14 @@ def _object(response: httpx.Response) -> dict[str, Any]:
     return data
 
 
+def _matches_branch(branch: Any, full_name: str, ref: str) -> bool:
+    if not isinstance(branch, dict) or branch.get("ref") != ref:
+        return False
+    repo = branch.get("repo")
+    name = repo.get("full_name") if isinstance(repo, dict) else None
+    return isinstance(name, str) and name.casefold() == full_name.casefold()
+
+
 class GitHubNotConfigured(RuntimeError):
     pass
 
@@ -137,12 +145,30 @@ class GitHubApp:
             owner = full_name.split("/", 1)[0]
             found = self._client.get(
                 f"/repos/{full_name}/pulls",
-                params={"head": f"{owner}:{head}", "state": "all"},
+                params={"head": f"{owner}:{head}", "base": base, "state": "open"},
                 headers=headers,
             )
             found.raise_for_status()
-            if found.json():
-                return str(found.json()[0]["html_url"])
+            # Branch names can be reused after a PR closes or on another base.
+            # A retry can claim success only for our exact open PR.
+            try:
+                candidates = found.json()
+            except ValueError as exc:
+                raise httpx.DecodingError("invalid GitHub pull request list") from exc
+            for candidate in candidates if isinstance(candidates, list) else []:
+                if not isinstance(candidate, dict) or candidate.get("state") != "open":
+                    continue
+                if not _matches_branch(candidate.get("head"), full_name, head):
+                    continue
+                if not _matches_branch(candidate.get("base"), full_name, base):
+                    continue
+                number = candidate.get("number")
+                if type(number) is not int or number < 1:
+                    continue
+                expected = f"{self.settings.github_web_url.rstrip('/')}/{full_name}/pull/{number}"
+                url = candidate.get("html_url")
+                if isinstance(url, str) and url.casefold() == expected.casefold():
+                    return expected
         r.raise_for_status()
         return str(r.json()["html_url"])
 
