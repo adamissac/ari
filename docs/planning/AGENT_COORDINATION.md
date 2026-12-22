@@ -238,3 +238,5 @@ Live rerun on adamissac/ari-test-vibe-notes found three bugs; fixed with regress
 No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 
 - Codex candidate-capability. Label draft-only repair requests before submission. Own backend/backend/api/fixes.py, frontend/components/fix-path.tsx, docs/13_BACKEND_API_DESIGN.md and related tests. Preserve disconnected status and auth changes.
+
+- Codex first-run clarity. Match the existing visual language in setup-guide, connect and onboarding, simplify the Overview handoff and next steps, document pilot acceptance in docs/pilot/first-run.md. Add user journey tests. No session edits.
