@@ -429,6 +429,14 @@ def test_status_without_validation_is_not_proof(scanned):
     fid = policy["finding_id"]
     with transaction() as conn:
         conn.execute(findings.update().where(findings.c.id == fid).values(status="validated"))
+
+    def dashboard_status():
+        path = f"/api/v1/projects/{scanned['pid']}/findings?dedupe=true"
+        return next(
+            f["status"] for f in scanned["alice"].get(path).json()["items"] if f["id"] == fid
+        )
+
+    assert dashboard_status() == "inconclusive"
     assert not _problems(scanned)["policy_allows_all"]["can_request"]
     assert scanned["alice"].post(f"/api/v1/findings/{fid}/fix").status_code == 422
     with transaction() as conn:
@@ -442,6 +450,7 @@ def test_status_without_validation_is_not_proof(scanned):
         )
     confirmed = _problems(scanned)["policy_allows_all"]
     assert confirmed["evidence_state"] == "confirmed" and confirmed["can_request"]
+    assert dashboard_status() == "validated"
     assert "Confirmed in testing" in confirmed["what"]
     with transaction() as conn:
         conn.execute(
@@ -449,6 +458,7 @@ def test_status_without_validation_is_not_proof(scanned):
             .where(finding_records.c.id == "fixture-outcome")
             .values(doc={"outcome": "refuted"})
         )
+    assert dashboard_status() == "refuted"
     assert scanned["alice"].post(f"/api/v1/findings/{fid}/fix").status_code == 422
 
 

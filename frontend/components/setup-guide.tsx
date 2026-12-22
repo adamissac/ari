@@ -26,7 +26,7 @@ const steps = [
   },
   {
     title: 'Start your first check',
-    detail: 'Approve testing on a private copy. Open Overview to follow the review. A possible issue still needs verification.',
+    detail: 'Approve testing on a private copy. Open Overview to follow the review. Want hands-off fixes? In Settings, choose Auto-commit for eligible tested changes.',
     where: 'In the last setup step',
     action: 'Start the first check now',
   },

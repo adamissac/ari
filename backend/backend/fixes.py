@@ -196,7 +196,7 @@ def plain_words(
     return {"what": f"{prefix} · {label}" + (f" · {subject}" if subject else ""), "why": advice}
 
 
-def _validation() -> Any:
+def latest_validation_outcome() -> Any:
     return (
         sa.select(finding_records.c.doc["outcome"].astext)
         .where(
@@ -434,7 +434,7 @@ def problems(conn: Connection, project_id: str, repo_id: str | None = None) -> l
             findings.c.id,
             findings.c.doc,
             findings.c.status,
-            _validation().label("outcome"),
+            latest_validation_outcome().label("outcome"),
             ranked.c.repo_id,
             ranked.c.latest_id,
             ranked.c.latest_sha,
@@ -519,7 +519,7 @@ def problem_for(conn: Connection, finding_id: str) -> dict[str, Any] | None:
     if row is None:
         return None
     doc, status, outcome = conn.execute(
-        sa.select(findings.c.doc, findings.c.status, _validation()).where(
+        sa.select(findings.c.doc, findings.c.status, latest_validation_outcome()).where(
             findings.c.id == finding_id
         )
     ).one()
