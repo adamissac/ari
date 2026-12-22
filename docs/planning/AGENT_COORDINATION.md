@@ -203,3 +203,4 @@ _(Codex: add here.)_
 - Fixture browser reproduced a stale setup redirect. Update setup-done.tsx Overview handoff and setup-resume unit assertion only. No session or transport changes.
 
 - Codex repair-retries. Own backend/backend/fixes.py and backend/tests/test_fixes.py for repeated repair tests, stale proof cleanup and new-review eligibility. Local notes fixtures only.
+- Retry audit continuation in the same worker and tests. Surface terminal jobs on read and fence cancelled or reclaimed workers before state changes and publication.
