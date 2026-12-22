@@ -307,14 +307,22 @@ test('walkthrough previews permission choices before sign-in', async ({ page }) 
   const launch = page.getByRole('button', { name: 'Try the walkthrough' });
   const dialog = page.getByRole('dialog');
   await launch.click();
+  await expect(dialog).toHaveCSS('background-color', 'rgb(28, 40, 46)');
+  await expect(dialog.getByRole('button', { name: 'Next' })).toHaveCSS('background-color', 'rgb(156, 187, 199)');
   await dialog.locator('summary').click();
   await expect(dialog.getByText(/AI providers may receive/)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await launch.click();
+  await expect(dialog.getByText(/AI providers may receive/)).toBeHidden();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await expect(dialog.getByRole('heading')).toHaveText('Sign in with GitHub');
   for (const title of ['Choose one repository', 'Confirm access in Ari', 'Start your first check']) {
     await dialog.getByRole('button', { name: 'Next' }).click();
     await expect(dialog.getByRole('heading')).toHaveText(title);
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
   await expect(dialog.getByRole('link')).toHaveAttribute('href', '/connect');
   await expect(page).toHaveURL('/');
