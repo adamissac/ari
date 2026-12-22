@@ -46,6 +46,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -71,7 +72,7 @@ from backend.db import (
 from backend.db import jobs as jobs_table
 from backend.services import project_org
 from backend.settings import get_settings
-from backend.worker import JobContext, PermanentJobError, handler
+from backend.worker import JobCancelled, JobContext, PermanentJobError, handler
 from shared.audit import ActorType
 from shared.base import utcnow
 from shared.errors import ErrorCode
@@ -318,6 +319,10 @@ def _latest_fix(conn: Connection, repo_id: str, key: str, finding_id: str) -> di
         .mappings()
         .first()
     )
+    if row and _abandoned(conn, row):
+        # Report a stopped job without mutating anything on GET. The next POST
+        # retires the old request under lock before queuing a replacement.
+        return _fix_json({**row, "state": "failed", "message": ABANDONED})
     return _fix_json(row)
 
 
@@ -545,6 +550,7 @@ def _open_request(conn: Connection, repo_id: str, key: str) -> Any:
             .where(fix_requests.c.repo_id == repo_id)
             .where(fix_requests.c.finding_key == key)
             .where(fix_requests.c.state != "failed")
+            .with_for_update()
         )
         .mappings()
         .first()
@@ -596,23 +602,41 @@ def request_fix(conn: Connection, finding_id: str, user_id: str) -> dict[str, An
         _log("fix.abandoned", fix_id=existing["id"], state=existing["state"])
         existing = _open_request(conn, row["repo_id"], key)
     if existing is not None and existing["finding_id"] != finding_id:
-        raise FixError(
-            "A previous review has a request for this item. Check that request before retrying."
+        if existing["state"] not in ("drafted", "proven") or existing["pr_url"]:
+            raise FixError(
+                "A previous review has a request for this item. Check that request before retrying."
+            )
+        # Retire only unpublished candidates. Preserve their evidence on the original
+        # finding, and give the new review its own request and job identity.
+        conn.execute(
+            sa.update(fix_requests)
+            .where(fix_requests.c.id == existing["id"])
+            .values(
+                state="failed",
+                message="A newer review replaced this candidate before publication.",
+                updated_at=utcnow(),
+            )
         )
+        existing = None
     if existing is not None and existing["state"] not in ("drafted", "proven"):
         # idempotent: a second click returns the request in progress or the PR it opened
         return _fix_json(existing)  # type: ignore[return-value]
-    run = 0
+    run = "0"
     if existing is not None:
         # Drafted or proven without a PR: the owner may have connected the App since. Run the
         # same request again; it keeps its key, so it still can only ever open one PR.
         fix_id = existing["id"]
-        run = int(existing["updated_at"].timestamp())
+        # The locked request serializes concurrent clicks. Distinct retries may
+        # finish in one second, so wall-clock seconds cannot identify an attempt.
+        run = str(ulid())
         conn.execute(
             sa.update(fix_requests)
             .where(fix_requests.c.id == fix_id)
             .values(
                 state="queued",
+                proof=sa.null(),
+                files=sa.null(),
+                branch=None,
                 requested_by=user_id,
                 message="Waiting for a worker.",
                 updated_at=utcnow(),
@@ -643,6 +667,10 @@ def request_fix(conn: Connection, finding_id: str, user_id: str) -> dict[str, An
             winner = _open_request(conn, row["repo_id"], key)
             if winner is None:  # pragma: no cover - the winner failed between the two statements
                 raise FixError("Another Fix it request just ended. Press Fix it again.")
+            if winner["finding_id"] != finding_id:
+                raise FixError(
+                    "A different review has a request for this item. Refresh the review."
+                )
             return _fix_json(winner)  # type: ignore[return-value]
     jobs.enqueue(
         conn,
@@ -675,10 +703,35 @@ class _Superseded(Exception):
     """The request was marked failed (abandoned) while this run was still going."""
 
 
-def _set(fix_id: str, state: str, message: str, **values: Any) -> None:
+def _check_attempt(conn: Connection, ctx: JobContext | None) -> None:
+    if ctx is None:
+        return
+    ctx.check_cancelled()
+    job = ctx.job
+    current = conn.scalar(
+        sa.select(jobs_table.c.id)
+        .where(
+            jobs_table.c.id == job.id,
+            jobs_table.c.status == "running",
+            jobs_table.c.lease_owner == ctx.owner,
+            jobs_table.c.attempts == job.attempts,
+            jobs_table.c.lease_expires_at > sa.func.now(),
+            ~jobs_table.c.cancel_requested,
+            sa.or_(jobs_table.c.deadline_at.is_(None), jobs_table.c.deadline_at > sa.func.now()),
+        )
+        .with_for_update()
+    )
+    if not current:
+        raise JobCancelled("Repair job is no longer active")
+
+
+def _set(
+    fix_id: str, state: str, message: str, *, ctx: JobContext | None = None, **values: Any
+) -> None:
     """Move the request on, unless it has already failed: a run that outlived its request
     (marked abandoned, then asked for again) must stop, not race the new one."""
     with transaction() as conn:
+        _check_attempt(conn, ctx)
         moved = conn.execute(
             sa.update(fix_requests)
             .where(fix_requests.c.id == fix_id, fix_requests.c.state != "failed")
@@ -1272,16 +1325,20 @@ def _open_pr(repo: Any, commit_sha: str, branch: str, pr: Any, recheck: Callable
         )
 
 
-def run_fix(fix_id: str, *, last_attempt: bool = False) -> dict[str, Any]:
+def run_fix(
+    fix_id: str, *, last_attempt: bool = False, ctx: JobContext | None = None
+) -> dict[str, Any]:
     """One attempt. ``last_attempt``: the queue will not retry, so a retryable failure ends
     the request as failed instead of leaving it waiting forever."""
+    record_state = partial(_set, ctx=ctx)
     with transaction() as conn:
+        _check_attempt(conn, ctx)
         fix = (
             conn.execute(sa.select(fix_requests).where(fix_requests.c.id == fix_id))
             .mappings()
             .first()
         )
-        if fix is None or fix["state"] in ("pr_opened", "drafted", "failed"):
+        if fix is None or fix["state"] not in OPEN_STATES:
             return {"skipped": "already finished"}
         finding = (
             conn.execute(
@@ -1306,6 +1363,7 @@ def run_fix(fix_id: str, *, last_attempt: bool = False) -> dict[str, Any]:
 
         def recheck() -> None:
             with transaction() as current:
+                _check_attempt(current, ctx)
                 _check_request(
                     current,
                     fix["project_id"],
@@ -1315,18 +1373,18 @@ def run_fix(fix_id: str, *, last_attempt: bool = False) -> dict[str, Any]:
                 )
 
         recheck()
-        _set(fix_id, "drafting", "Drafting a candidate from your migrations.")
+        record_state(fix_id, "drafting", "Drafting a candidate from your migrations.")
         with tempfile.TemporaryDirectory(prefix="ari-fix-") as tmp:
             root = Path(tmp)
             _extract(fix["repo_id"], commit, root)
-            _set(
+            record_state(
                 fix_id,
                 "proving",
                 "Testing a candidate on isolated sample rows built from migrations.",
             )
             drafted, proof = _prove(root, str(kind), table)
         if proof is None:
-            _set(
+            record_state(
                 fix_id,
                 "drafted",
                 "Ari drafted a candidate but this server has no isolated database to test it on, so "
@@ -1341,7 +1399,7 @@ def run_fix(fix_id: str, *, last_attempt: bool = False) -> dict[str, Any]:
             "problems": proof.problems,
         }
         if not proof.proven:
-            _set(
+            record_state(
                 fix_id,
                 "failed",
                 "Ari's fix did not pass its own test, so no pull request was opened: "
@@ -1356,7 +1414,7 @@ def run_fix(fix_id: str, *, last_attempt: bool = False) -> dict[str, Any]:
         assert pr is not None
         branch = fix_branch(str(fix["finding_key"]), dict(pr.files))
         if repo["installation_id"] is None or repo["disconnected_at"] is not None:
-            _set(
+            record_state(
                 fix_id,
                 "proven",
                 "The candidate passed isolated tests. Connect the repository through the Ari GitHub App "
@@ -1365,7 +1423,7 @@ def run_fix(fix_id: str, *, last_attempt: bool = False) -> dict[str, Any]:
                 files=pr.files,
             )
             return {"state": "proven"}
-        _set(
+        record_state(
             fix_id,
             "opening_pr",
             "Opening the pull request.",
@@ -1375,32 +1433,34 @@ def run_fix(fix_id: str, *, last_attempt: bool = False) -> dict[str, Any]:
         )
         recheck()
         url = _open_pr(repo, commit, branch, pr, recheck)
-        _set(
+        record_state(
             fix_id,
             "pr_opened",
             "Pull request opened. Review the change and run another check after merging.",
             pr_url=url,
         )
+    except JobCancelled:
+        raise
     except _Superseded:
         _log("fix.superseded", fix_id=fix_id)
         return {"skipped": "superseded"}
     except FixError as exc:
-        _set(fix_id, "failed", str(exc))
+        record_state(fix_id, "failed", str(exc))
         return {"state": "failed"}
     except httpx.HTTPError as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None)
         if status is None or status >= 500 or status == 429:
             if last_attempt:
-                _set(
+                record_state(
                     fix_id,
                     "failed",
-                    "GitHub did not answer after several tries, so no pull request was opened. "
-                    "Retry the candidate test.",
+                    "Ari could not confirm delivery after several tries. "
+                    "Check GitHub for an existing pull request before retrying.",
                 )
                 raise  # the job ends dead; the request already says what happened
-            _set(fix_id, "queued", "GitHub did not answer. Ari will try again shortly.")
+            record_state(fix_id, "queued", "GitHub did not answer. Ari will try again shortly.")
             raise  # the queue retries with backoff; branch and PR steps are idempotent
-        _set(
+        record_state(
             fix_id,
             "failed",
             f"GitHub refused the pull request (HTTP {status}). Check the Ari GitHub App can write to this repository.",
@@ -1410,10 +1470,10 @@ def run_fix(fix_id: str, *, last_attempt: bool = False) -> dict[str, Any]:
         from backend.checkouts import CheckoutError
 
         if isinstance(exc, CheckoutError):
-            _set(fix_id, "failed", f"Ari could not push the fix branch: {exc}")
+            record_state(fix_id, "failed", f"Ari could not push the fix branch: {exc}")
             return {"state": "failed"}
         log.exception("fix %s failed", fix_id)
-        _set(
+        record_state(
             fix_id,
             "failed",
             "Something went wrong on Ari's side while making this fix. Retry the candidate test.",
@@ -1438,4 +1498,4 @@ def run_fix(fix_id: str, *, last_attempt: bool = False) -> dict[str, Any]:
 def run_fix_request(ctx: JobContext) -> dict[str, Any]:
     job = ctx.job
     last = job.attempts - job.defer_count >= job.max_attempts
-    return run_fix(job.payload["fix_id"], last_attempt=last)
+    return run_fix(job.payload["fix_id"], last_attempt=last, ctx=ctx)
