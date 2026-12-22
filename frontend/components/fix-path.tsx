@@ -10,7 +10,7 @@ import { shortSha } from '@/lib/format';
 import type { Resource } from '@/lib/use-resource';
 
 // Older servers lack the evidence and permission fields. Fail closed on those responses.
-type EvidenceProblem = Problem & { evidence_state?: string; can_request?: boolean; incomplete_review?: boolean; previous_observation?: boolean };
+type EvidenceProblem = Problem & { draft_only?: boolean; evidence_state?: string; can_request?: boolean; incomplete_review?: boolean; previous_observation?: boolean };
 
 export function deliveryCopy(authority: DeliveryAuthority | null): string {
   if (!authority) return 'Automatic delivery status unavailable. Check Settings before relying on it.';
@@ -53,7 +53,10 @@ export function pathStops({ connected, disconnected = false, assessments, proble
       title: 'Repository review',
       detail: !assessments ? 'Review status unavailable.'
         : latest?.error ? 'The latest review recorded an error.'
-        : latest && latest.state !== 'COMPLETED' ? 'Last recorded state: ' + latest.state.toLowerCase().replaceAll('_', ' ') + '.'
+        : latest?.state === 'FAILED' ? 'The review stopped before it finished.'
+        : latest?.state === 'CANCELLED' ? 'Review cancelled.'
+        : latest?.state === 'BUDGET_EXHAUSTED' ? 'The review reached its limit.'
+        : latest && latest.state !== 'COMPLETED' ? 'No final result yet.'
         : !checked ? 'Not checked yet.'
         : !problems ? 'Results unavailable.'
         : open === 0 ? 'No current items reported. Coverage may be incomplete.'
@@ -62,7 +65,7 @@ export function pathStops({ connected, disconnected = false, assessments, proble
     },
     {
       title: 'Next step',
-      detail: prs > 0 ? `${prs} fix ${prs === 1 ? 'pull request' : 'pull requests'} opened.` : open > 0 ? 'Review the evidence and available actions.' : 'Review results when available.',
+      detail: prs > 0 ? `${prs} fix ${prs === 1 ? 'pull request' : 'pull requests'} opened.` : open > 0 ? 'Open an item to see what Ari found.' : 'Review results when available.',
       state: prs > 0 ? 'done' : open > 0 ? 'now' : 'later',
     },
     {
@@ -133,6 +136,8 @@ export function FixAction({ problem, canFix, onChange }: { problem: EvidenceProb
     }
   };
   const working = fixInProgress(fix);
+  const draft = problem.draft_only === true;
+  const unknown = problem.draft_only == null;
   const again = fix && (fix.state === 'failed' || fix.state === 'drafted' || fix.state === 'proven');
   return (
     <div className="flex min-w-0 flex-col items-start gap-2" data-testid="fix-action">
@@ -148,11 +153,15 @@ export function FixAction({ problem, canFix, onChange }: { problem: EvidenceProb
           {fix.proof.proven ? 'The candidate passed the isolated access tests. Live access has not been verified.' : 'The test on a throwaway database did not pass.'}
         </p>
       )}
-      {problem.fixable && canFix && problem.can_request === true && !working && fix?.state !== 'pr_opened' && (
+      {problem.fixable && canFix && problem.can_request === true && !(draft && fix?.state === 'drafted') && !working && fix?.state !== 'pr_opened' && (
         <>
-        <p className="text-sm text-muted">This separate owner request can open a pull request only if sandbox tests reproduce the issue and verify the change. It never auto-commits.</p>
+        <p className="text-sm text-muted">{
+          draft ? 'Ari can write a suggested database change here. It cannot test it or open a pull request. Review and test the draft before use.'
+          : unknown ? 'Ari can prepare a draft. Testing and delivery depend on the server settings.'
+          : 'Ari can open a pull request only if sandbox tests reproduce the issue and verify the change. This action never auto-commits.'
+        }</p>
         <Button variant="primary" onClick={() => void ask()} disabled={busy} data-testid="fix-it">
-          {busy ? 'Starting…' : again ? 'Retry candidate test' : 'Test a candidate'}
+          {busy ? 'Starting…' : draft ? 'Draft a change' : unknown ? 'Prepare a change' : again ? 'Retry candidate test' : 'Test a candidate'}
         </Button>
         </>
       )}

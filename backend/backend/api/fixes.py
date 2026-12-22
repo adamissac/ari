@@ -17,6 +17,7 @@ from fastapi import APIRouter, Request
 from backend import fixes
 from backend.api.deps import ApiError, limiter, require_project, require_user
 from backend.db import findings, transaction
+from backend.settings import get_settings
 from shared.errors import ErrorCode
 from shared.tenancy import MemberRole
 
@@ -39,6 +40,7 @@ def list_problems(project_id: str, request: Request, repo_id: str | None = None)
         require_project(conn, user, project_id)
         items = fixes.problems(conn, project_id, repo_id)
         for p in items:
+            p["draft_only"] = get_settings().fix_proof_database_url is None
             p["can_request"] = p["fixable"] and fixes.can_request(
                 conn, project_id, p["repo_id"], user.id, p["finding_id"]
             )
@@ -57,6 +59,7 @@ def get_problem(finding_id: str, request: Request) -> dict[str, Any]:
         require_project(conn, user, project_id)
         problem = fixes.problem_for(conn, finding_id)
         if problem:
+            problem["draft_only"] = get_settings().fix_proof_database_url is None
             problem["can_request"] = problem["fixable"] and fixes.can_request(
                 conn, project_id, problem["repo_id"], user.id, finding_id
             )

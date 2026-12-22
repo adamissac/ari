@@ -1382,11 +1382,12 @@ def run_fix(
         with tempfile.TemporaryDirectory(prefix="ari-fix-") as tmp:
             root = Path(tmp)
             _extract(fix["repo_id"], commit, root)
-            record_state(
-                fix_id,
-                "proving",
-                "Testing a candidate on isolated sample rows built from migrations.",
-            )
+            if get_settings().fix_proof_database_url is not None:
+                record_state(
+                    fix_id,
+                    "proving",
+                    "Testing a candidate on isolated sample rows built from migrations.",
+                )
             drafted, proof = _prove(root, str(kind), table)
         if proof is None:
             record_state(
