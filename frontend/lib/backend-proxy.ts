@@ -37,6 +37,15 @@ const outage = (message: string, status: number): Response =>
 /** Delays before each retry of a read; exported for tests. */
 export const RETRY_DELAYS_MS = [1000, 3000];
 
+const CONSENT_HEADERS = { 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' };
+
+function consentUnavailable(status: number): Response {
+  return new Response(
+    'Ari could not confirm the Supabase connection. Return to Live check in your project and select Check Supabase access before starting again.',
+    { status, headers: { ...CONSENT_HEADERS, 'content-type': 'text/plain; charset=utf-8' } },
+  );
+}
+
 const sleep = (ms: number, signal: AbortSignal): Promise<void> => new Promise(resolve => {
   const timer = setTimeout(resolve, ms);
   signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
@@ -55,12 +64,15 @@ export async function proxy(request: Request): Promise<Response> {
   // The public host the browser used, so the backend can tell proxied requests from direct ones.
   headers.set('x-forwarded-host', url.host);
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
+  // This browser GET consumes one-time consent state before the provider exchange.
+  // Replaying a lost response can turn a successful connection into an expired-state error.
+  const consentCallback = request.method === 'GET' && url.pathname === '/api/v1/supabase/callback';
   // A bad configuration is the frontend's fault, not an outage: report it as such.
   let origin: string;
   try { origin = backendOrigin(); } catch { return envelope('INTERNAL', 'frontend misconfigured: BACKEND_ORIGIN', 500); }
   // Reads are retried through a deploy rollover (the backend restarts in place, so Railway
   // briefly cannot reach it); writes are never replayed.
-  const attempts = hasBody ? 1 : RETRY_DELAYS_MS.length + 1;
+  const attempts = hasBody || consentCallback ? 1 : RETRY_DELAYS_MS.length + 1;
   let upstream: Response | null = null;
   let failure = 502; // no answer at all; a gateway page is 503
   for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -83,6 +95,10 @@ export async function proxy(request: Request): Promise<Response> {
       failure = 502;
       continue;
     }
+    if (consentCallback && (upstream.status >= 500 || upstream.headers.get('x-railway-fallback') === 'true')) {
+      await upstream.body?.cancel();
+      return consentUnavailable(503);
+    }
     // A 5xx that did not come from the API itself (Railway's "application failed to respond"
     // while a deploy rolls over, an HTML gateway page) is reported in the API's own error shape,
     // so the app shows "temporarily unavailable" instead of rejecting a malformed response.
@@ -94,7 +110,7 @@ export async function proxy(request: Request): Promise<Response> {
     }
     break;
   }
-  if (upstream === null) return outage(NO_ANSWER, failure);
+  if (upstream === null) return consentCallback ? consentUnavailable(failure) : outage(NO_ANSWER, failure);
   // Railway answers for a service with no running deployment itself ("Application not found",
   // 404, x-railway-fallback). That is an outage, not a missing resource or a contract break.
   if (upstream.headers.get('x-railway-fallback') === 'true') {
@@ -105,6 +121,9 @@ export async function proxy(request: Request): Promise<Response> {
   for (const name of RESPONSE_HEADERS) {
     const value = upstream.headers.get(name);
     if (value !== null) out.set(name, value);
+  }
+  if (consentCallback) {
+    for (const [name, value] of Object.entries(CONSENT_HEADERS)) out.set(name, value);
   }
   for (const cookie of upstream.headers.getSetCookie()) out.append('set-cookie', cookie);
   return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: out });

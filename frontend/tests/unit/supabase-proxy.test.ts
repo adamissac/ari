@@ -69,6 +69,38 @@ describe('Supabase consent through the same-origin API route', () => {
     expect(result.headers.get('location')).toBe(origin + connection);
   });
 
+  it.each([
+    ['lost reply', 502],
+    ['gateway page', 503],
+    ['missing service', 503],
+  ] as const)('does not replay a one-time callback after a %s', async (failure, status) => {
+    const send = vi.fn<typeof fetch>();
+    if (failure === 'lost reply') send.mockRejectedValueOnce(new TypeError('connection dropped'));
+    else if (failure === 'gateway page') send.mockResolvedValueOnce(new Response('gateway', { status: 502 }));
+    else send.mockResolvedValueOnce(new Response(null, { status: 404, headers: { 'x-railway-fallback': 'true' } }));
+    // An upstream handler may already have consumed the one-time state.
+    send.mockResolvedValueOnce(new Response('already used', { status: 403 }));
+    vi.stubGlobal('fetch', send);
+    const url = origin + '/api/v1/supabase/callback?code=fixture-code&state=fixture-state';
+    const response = await GET(new Request(url, { headers: { cookie, accept: 'text/html' } }));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(status);
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    const message = await response.text();
+    expect(message).toContain('Check Supabase access');
+    expect(message).not.toMatch(/Nothing was started|fixture-code|fixture-state/);
+  });
+
+  it('keeps callback privacy headers on redirects', async () => {
+    const path = '/api/v1/supabase/callback?state=example';
+    const check = backend(Response.redirect(origin + connection, 303));
+    const result = await GET(new Request(origin + path, { headers: { cookie } }));
+    check(path, 'GET');
+    expect(result.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(result.headers.get('cache-control')).toContain('no-store');
+  });
+
   it('passes through a CSRF-protected disconnect with no response body', async () => {
     const check = backend(new Response(null, { status: 204 }));
     const result = await DELETE(new Request(origin + connection, {
