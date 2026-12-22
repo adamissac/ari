@@ -259,8 +259,7 @@ def _observe(cur: Any, table: str, owner: str, fixture: _Fixture) -> dict[str, A
             visible = sorted(labels.get(row[0], "other") for row in cur.fetchall())
             if user is None:
                 out["anon_reads"] = len(visible)
-            else:
-                out[f"{name}_reads_owners"] = visible
+            out[f"{name}_reads_owners"] = visible
         for command in ("insert", "update", "delete"):
             for target, person in labels.items():
                 count = attempt(user, target, command)
@@ -512,7 +511,7 @@ def prove_policy_fix(dsn: str, root: Path, fix: PolicyFix) -> RlsProof:
         cur.execute(fix.sql)
         proof.after = _observe(cur, fix.table, fix.owner_column, seeded)
         _check_owner_changes(cur, proof, fix.owner_column, seeded)
-    for key in ("anon_reads", "alice_reads_owners", "bob_reads_owners"):
+    for key in ("anon_reads_owners", "alice_reads_owners", "bob_reads_owners"):
         if proof.before[key] != proof.after[key]:
             proof.problems.append(f"the write-only fix changed read access ({key})")
     _check_writes(proof, fix.commands)
