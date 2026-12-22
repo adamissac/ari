@@ -708,20 +708,25 @@ def _check_attempt(conn: Connection, ctx: JobContext | None) -> None:
         return
     ctx.check_cancelled()
     job = ctx.job
-    current = conn.scalar(
-        sa.select(jobs_table.c.id)
+    current = conn.execute(
+        sa.select(jobs_table.c.lease_expires_at, jobs_table.c.deadline_at)
         .where(
             jobs_table.c.id == job.id,
             jobs_table.c.status == "running",
             jobs_table.c.lease_owner == ctx.owner,
             jobs_table.c.attempts == job.attempts,
-            jobs_table.c.lease_expires_at > sa.func.now(),
             ~jobs_table.c.cancel_requested,
-            sa.or_(jobs_table.c.deadline_at.is_(None), jobs_table.c.deadline_at > sa.func.now()),
         )
         .with_for_update()
-    )
-    if not current:
+    ).first()
+    # now() is frozen at transaction start, before a potentially long lock wait.
+    now = conn.scalar(sa.select(sa.func.clock_timestamp()))
+    if (
+        current is None
+        or current.lease_expires_at is None
+        or current.lease_expires_at <= now
+        or (current.deadline_at is not None and current.deadline_at <= now)
+    ):
         raise JobCancelled("Repair job is no longer active")
 
 

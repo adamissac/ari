@@ -825,3 +825,23 @@ def test_worker_losing_lease_during_proof_cannot_publish(
         fixes.run_fix_request(worker.JobContext(job, "local-proof"))
     row = _fix_row(request["id"])
     assert row["state"] == "proving" and not row["proof"] and not row["pr_url"]
+
+
+@pytest.mark.parametrize("field", ["lease_expires_at", "deadline_at"])
+def test_expiry_is_checked_after_the_transaction_starts(scanned, field):
+    from backend import jobs
+
+    finding = _problems(scanned)["rls_disabled"]["finding_id"]
+    scanned["alice"].post(f"/api/v1/findings/{finding}/fix")
+    with transaction() as conn:
+        job = jobs.claim(conn, "local-proof", 120, ["fix_request"])
+        assert job
+        # The expiry lies strictly after transaction start but before the guard.
+        conn.execute(sa.text("select pg_sleep(0.01)"))
+        conn.execute(
+            fixes.jobs_table.update()
+            .where(fixes.jobs_table.c.id == job.id)
+            .values({field: sa.func.now() + sa.text("interval '1 millisecond'")})
+        )
+        with pytest.raises(worker.JobCancelled):
+            fixes._check_attempt(conn, worker.JobContext(job, "local-proof"))
