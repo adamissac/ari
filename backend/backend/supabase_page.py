@@ -88,7 +88,12 @@ form.addEventListener('submit', async event => {
       return;
     }
     if (!ref && response.status === 204) {
-      location.replace(location.pathname);
+      if (form.dataset.paused === 'true') {
+        form.replaceChildren('Disconnected from Ari. Remove Ari in Supabase to revoke access there too.');
+        document.querySelector('h1').textContent = 'Supabase disconnected';
+      } else {
+        location.replace(location.pathname);
+      }
       return;
     }
     const target = new URL((await response.json()).authorize_url);
@@ -182,6 +187,10 @@ def render(
             "no_read_access": "Access unavailable. Disconnect and reconnect to authorize Ari.",
         }.get(status, "Waiting for the first check.")
         report = _report(observation, observed_at, status)
+        if status == "paused":
+            title = "Monitoring paused"
+            check = "Daily checks are off. You can still disconnect this project."
+            report = ""
         if status == "checked" and not report:
             check = "Results unavailable. Wait for the next daily check."
         controls = f"""
@@ -217,7 +226,7 @@ form-action 'none'; connect-src 'self'; style-src 'nonce-{nonce}'; script-src 'n
 <section>
 <div class="pair" aria-hidden="true"><b>A</b>—<svg viewBox="0 0 24 24"><path fill="#52e5ab" d="M14 1 2 14h9l-1 9 12-14h-9z"/></svg></div>
 <h1>{title}</h1>
-<form data-csrf="{escape(csrf)}">
+<form data-csrf="{escape(csrf)}" data-paused="{str(status == "paused").lower()}">
 {controls}
 <p id="feedback" role="status">{feedback}</p>
 <noscript>Enable JavaScript to manage your connection.</noscript>

@@ -49,7 +49,9 @@ def finish(owner, state, **params):
     return owner.get(CALLBACK, params={"state": state, **params}, follow_redirects=False)
 
 
-def test_consent_worker_rotation_and_disconnect(connection, tmp_path, monkeypatch):
+def test_consent_worker_rotation_and_disconnect(
+    connection, tmp_path, monkeypatch, settings_override
+):
     owner, pid, url = connection
     page = owner.get(url)
     assert "Connect Supabase" in page.text and "no-store" in page.headers["cache-control"]
@@ -112,9 +114,16 @@ def test_consent_worker_rotation_and_disconnect(connection, tmp_path, monkeypatc
         f"/v1/projects/{REF}/advisors/security",
     ]
     assert "Last successful check" in owner.get(url).text
+    settings_override(supabase_watch_enabled="false")
+    paused = owner.get(url)
+    assert paused.status_code == 200 and "Monitoring paused" in paused.text
+    assert "Disconnect from Ari" in paused.text and 'data-paused="true"' in paused.text
+    assert owner.post(url, json={"project_ref": REF}).status_code == 404
     assert owner.delete(url).status_code == 204
     assert owner.delete(url).status_code == 204
+    assert owner.get(url).status_code == 404
     assert not path.exists()
+    settings_override(supabase_watch_enabled="true")
     assert "skipped" in watch.check_project(pid)
 
 

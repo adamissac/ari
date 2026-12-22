@@ -41,7 +41,7 @@ def digest(state: str) -> str:
 
 @router.get(PATH, response_class=HTMLResponse)
 def page(project_id: str, request: Request, result: str = "") -> HTMLResponse:
-    enabled()
+    paused = not get_settings().supabase_watch_enabled
     with transaction() as conn:
         user = require_user(conn, request)
         require_project(conn, user, project_id, MemberRole.owner)
@@ -61,10 +61,12 @@ def page(project_id: str, request: Request, result: str = "") -> HTMLResponse:
             )
             .where(grants.c.project_id == project_id, grants.c.active)
         ).first()
+    if paused and not data:
+        raise ApiError(ErrorCode.NOT_FOUND, "Supabase connection disabled", 404)
     return HTMLResponse(
         supabase_page.render(
             ref=data.project_ref if data else None,
-            status=data.last_status if data else "never_checked",
+            status="paused" if paused else data.last_status if data else "never_checked",
             observation=data.observation if data else None,
             observed_at=data.observed_at if data else None,
             csrf=user.csrf_token,
