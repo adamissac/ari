@@ -31,6 +31,7 @@ def _proof(table: str, proven: bool) -> RlsProof:
         problems=[] if proven else ["after the fix anon can still read rows"],
     )
     for state, open_access in ((proof.before, True), (proof.after, False)):
+        state["anon_reads_owners"] = ["alice", "bob"] if open_access else []
         for verb in ("inserts", "updates", "deletes"):
             state[f"anon_{verb}"] = 2 if open_access else 0
             for user, other in (("alice", "bob"), ("bob", "alice")):

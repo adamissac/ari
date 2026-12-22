@@ -31,12 +31,12 @@ def _summary(fix: RlsFix | PolicyFix, proof: RlsProof) -> str:
     changes = ", ".join(verbs[:-1]) + " and " + verbs[-1] if len(verbs) > 1 else verbs[0]
     result = f"- {table} — Only owners could {changes} their rows."
     if proof.after["anon_reads"]:
-        return result + " **Still public.** Visitors could still read rows without signing in."
+        result += " **Still public.** Visitors could still read rows without signing in."
     if any(
         other in proof.after[f"{user}_reads_owners"] for user, other in (("alice", "bob"), ("bob", "alice"))
     ):
         return result + " **Shared reads remain.** A signed-in user could read another user's row."
-    return result + " Read access stayed the same."
+    return result if proof.after["anon_reads"] else result + " Read access stayed the same."
 
 
 def _proof_lines(fix: RlsFix | PolicyFix, proof: RlsProof) -> list[str]:
@@ -65,10 +65,11 @@ def _proof_lines(fix: RlsFix | PolicyFix, proof: RlsProof) -> list[str]:
         cells = [change(f"{name}_{verb}s{suffix}") for verb in ("insert", "update", "delete")]
         lines.append(f"| {label} | " + " | ".join(cells) + " |")
     lines.append("")
-    for user in ("alice", "bob"):
+    for user in ("anon", "alice", "bob"):
         key = f"{user}_reads_owners"
         visible = [", ".join(owner.title() for owner in state[key]) or "none" for state in (before, after)]
-        lines.append(f"- Rows visible to {user.title()} by owner — {visible[0]} → {visible[1]}")
+        viewer = "visitors" if user == "anon" else user.title()
+        lines.append(f"- Rows visible to {viewer} by owner — {visible[0]} → {visible[1]}")
     checksum = hashlib.sha256(fix.sql.encode()).hexdigest()
     return [*lines, "", f"Migration `{fix.path}`", "", f"SQL checksum (SHA-256) `{checksum}`", ""]
 

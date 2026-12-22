@@ -85,6 +85,7 @@ def test_the_fix_is_proven_on_a_real_database(tmp_path: Path, dsn: str) -> None:
     assert proof.problems == [] and proof.proven
     assert proof.before == {
         "anon_reads": 2,
+        "anon_reads_owners": ["alice", "bob"],
         "anon_updates": 2,
         "anon_inserts": 2,
         "anon_deletes": 2,
@@ -106,6 +107,7 @@ def test_the_fix_is_proven_on_a_real_database(tmp_path: Path, dsn: str) -> None:
     # Strangers lose access; the owner keeps reading and changing their own row.
     assert proof.after == {
         "anon_reads": 0,
+        "anon_reads_owners": [],
         "anon_updates": 0,
         "anon_inserts": 0,
         "anon_deletes": 0,
@@ -205,6 +207,8 @@ def test_an_open_write_policy_gets_an_owner_only_fix_proven(tmp_path: Path, dsn:
     pr = render_fix_pr([(fix, proof)], head_sha="a" * 40)
     assert pr
     summary = pr.body.split("<details>")[0]
+    assert "Shared reads remain" in summary
+    assert "Rows visible to visitors by owner — Alice, Bob → Alice, Bob" in pr.body
     assert "**Still public.**" in summary and "personal fields" in summary
     assert "Only owners could edit their rows." in summary
     assert "shared lists" not in summary
@@ -397,3 +401,26 @@ def test_trigger_preserving_owner_is_not_a_transfer(tmp_path: Path, dsn: str) ->
     guarded = replace(fix, sql=fix.sql.split("with check (")[0] + "with check (true);")
     proof = prove_policy_fix(dsn, root, guarded)
     assert proof.proven, proof.problems
+
+
+def test_same_visitor_count_cannot_hide_changed_owner(tmp_path: Path, dsn: str) -> None:
+    from dataclasses import replace
+
+    schema = PROFILES.replace("display_name text", "position serial").replace(
+        "for select using (true)",
+        "for select using (auth.uid() is not null or position = 1)",
+    )
+    root = _repo(tmp_path, {"1.sql": schema})
+    fix = draft_policy_fix(root, "public.profiles")
+    assert isinstance(fix, PolicyFix)
+    changed = replace(
+        fix,
+        sql=fix.sql
+        + '\nalter policy "read" on public.profiles using (auth.uid() is not null or position = 2);',
+    )
+    proof = prove_policy_fix(dsn, root, changed)
+    assert proof.before["anon_reads"] == proof.after["anon_reads"] == 1
+    assert not proof.proven
+    assert proof.before["anon_reads_owners"] == ["alice"]
+    assert proof.after["anon_reads_owners"] == ["bob"]
+    assert render_fix_pr([(changed, proof)], head_sha="a" * 40) is None

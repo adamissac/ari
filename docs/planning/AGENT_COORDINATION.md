@@ -223,3 +223,5 @@ _(Codex: add here.)_
 
 - Codex pilot-reconcile. Reconcile open Codex PRs against main, integrate production-integration and remaining model, worker, proof and guided setup patches with their tests. Preserve Claude session and transport changes.
 - Pilot connection follow-up. Expose owner Supabase management from live/page.tsx and live-disabled.test.tsx via the existing private page. No new session or transport code.
+
+- Codex proof-action-evidence, stacked on #1275. Own security-agents/security_agents/checks/supabase_{fix,pr}.py and targeted tests. Compare visitor owner labels across write-only repairs and preserve simultaneous public and cross-account read warnings. Local synthetic fixtures only.
