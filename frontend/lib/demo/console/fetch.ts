@@ -1,5 +1,6 @@
 import type { Fetch } from '@hackatl/frontend-transport';
 import fixtures from './fixtures.json';
+import { demoReportRoute } from './report';
 import { simulate } from './sim';
 
 type FixtureResponse = {
@@ -112,6 +113,8 @@ export const demoFetch: Fetch = async (input, init) => {
     const text = init?.body !== undefined && init.body !== null ? String(init.body) : request ? await request.clone().text() : '';
     try { body = text ? JSON.parse(text) as unknown : null; } catch { body = null; }
   }
+  const shared = demoReportRoute(method, path, fixture);
+  if (shared) return shared;
   const simulated = simulate(method, path, url.searchParams, body, fixture, init?.signal ?? request?.signal);
   if (simulated) return simulated;
 
