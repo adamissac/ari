@@ -51,6 +51,15 @@ _STOP = {
 _EFFORT = {"low": "low", "medium": "medium", "high": "high", "xhigh": "high", "max": "high"}
 _BENCH_DEFAULT_S = 60.0
 _BENCH_MAX_S = 6 * 3600.0
+# When every entry is benched but one frees up soon (Groq's per-minute token cap says "try
+# again in 21.7s"), wait for it rather than fail the agent: at most this long per wait, and
+# at most _WAIT_BUDGET_S in one call. Longer limits (daily caps) still fail fast.
+_WAIT_MAX_S = 35.0
+_WAIT_BUDGET_S = 100.0
+
+
+def _sleep(seconds: float) -> None:  # a seam for tests
+    time.sleep(seconds)
 
 
 @dataclass(frozen=True)
@@ -237,9 +246,17 @@ def from_openai_response(data: dict[str, Any], entry: ChainEntry) -> ProviderRes
 # ---------------------------------------------------------------------- the transport
 
 
-def _account_wide(body: str) -> bool:
+def _account_wide(provider: str, body: str) -> bool:
+    """A limit that covers every model on the key, so trying a sibling only wastes a request.
+
+    Only OpenRouter has one: its free-request cap counts every ``:free`` model together.
+    Groq's limits, the daily ones ("tokens per day (TPD)") included, are per model: a capped
+    gpt-oss-120b leaves gpt-oss-20b on the same key fully usable.
+    """
     text = body.lower()
-    return "per-day" in text or "per day" in text or "free-models-per" in text
+    return provider == "openrouter" and (
+        "per-day" in text or "per day" in text or "free-models-per" in text
+    )
 
 
 def _retry_after_s(resp: httpx.Response) -> float:
@@ -300,22 +317,43 @@ class OpenChainTransport:
         with cls._bench_lock:
             return cls._benched_until.get(label, 0.0) <= time.monotonic()
 
+    def _soonest_free_in(self) -> float:
+        """Seconds until the first benched entry of this chain is usable again."""
+        now = time.monotonic()
+        with self._bench_lock:
+            waits = [self._benched_until.get(e.label, 0.0) - now for e in self._chain]
+        return max(0.0, min(waits)) if waits else 0.0
+
     def create(self, request: dict[str, Any]) -> ProviderResponse:
         timeout = request.get("_timeout_s") or self._settings.llm_request_timeout_s
         tried: list[str] = []
         last: LLMError | None = None
-        entries = [e for e in self._chain if self._available(e.label)] or self._chain[:1]
-        for i, entry in enumerate(entries):
-            if i and not self._available(entry.label):
-                continue  # benched by an earlier answer in this same call (e.g. a daily cap)
-            tried.append(entry.label)
-            try:
-                return self._call(entry, request, float(timeout))
-            except LLMError as e:
-                last = e
-                if not e.retryable:
-                    raise
-                continue
+        waited = 0.0
+        first_pass = True
+        while True:
+            entries = [e for e in self._chain if self._available(e.label)]
+            if not entries and first_pass:
+                entries = self._chain[:1]
+            first_pass = False
+            for i, entry in enumerate(entries):
+                if i and not self._available(entry.label):
+                    continue  # benched by an earlier answer in this same call (e.g. a daily cap)
+                tried.append(entry.label)
+                try:
+                    return self._call(entry, request, float(timeout))
+                except LLMError as e:
+                    last = e
+                    if not e.retryable:
+                        raise
+                    continue
+            wait = self._soonest_free_in()
+            # Nothing benched (e.g. a malformed tool call) means nothing to wait for.
+            if wait <= 0.0 or wait > _WAIT_MAX_S or waited + wait > _WAIT_BUDGET_S:
+                break
+            # A short per-minute limit: the provider named when it frees up, so wait for it.
+            log.info("Every free model is briefly limited; waiting %.1fs for the first", wait)
+            _sleep(wait + 0.5)
+            waited += wait + 0.5
         raise LLMError(
             ErrorCode.LLM_UNAVAILABLE,
             f"every free model is at its limit or down (tried {', '.join(tried)}): {last}",
@@ -368,7 +406,7 @@ class OpenChainTransport:
             seconds = _retry_after_s(resp) if resp.status_code == 429 else 60.0
             if resp.status_code == 404:
                 seconds = _BENCH_MAX_S
-            if resp.status_code == 429 and _account_wide(resp.text):
+            if resp.status_code == 429 and _account_wide(entry.provider, resp.text):
                 # OpenRouter's daily free-request cap covers every free model on the key:
                 # trying the next free model there would only spend another request.
                 self._bench_provider(entry.provider, seconds)

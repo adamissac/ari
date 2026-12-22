@@ -32,6 +32,14 @@ it('walks the four stops from real state', () => {
   expect(proven.map(s => s.state)).toEqual(['done', 'now', 'done', 'now']);
 });
 
+it('says a disconnected repository is disconnected, not connected', () => {
+  // Live 2026-12-21: the header said "Disconnected" while this stop said "Repository connected."
+  const stops = pathStops({ connected: true, disconnected: true, assessments: [{ state: 'COMPLETED' }] as never, problems: { items: [base], open: 1, fixed: 0 } });
+  expect(stops[0]).toMatchObject({ title: 'Disconnected', state: 'alert' });
+  expect(stops[0]!.detail).toMatch(/Reconnect it/);
+  expect(stops[0]!.detail).not.toMatch(/Repository connected/);
+});
+
 it('offers one Fix it button and reports what happened', async () => {
   const onChange = vi.fn();
   mocks.requestFix.mockResolvedValue({ id: 'fix_1', state: 'queued' });

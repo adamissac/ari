@@ -32,8 +32,10 @@ export function settledProblems(resource: Resource<ProblemList>, ready: boolean)
 type StopState = 'done' | 'now' | 'later' | 'alert';
 interface Stop { title: string; detail: string; state: StopState }
 
-export function pathStops({ connected, assessments, problems }: {
+export function pathStops({ connected, disconnected = false, assessments, problems }: {
   connected: boolean;
+  /** The selected repository was disconnected: saved results still show, new pushes don't. */
+  disconnected?: boolean;
   assessments: Assessment[] | null;
   problems: ProblemList | null;
 }): Stop[] {
@@ -44,7 +46,9 @@ export function pathStops({ connected, assessments, problems }: {
   const fixed = problems?.fixed ?? 0;
   const prs = problems?.items.filter(p => p.fix?.pr_url).length ?? 0;
   return [
-    { title: 'Connected', detail: connected ? 'Repository connected.' : 'Connect your repository to start.', state: connected ? 'done' : 'now' },
+    connected && disconnected
+      ? { title: 'Disconnected', detail: 'Repository disconnected. Reconnect it to review new pushes; saved results are below.', state: 'alert' }
+      : { title: 'Connected', detail: connected ? 'Repository connected.' : 'Connect your repository to start.', state: connected ? 'done' : 'now' },
     {
       title: 'Repository review',
       detail: !assessments ? 'Review status unavailable.'

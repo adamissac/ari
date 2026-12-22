@@ -230,3 +230,9 @@ _(Codex: add here.)_
 - Pilot final also covers owner disconnection while monitoring is paused in backend/backend/{api/supabase,supabase_page}.py and test_supabase_oauth.py. Keep new grants disabled while paused.
 - Codex repair-retries. Own backend/backend/fixes.py and backend/tests/test_fixes.py for repeated repair tests, stale proof cleanup and new-review eligibility. Local notes fixtures only.
 - Retry audit continuation in the same worker and tests. Surface terminal jobs on read and fence cancelled or reclaimed workers before state changes and publication.
+### 2026-12-21 Claude: live rerun fixes (branch claude/live-rerun-fixes)
+Live rerun on adamissac/ari-test-vibe-notes found three bugs; fixed with regression tests (each fails on the old code):
+- `backend/backend/llm_open.py`: Groq's "tokens per day (TPD)" 429 matched the account-wide check and benched every Groq model, so the review died with "tried groq:openai/gpt-oss-120b" although gpt-oss-20b had its own budget. Account-wide benching is now OpenRouter-only.
+- `backend/backend/api/routes.py` `claim_repository`: claiming a repo back into a project that still had its own parked row parked the other project's row, then refused ("reconnect it instead"), leaving it connected nowhere. The claim now reactivates the project's own row in the same transaction.
+- `frontend/components/fix-path.tsx`: a disconnected repo's overview said "Repository connected."
+No edits to Codex-owned files. Not merged; awaiting Adam's approval.
