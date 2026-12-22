@@ -75,8 +75,8 @@ class EgressDenied(Exception):
 def _addresses(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
     try:
         infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    except socket.gaierror as exc:
-        raise EgressDenied(f"{host} does not resolve") from exc
+    except socket.gaierror:
+        raise EgressDenied("Destination not allowed") from None
     return [ipaddress.ip_address(str(info[4][0]).split("%", 1)[0]) for info in infos]
 
 
@@ -104,34 +104,61 @@ class GuardedTransport(httpx.BaseTransport):
         self.allow_loopback = allow_loopback
         self.max_requests, self.max_bytes = max_requests, max_bytes
         self.sent = 0
-        self.inner = inner or httpx.HTTPTransport(retries=0)
+        self.inner = inner
+        # HTTPX pools by destination URL. Two names on the same IP must
+        # never share a TLS connection authenticated for just one of them.
+        self._pools: dict[bytes, httpx.HTTPTransport] = {}
+
+    def close(self) -> None:
+        if self.inner is not None:
+            self.inner.close()
+        for pool in self._pools.values():
+            pool.close()
+        self._pools.clear()
 
     def allow(self, url: str) -> None:
         host = urlparse(url).hostname
         if host:
             self.hosts.add(host.lower())
 
-    def _check(self, request: httpx.Request) -> None:
+    def _check(self, request: httpx.Request) -> str:
         host = (request.url.host or "").lower()
-        if host not in self.hosts:
-            raise EgressDenied(f"{host or 'no host'} is not the verified site or its project")
+        if not host or host not in self.hosts:
+            raise EgressDenied("Destination not allowed")
         addrs = _addresses(host)
-        loopback = bool(addrs) and all(a.is_loopback for a in addrs)
-        if loopback and self.allow_loopback:
-            if request.url.scheme not in ("http", "https"):
-                raise EgressDenied(f"{request.url.scheme} is not allowed")
-            return
-        if request.url.scheme != "https":
-            raise EgressDenied(f"{request.url} is not https")
-        if not addrs or not all(a.is_global for a in addrs):
-            raise EgressDenied(f"{host} resolves to a private or reserved address")
+        if not addrs:
+            raise EgressDenied("Destination not allowed")
+        local = self.allow_loopback and all(a.is_loopback for a in addrs)
+        public = all(a.is_global and not a.is_multicast for a in addrs)
+        if not (
+            (local and request.url.scheme in ("http", "https")) or (public and request.url.scheme == "https")
+        ):
+            raise EgressDenied("Destination not allowed")
+        return str(addrs[0])
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         if self.sent >= self.max_requests:
             raise EgressDenied(f"request cap of {self.max_requests} reached")
-        self._check(request)
+        address = self._check(request)
         self.sent += 1
-        response = self.inner.handle_request(request)
+        # Dial the validated address. Keep the original hostname for certificate
+        # validation and HTTP routing, without mutating the caller's request.
+        url = request.url
+        headers = httpx.Headers(request.headers)
+        headers["Host"] = url.netloc.decode("ascii")
+        pinned = httpx.Request(
+            request.method,
+            url.copy_with(host=address),
+            headers=headers,
+            stream=request.stream,
+            extensions={**request.extensions, "sni_hostname": url.raw_host.decode("ascii")},
+        )
+        transport = self.inner
+        if transport is None:
+            if url.raw_host not in self._pools:
+                self._pools[url.raw_host] = httpx.HTTPTransport(retries=0, trust_env=False)
+            transport = self._pools[url.raw_host]
+        response = transport.handle_request(pinned)
         body = bytearray()
         try:
             for chunk in response.stream:  # type: ignore[union-attr]
@@ -430,7 +457,7 @@ def probe(
             t.stranger_sample = [{k: redact(v) for k, v in r.items()} for r in rows]
             if try_writes:
                 t.stranger_write = stranger.noop_write(table, rows[0])
-        if user is not None:
+        if user is not None and user_id is not None:
             t.user_other_rows, others = user.read_others(table, user_id)
             if others and try_writes:
                 t.user_write_other = user.noop_write(table, others[0])

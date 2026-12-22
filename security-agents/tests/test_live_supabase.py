@@ -66,7 +66,7 @@ class FakeProject:
         self.calls.append(req)
         url = urlparse(str(req.url))
         auth = req.headers.get("authorization", "").removeprefix("Bearer ")
-        if url.netloc == "notes.example.com":
+        if req.headers["host"] == "notes.example.com":
             if url.path == "/.well-known/ari-verification.txt":
                 return httpx.Response(200, text=self.verification)
             if url.path == "/":
@@ -82,7 +82,7 @@ class FakeProject:
                     'c.from("notes").select();c.from("profiles");c.storage.from("invoices")',
                 )
             return httpx.Response(404)
-        assert url.netloc == "abcd1234.supabase.co", f"probe left the project: {req.url}"
+        assert req.headers["host"] == "abcd1234.supabase.co", f"probe left the project: {req.url}"
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         if url.path == "/auth/v1/token":
             return httpx.Response(200, json={"access_token": ALICE_TOKEN, "user": {"id": ALICE}})
@@ -233,7 +233,7 @@ def test_guard_only_reaches_the_allowed_hosts(monkeypatch) -> None:
     c._transport.allow("https://abcd1234.supabase.co")  # type: ignore[attr-defined]
     monkeypatch.setattr(ls, "_addresses", lambda host: [ipaddress.ip_address("93.184.216.36")])
     assert c.get("https://abcd1234.supabase.co/rest/v1/x").status_code == 200
-    assert seen == ["https://notes.example.com/", "https://abcd1234.supabase.co/rest/v1/x"]
+    assert seen == ["https://93.184.216.34/", "https://93.184.216.36/rest/v1/x"]
 
 
 @pytest.mark.parametrize("address", ["10.0.0.5", "169.254.169.254", "127.0.0.1", "::1", "192.168.1.1"])
@@ -313,3 +313,76 @@ def test_writes_can_be_switched_off() -> None:
     assert not [r for r in fake.calls if r.method != "GET" and r.url.path.startswith("/rest/")]
     assert all(t.stranger_write == "not tried" and t.user_write_other == "not tried" for t in rep.tables)
     assert rep.to_json()["headline"] == rep.headline()
+
+
+@pytest.mark.parametrize("address", ["93.184.216.34", "2606:4700:4700::1111"])
+def test_guard_pins_checked_address_and_preserves_identity(monkeypatch, address: str) -> None:
+    answers = iter([address, "127.0.0.1"])
+    seen = []
+
+    def send(request):
+        seen.append(request)
+        return httpx.Response(200, content=b"ok")
+
+    monkeypatch.setattr(ls, "_addresses", lambda _: [ipaddress.ip_address(next(answers))])
+    guard = ls.GuardedTransport(["notes.example.com"], inner=httpx.MockTransport(send))
+    url = "https://notes.example.com:8443/a%20b?limit=2"
+    with httpx.Client(transport=guard) as client:
+        response = client.post(url, content=b"sample", headers={"Host": "wrong.example"})
+        assert str(response.url) == url
+        with pytest.raises(ls.EgressDenied):
+            client.get(url)
+    assert len(seen) == 1
+    sent = seen[0]
+    assert sent.url.host == address
+    assert sent.url.port == 8443 and sent.url.raw_path == b"/a%20b?limit=2"
+    assert sent.method == "POST" and sent.content == b"sample"
+    assert sent.headers["host"] == "notes.example.com:8443"
+    assert sent.extensions["sni_hostname"] == "notes.example.com"
+
+
+def test_guard_destination_errors_do_not_identify_addresses(monkeypatch) -> None:
+    client, seen = _guarded(monkeypatch, {})
+    with client:
+        for answers in ([], ["10.0.0.2"], ["93.184.216.34", "::1"], ["224.0.0.1"]):
+            monkeypatch.setattr(ls, "_addresses", lambda _, a=answers: list(map(ipaddress.ip_address, a)))
+            with pytest.raises(ls.EgressDenied) as err:
+                client.get("https://notes.example.com/")
+            assert str(err.value) == "Destination not allowed"
+    assert not seen
+
+
+def test_guard_isolates_tls_pools_by_hostname_and_closes_them(monkeypatch) -> None:
+    calls = []
+    closed = []
+
+    class Pool(httpx.BaseTransport):
+        def __init__(self, **kwargs):
+            pass
+
+        def handle_request(self, request):
+            calls.append((self, request.url.host, request.extensions["sni_hostname"]))
+            return httpx.Response(200, content=b"ok")
+
+        def close(self):
+            closed.append(self)
+
+    monkeypatch.setattr(httpx, "HTTPTransport", Pool)
+    monkeypatch.setattr(ls, "_addresses", lambda _: [ipaddress.ip_address("93.184.216.34")])
+    with httpx.Client(transport=ls.GuardedTransport(["a.example", "b.example"])) as client:
+        for host in ("a.example", "b.example", "a.example"):
+            client.get(f"https://{host}/")
+    first, second, third = calls
+    assert first == third and first[0] is not second[0]
+    assert first[1:] == ("93.184.216.34", "a.example")
+    assert second[1:] == ("93.184.216.34", "b.example")
+    assert closed == [first[0], second[0]]
+
+
+def test_dns_failure_hides_resolver_details(monkeypatch) -> None:
+    def unavailable(*args, **kwargs):
+        raise ls.socket.gaierror("internal resolver message")
+
+    monkeypatch.setattr(ls.socket, "getaddrinfo", unavailable)
+    with pytest.raises(ls.EgressDenied, match=r"^Destination not allowed$"):
+        ls._addresses("example.invalid")

@@ -14,6 +14,7 @@ once that effect may have happened; it becomes ``recovery_required`` instead.
 
 from __future__ import annotations
 
+import logging
 import random
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -210,6 +211,24 @@ def record_event(
             reason=(redact_text(reason or "")[:2000] or None),
             details=redact(details),
         )
+    )
+    # The transaction may still roll back. Never log payload, reason or details.
+    logging.getLogger(__name__).info(
+        "Queue job %s entering %s (attempt %s)",
+        row["id"],
+        to_status,
+        row["attempts"],
+        extra={
+            "event": "queue.transition_pending",
+            "fields": {
+                "job_id": str(row["id"]),
+                "kind": row["kind"],
+                "attempt": row["attempts"],
+                "from": from_status if from_status is not None else row["status"],
+                "to": to_status,
+                "category": category,
+            },
+        },
     )
 
 
@@ -462,7 +481,9 @@ _CLAIM_SQL = sa.text(
     ),
     picked AS (
       SELECT j.id, j.status AS prev_status, j.lease_owner AS prev_owner,
-             j.lease_expires_at AS prev_lease_expires_at
+             j.lease_expires_at AS prev_lease_expires_at, j.attempts AS prev_attempts,
+             j.started_at AS prev_started_at, j.first_started_at AS prev_first_started_at,
+             j.heartbeat_at AS prev_heartbeat_at
       FROM jobs j LEFT JOIN running r ON r.project_id = j.project_id
       WHERE ((j.status = 'queued' AND j.run_after <= clock_timestamp())
           OR (j.status = 'running' AND j.lease_expires_at < now() AND j.effect_state IS NULL))
@@ -489,7 +510,9 @@ _CLAIM_SQL = sa.text(
     RETURNING jobs.id, jobs.kind, jobs.payload, jobs.attempts, jobs.max_attempts,
               jobs.defer_count, jobs.lease_owner, jobs.lease_expires_at, jobs.project_id,
               jobs.deadline_at,
-              picked.prev_status, picked.prev_owner, picked.prev_lease_expires_at
+              picked.prev_status, picked.prev_owner, picked.prev_lease_expires_at,
+              picked.prev_attempts, picked.prev_started_at, picked.prev_first_started_at,
+              picked.prev_heartbeat_at
     """
 )
 
@@ -557,14 +580,20 @@ def claim(conn: Connection, owner: str, lease_s: int, kinds: list[str] | None = 
         data = dict(row)
         prev_status, prev_owner = data.pop("prev_status"), data.pop("prev_owner")
         prev_lease = data.pop("prev_lease_expires_at")
-        job = Job(**data)
-        ev = {
-            "id": job.id,
-            "project_id": job.project_id,
-            "kind": job.kind,
-            "attempts": job.attempts,
+        # The atomic claim is provisional until we know a handler can run.
+        # If recovery wins, preserve the last actual attempt in both job and history.
+        previous = {
+            "attempts": data.pop("prev_attempts"),
+            "started_at": data.pop("prev_started_at"),
+            "first_started_at": data.pop("prev_first_started_at"),
+            "heartbeat_at": data.pop("prev_heartbeat_at"),
         }
+        job = Job(**data)
         reclaimed = prev_status == JobStatus.running
+        lease_details = {
+            "previous_owner": prev_owner,
+            "previous_lease_expires_at": prev_lease.isoformat() if prev_lease else None,
+        }
         # One fenced recovery protocol: a picked job whose billable-request
         # ledger shows an unresolved attempt is never handed to a worker. A
         # fast reclaim beating the reconciler would otherwise reissue the
@@ -572,89 +601,106 @@ def claim(conn: Connection, owner: str, lease_s: int, kinds: list[str] | None = 
         # unknown billable call); route it to ``recovery_required`` instead,
         # with owner/attempt fencing, exactly like expired-lease reconcile.
         ledger = unresolved_billable_attempt(conn, job.payload)
-        if ledger is not None:
-            diag = {
-                "reason": ErrorCategory.uncertain_side_effect.value,
-                "uncertainty_source": "provider_attempt_ledger",
-                "previous_owner": prev_owner,
-                "previous_lease_expires_at": (prev_lease.isoformat() if prev_lease else None),
-                "attempt": job.attempts,
-                **ledger,
-                "required_action": "confirm whether the external effect was applied, then "
-                "resolve as applied, not_applied or retry",
-            }
-            transition(
-                conn,
-                _locked(conn, job.id),
-                JobStatus.recovery_required,
-                worker=owner,
-                category=ErrorCategory.uncertain_side_effect,
-                reason="claim found an unresolved billable request outstanding",
-                details=diag,
-                recovery=diag,
-                lease_owner=None,
-                lease_expires_at=None,
-            )
+        exhausted = job.attempts - job.defer_count > job.max_attempts
+        if ledger is not None or exhausted:
+            # _CLAIM_SQL already holds the row lock until this transaction commits.
+            prior = {**data, **previous, "status": JobStatus.running.value}
+            if ledger is not None:
+                diag = {
+                    **lease_details,
+                    "reason": ErrorCategory.uncertain_side_effect.value,
+                    "uncertainty_source": "provider_attempt_ledger",
+                    "attempt": previous["attempts"],
+                    **ledger,
+                    "required_action": "confirm whether the external effect was applied, then "
+                    "resolve as applied, not_applied or retry",
+                }
+                transition(
+                    conn,
+                    prior,
+                    JobStatus.recovery_required,
+                    worker=owner,
+                    category=ErrorCategory.uncertain_side_effect,
+                    reason="claim found an unresolved billable request outstanding",
+                    details=diag,
+                    recovery=diag,
+                    lease_owner=None,
+                    lease_expires_at=None,
+                    **previous,
+                )
+            else:
+                transition(
+                    conn,
+                    prior,
+                    JobStatus.dead,
+                    worker=owner,
+                    category=ErrorCategory.retry_exhausted,
+                    reason="attempts exhausted (lease expired or repeated failure)",
+                    details=lease_details,
+                    lease_owner=None,
+                    lease_expires_at=None,
+                    last_error={
+                        "code": ErrorCode.JOB_LEASE_EXPIRED.value,
+                        "message": "attempts exhausted (lease expired or repeated failure)",
+                        "category": ErrorCategory.retry_exhausted.value,
+                    },
+                    **previous,
+                )
             continue
         record_event(
             conn,
-            ev,
+            data,
             JobStatus.running.value,
             from_status=prev_status,
             worker=owner,
             category=ErrorCategory.lease_expired.value if reclaimed else None,
             reason="lease re-claimed after previous owner lost it" if reclaimed else "claimed",
-            details=(
-                {
-                    "previous_owner": prev_owner,
-                    "previous_lease_expires_at": prev_lease.isoformat() if prev_lease else None,
-                }
-                if reclaimed
-                else None
-            ),
+            details=lease_details if reclaimed else None,
         )
-        if job.attempts - job.defer_count > job.max_attempts:
-            locked = _locked(conn, job.id)
-            transition(
-                conn,
-                locked,
-                JobStatus.dead,
-                worker=owner,
-                category=ErrorCategory.retry_exhausted,
-                reason="attempts exhausted (lease expired or repeated failure)",
-                lease_owner=None,
-                lease_expires_at=None,
-                last_error={
-                    "code": ErrorCode.JOB_LEASE_EXPIRED.value,
-                    "message": "attempts exhausted (lease expired or repeated failure)",
-                    "category": ErrorCategory.retry_exhausted.value,
-                },
-            )
-            return None
         return job
+
+
+def _live_lease_time(conn: Connection, row: Any) -> datetime | None:
+    """Check after locking. PostgreSQL now() predates any wait for the row lock."""
+    now = conn.scalar(sa.select(sa.func.clock_timestamp()))
+    if row["lease_expires_at"] is None or row["lease_expires_at"] <= now:
+        return None
+    return now
+
+
+# A heartbeat is frequent. Keep the lock, wall-clock check and renewal in one
+# round trip. Read the clock outside the locking SELECT so it follows any wait.
+_HEARTBEAT_SQL = sa.text(
+    """
+    WITH owned AS (
+        SELECT id, lease_expires_at, cancel_requested, deadline_at
+        FROM jobs
+        WHERE id = :job_id AND lease_owner = :owner AND status = 'running'
+        FOR UPDATE
+    ), checked AS (
+        SELECT owned.*, clock_timestamp() AS checked_at FROM owned
+    ), decision AS (
+        SELECT id, checked_at, CASE
+            WHEN lease_expires_at IS NULL OR lease_expires_at <= checked_at THEN 'lost'
+            WHEN cancel_requested THEN 'cancelled'
+            WHEN deadline_at <= checked_at THEN 'deadline'
+            ELSE 'ok'
+        END AS state FROM checked
+    ), renewed AS (
+        UPDATE jobs SET heartbeat_at = d.checked_at,
+            lease_expires_at = d.checked_at + make_interval(secs => :lease_s)
+        FROM decision d WHERE jobs.id = d.id AND d.state = 'ok'
+        RETURNING jobs.id
+    )
+    SELECT state FROM decision
+    """
+)
 
 
 def heartbeat_state(conn: Connection, job_id: str, owner: str, lease_s: int) -> str:
     """Extend the lease. Returns ``ok``, ``lost``, ``cancelled`` or ``deadline``."""
-    row = conn.execute(
-        sa.update(jobs)
-        .where(jobs.c.id == job_id, jobs.c.lease_owner == owner, jobs.c.status == "running")
-        .values(
-            lease_expires_at=sa.func.now() + sa.text(f"interval '{int(lease_s)} seconds'"),
-            heartbeat_at=sa.func.now(),
-        )
-        .returning(
-            jobs.c.cancel_requested,
-            sa.and_(jobs.c.deadline_at.is_not(None), jobs.c.deadline_at <= sa.func.now()),
-        )
-    ).first()
-    if row is None:
-        return "lost"
-    if row[0]:
-        return "cancelled"
-    if row[1]:
-        return "deadline"
-    return "ok"
+    params = {"job_id": job_id, "owner": owner, "lease_s": lease_s}
+    return conn.scalar(_HEARTBEAT_SQL, params) or "lost"
 
 
 def heartbeat(conn: Connection, job_id: str, owner: str, lease_s: int) -> bool:
@@ -678,15 +724,11 @@ def complete(
         # Fencing: ordinary completion requires a currently valid lease. A worker
         # whose lease expired (even before reconciliation notices) cannot report
         # success — its attempt is recovered through the lease-expiry path.
-        fenced = conn.execute(
-            sa.select(jobs.c.id).where(
-                jobs.c.id == job_id,
-                jobs.c.status == JobStatus.running.value,
-                jobs.c.cancel_requested.is_not(True),
-                jobs.c.lease_expires_at > sa.func.now(),
-            )
-        ).scalar_one_or_none()
-        if fenced is None:
+        if (
+            row["status"] != JobStatus.running
+            or row["cancel_requested"]
+            or _live_lease_time(conn, row) is None
+        ):
             return False
     transition(
         conn,
@@ -726,7 +768,8 @@ def defer(
     row = _locked(conn, job_id, jobs.c.lease_owner == owner)
     if row is None or row["status"] != JobStatus.running:
         return None
-    if row["effect_state"] is not None:
+    now = _live_lease_time(conn, row)
+    if now is None or row["effect_state"] is not None:
         return None
     common: dict[str, Any] = {"lease_owner": None, "lease_expires_at": None}
     if row["cancel_requested"]:
@@ -740,10 +783,7 @@ def defer(
             **common,
         )
         return JobStatus.cancelled.value
-    overdue = conn.execute(
-        sa.select(jobs.c.deadline_at <= sa.func.now()).where(jobs.c.id == job_id)
-    ).scalar_one()
-    if overdue:
+    if row["deadline_at"] is not None and row["deadline_at"] <= now:
         transition(
             conn,
             row,
@@ -755,7 +795,7 @@ def defer(
         )
         return JobStatus.timed_out.value
     # DB clock, consistent with claim's run_after comparison and reconciliation.
-    run_after = sa.func.now() + timedelta(seconds=delay_s)
+    run_after = now + timedelta(seconds=delay_s)
     if depends_on is not None:
         dep = conn.execute(sa.select(jobs.c.status).where(jobs.c.id == depends_on)).scalar()
         if dep is None:
@@ -805,17 +845,14 @@ def fail(
         return str(row["status"])
     # Fencing: an expired lease cannot record ordinary outcomes either — the
     # expired-lease path in reconciliation owns that recovery.
-    fenced = conn.execute(
-        sa.select(jobs.c.id).where(jobs.c.id == job_id, jobs.c.lease_expires_at > sa.func.now())
-    ).scalar_one_or_none()
-    if fenced is None:
+    now = _live_lease_time(conn, row)
+    if now is None:
         return "lost"
     if category is None:
         if error.get("code") == ErrorCode.CANCELLED.value:
             category = ErrorCategory.cancelled
         else:
             category = ErrorCategory.transient if retryable else ErrorCategory.permanent
-    now = utcnow()
     overdue = row["deadline_at"] is not None and row["deadline_at"] <= now
     common: dict[str, Any] = {"lease_owner": None, "lease_expires_at": None}
     if row["effect_state"] is not None:
@@ -896,10 +933,10 @@ def begin_effect(conn: Connection, job_id: str, owner: str, effect_key: str) -> 
         jobs.c.lease_owner == owner,
         jobs.c.status == JobStatus.running.value,
         jobs.c.cancel_requested.is_not(True),
-        jobs.c.lease_expires_at > sa.func.now(),
-        sa.or_(jobs.c.deadline_at.is_(None), jobs.c.deadline_at > sa.func.now()),
     )
-    if row is None:
+    if row is None or (now := _live_lease_time(conn, row)) is None:
+        return False
+    if row["deadline_at"] is not None and row["deadline_at"] <= now:
         return False
     conn.execute(
         sa.update(jobs)

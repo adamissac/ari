@@ -63,8 +63,14 @@ def check_project_quota(
     # shortcut: the global spend cap is only as fresh as recorded usage, so in-flight
     # runs in other projects can still overshoot it; it is a cost bound, not a quota.
     # reserve=False is for read-only status: report the pool without blocking starts.
+    # PostgreSQL FOR NO KEY UPDATE serializes reservations but allows the KEY SHARE
+    # lock taken by foreign keys while another review records progress.
     if reserve:
-        conn.execute(sa.select(projects.c.id).where(projects.c.id == project_id).with_for_update())
+        conn.execute(
+            sa.select(projects.c.id)
+            .where(projects.c.id == project_id)
+            .with_for_update(key_share=True)
+        )
     # The caller's `now` predates any wait for the lock; a start that committed meanwhile
     # carries a later created_at and must still count.
     now = max(now, utcnow())

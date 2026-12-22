@@ -11,10 +11,10 @@ import { groupByOrg } from '@/lib/github-orgs';
 import { useResource } from '@/lib/use-resource';
 
 const PERMISSIONS: Array<[string, string]> = [
-  ['Contents: read & write', 'Reads code to review. Writes only the build-recipe PR and fixes you approve'],
+  ['Contents: read & write', 'Read selected code and create branches for proposed changes'],
   ['Pull requests: read & write', 'Opens those PRs and leaves review comments if you turn them on'],
   ['Metadata: read-only', 'Repository names, branches and visibility'],
-  ['Events: push, pull request, repository', 'Used only for reviews you enable. Automatic reviews are off by default'],
+  ['Events: push, pull request, repository', 'GitHub sends events for repositories covered by the installation'],
 ];
 
 /** After GitHub sign-in: choose the organization (App installation account) to work in. */
@@ -24,7 +24,7 @@ export default function ConnectOrgsPage() {
   return (
     <SetupLayout current={1}>
       <div className="flex min-w-0 flex-col gap-6" data-testid="connect-orgs">
-        <PageTitle title="Organizations" subtitle="Choose an organization to see its repositories" actions={<RefreshFromGitHub />} />
+        <PageTitle title="Organizations" subtitle="Choose an account. Connecting a repository requires GitHub admin access." actions={<RefreshFromGitHub />} />
         {list.status === 'loading' && <Loading label="Loading your GitHub organizations" />}
         {list.status === 'error' && <ErrorState error={list.error} onRetry={list.reload} context="Could not list your GitHub repositories" />}
         {list.status === 'ready' && (() => {
@@ -69,6 +69,7 @@ export default function ConnectOrgsPage() {
             <h2 className="text-sm font-medium text-ink">GitHub App access</h2>
             <p className="text-xs text-muted"><strong className="font-medium text-ink">Revoke or limit access</strong> in GitHub → Settings → Installed GitHub Apps → Ari</p>
           </header>
+          <p className="px-5 py-3 text-sm text-muted">Private repositories stay private on GitHub. Ari processes code and stores review results. Relevant code may be sent to AI providers.</p>
           <dl className="divide-y divide-line text-sm">
             {PERMISSIONS.map(([permission, why]) => (
               <div key={permission} className="grid gap-1 px-5 py-3 sm:grid-cols-[18rem_1fr] sm:gap-4">

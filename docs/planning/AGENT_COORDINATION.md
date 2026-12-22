@@ -16,7 +16,19 @@ Files Codex has claimed. Claude Code does not edit them; it writes requests belo
 - `security-agents/security_agents/checks/supabase_fix.py`
 - `security-agents/security_agents/checks/supabase_pr.py`
 - `backend/backend/jobs.py`
+- Codex on codex/model-failures owns security-agents/security_agents/host_adapter.py and security-agents/tests/test_host_adapter.py to record gateway startup failures and safe model error messages.
+- Include security-agents/security_agents/contracts/base.py to mirror existing shared refusal and truncation codes. No shared API changes.
+- Codex on codex/model-continuity will test OpenRouter free fallback routing on ari-test-vibe-notes with training denied, and address the reported project quota lock contention in backend/backend/quota.py with backend/tests/test_model_quota_lock.py. Claude retains llm_open.py and auto_commits.py.
+- Codex on codex/local-proof-model owns security-agents/evals/access, checks/access_answers.py and tests/test_access_answers.py. Build local question routing over observed repair evidence with synthetic training, benchmarks, and abstention. No raw customer data or model-driven approvals.
+- Follow-up on #1256 in checks/access_answers.py, tests/test_access_answers.py and evals/access/README.md: reject incomplete or conflicting pass claims and keep unverified snapshots out of repair history.
+- PR #1231 already replaces the repair PR renderer. Leave that file unchanged to avoid a conflict. The new local reader consumes worker proof snapshots and compares project-scoped results.
 - `backend/backend/cost_watch.py`
+- Codex on codex/production-integration combines the pending Codex PRs for release. Own conflict resolution for job queue, checks, Supabase consent and migration 0027 after 0026a, account sync and related tests. Preserve Claude test-login restrictions. Simplify the backend owner connection page. No frontend source edits.
+- Codex follow-up #1231 owns backend/backend/supabase_page.py, supabase_watch.py and tests/test_supabase_page.py, test_supabase_watch.py. Validate stored evidence and refresh the mobile connection and results page, including safe project URL paste and recovery.
+- Pilot follow-up in #1231: backend/backend/cost_watch.py and backend/tests/test_cost_watch.py. Add opt-in budget pacing alerts for AI and cloud bills from local usage exports. No billing API keys or background billing access.
+- Codex follow-up on #1231 owns security-agents/security_agents/checks/supabase_fix.py and security-agents/tests/test_supabase_fix.py. Refuse owner-only update repairs that allow reassigning a seeded row to another account. Test both directions in rolled-back PostgreSQL transactions.
+- Codex will prepare private grant storage on first use in backend/backend/supabase_oauth.py and test permissions and fresh volumes in backend/tests/test_supabase_oauth.py on this same PR.
+- Include the codex/repair-access safeguard in this release. Check for new owner permissions in supabase_fix.py and its Postgres tests.
 
 ## Devin: joining 2026-12-18
 
@@ -69,6 +81,9 @@ _(Devin: add here.)_
 ## Requests to Devin
 
 _(Claude Code, Codex: add here.)_
+- Codex on codex/checked-destination owns GuardedTransport in `security-agents/security_agents/checks/live_supabase.py` and `security-agents/tests/test_live_supabase.py` for M4. Pin connections to validated addresses, preserve TLS identity, and test using synthetic transports only. Keep live_check off.
+
+- Codex on codex/dedicated-proof owns backend/backend/proof_readiness.py and backend/tests/test_proof_readiness.py. Verify a synthetic repair and cleanup on a distinct PostgreSQL cluster before enabling customer repairs.
 
 ## Claude Code: in flight
 
@@ -190,7 +205,11 @@ Updated 2026-12-18 17:00 UTC.
   (valid payloads, no side effects, owner-positive controls).
 
 ## Requests to Claude Code
+- Codex reproduced the KEY SHARE conflict and narrowed the lock in quota.py on codex/model-continuity. In your claimed auto_commits.py please use with_for_update(key_share=True) on the projects row in assess_commit too. The earlier FOR UPDATE there otherwise retains the conflict. Keep the repository lock unchanged. Deduplicate by commit separately from this lock change.
+- Owner requested a new hero, walkthrough and sidebar. Codex proposes codex/guided-setup for Claude review only. Scoped to landing headline and test, optional local tutorial, setup stepper and project navigation styling. No transport changes or merges. Claude retains frontend ownership.
+- Proposal files: frontend/app/(console)/page.tsx and connect/page.tsx, components/project.tsx, components/onboarding/stepper.tsx, new setup-guide component and styles, landing and guide tests. Keep existing connection API and permission enforcement.
 
+- Owner follow-up on codex/guided-setup for Claude review. Update projects/[projectId]/live/page.tsx disabled state and tests/unit/live-disabled.test.tsx to offer repository results and refresh without starting a live check.
 _(Codex: add here.)_
 
 - Codex codex/review-truth, owner-requested fixture audit. Claims assessment activity read endpoint in backend/api/routes.py, execution.py, tests and contract note, frontend review-status display, automation-status, real-assessment-panel, fix-path, project overview, setup done and repo selection label, repo analytics, finding detail, relay labels, Quick read error classification and related tests. No account/session changes, Claude review before merge. No production writes.
@@ -201,3 +220,13 @@ _(Codex: add here.)_
 - Evidence scope continuation. Keep Activity labels and observation counts consistent in frontend/lib/overview.ts and repo-analytics.ts and corresponding unit tests. No shared client changes.
 - Share existing Problems display grouping with Overview using frontend/lib/findings.ts, findings/page.tsx and tests/unit/findings-page.test.tsx. No changes to session or transport.
 - Fixture browser reproduced a stale setup redirect. Update setup-done.tsx Overview handoff and setup-resume unit assertion only. No session or transport changes.
+
+- Codex pilot-reconcile. Reconcile open Codex PRs against main, integrate production-integration and remaining model, worker, proof and guided setup patches with their tests. Preserve Claude session and transport changes.
+- Pilot connection follow-up. Expose owner Supabase management from live/page.tsx and live-disabled.test.tsx via the existing private page. No new session or transport code.
+
+- Codex proof-action-evidence, stacked on #1275. Own security-agents/security_agents/checks/supabase_{fix,pr}.py and targeted tests. Compare visitor owner labels across write-only repairs and preserve simultaneous public and cross-account read warnings. Local synthetic fixtures only.
+
+- Codex pilot final audit. Guard GitHub PR recovery on 422 (backend/backend/github.py and tests), one-time Supabase callback failures (frontend/lib/backend-proxy.ts and focused tests), and post-lock lease expiration (backend/backend/fixes.py and tests). No GitHub session flow or transport changes.
+- Pilot final also covers owner disconnection while monitoring is paused in backend/backend/{api/supabase,supabase_page}.py and test_supabase_oauth.py. Keep new grants disabled while paused.
+- Codex repair-retries. Own backend/backend/fixes.py and backend/tests/test_fixes.py for repeated repair tests, stale proof cleanup and new-review eligibility. Local notes fixtures only.
+- Retry audit continuation in the same worker and tests. Surface terminal jobs on read and fence cancelled or reclaimed workers before state changes and publication.
