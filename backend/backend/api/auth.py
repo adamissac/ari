@@ -215,7 +215,7 @@ def test_login_endpoint(request: Request, response: Response) -> MeResponse:
 @router.get("/auth/github/login")
 def github_login() -> Response:
     s = get_settings()
-    if not s.github_oauth_client_id:
+    if not (s.github_oauth_client_id and s.github_oauth_client_secret):
         raise ApiError(ErrorCode.SUBSYSTEM_UNAVAILABLE, "GitHub OAuth is not configured", 503)
     state = secrets.token_urlsafe(24)
     url = f"{s.github_web_url}/login/oauth/authorize?" + urlencode(
@@ -271,8 +271,11 @@ def github_callback(
                 },
             )
             tok.raise_for_status()
-            access = tok.json().get("access_token")
-            if not access:
+            payload = tok.json()
+            if not isinstance(payload, dict):
+                raise ValueError("unexpected token response")
+            access = payload.get("access_token")
+            if not isinstance(access, str) or not access.strip():
                 raise ApiError(ErrorCode.UNAUTHENTICATED, "GitHub did not issue a token", 401)
             user = client.get(
                 f"{s.github_api_url}/user",
@@ -293,17 +296,23 @@ def github_callback(
     if not isinstance(gh, dict):
         raise ApiError(ErrorCode.UNAUTHENTICATED, "GitHub user lookup failed", 401)
     login, gid = gh.get("login"), gh.get("id")
-    if not isinstance(login, str):
+    if (
+        not isinstance(login, str)
+        or not login.strip()
+        or type(gid) is not int
+        or not 0 < gid < 2**63
+    ):
         raise ApiError(ErrorCode.UNAUTHENTICATED, "GitHub user lookup failed", 401)
     # Which repositories this user can connect. A GitHub outage here must not block sign-in;
     # the previous list is kept and the picker says to sign in again.
     try:
         repos: list[dict[str, Any]] | None = user_repositories(access, settings=s)
-    except httpx.HTTPError:
-        log.warning("could not list GitHub App repositories for %s", login)
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("GitHub repository sync incomplete: %s", type(exc).__name__)
         repos = None
     with transaction() as conn:
-        user_id = upsert_user(conn, login, gh.get("name"), gid if isinstance(gid, int) else None)
+        name = gh.get("name")
+        user_id = upsert_user(conn, login, name if isinstance(name, str) else None, gid)
         if repos is not None:
             store_repo_access(conn, user_id, repos)
         token, _ = create_session(conn, user_id)

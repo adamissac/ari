@@ -52,8 +52,8 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 1024, height: 76
     await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute('content', 'ARI');
     await expect(page.locator('meta[name="twitter:title"]')).toHaveAttribute('content', 'ARI — Find the flaw. Prove the fix.');
     const heading = page.getByRole('heading', { level: 1 });
-    await expect(heading).toHaveText('See what a stranger can see in your app.');
-    await expect(page.locator('.hero-content p.hero-plain-sub')).toContainText('opens one pull request with a fix it has already proven');
+    await expect(heading).toHaveText('ARI');
+    await expect(page.locator('.hero-content p.hero-plain-sub')).toContainText('Your security agent');
     await expectContrastAtLeastAA(page.getByRole('link', { name: 'Check my app', exact: true }).first(), 'hero CTA');
     await expectContrastAtLeastAA(page.getByTestId('problem-count'), 'problem count');
     await expectContrastAtLeastAA(page.getByTestId('story-events-line'), 'events card line');
@@ -298,4 +298,24 @@ test('motion accents respond to hover and respect reduced motion', async ({ page
   await expect(link).toHaveCSS('translate', 'none');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(footer.locator('.footer-top')).toHaveCSS('transition-duration', '0s');
+});
+
+test('walkthrough previews permission choices before sign-in', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto('/');
+  const launch = page.getByRole('button', { name: 'Try the walkthrough' });
+  const dialog = page.getByRole('dialog');
+  await launch.click();
+  await dialog.locator('summary').click();
+  await expect(dialog.getByText(/AI providers may receive/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await launch.click();
+  for (const title of ['Choose one repository', 'Confirm access in Ari', 'Start your first check']) {
+    await dialog.getByRole('button', { name: 'Next' }).click();
+    await expect(dialog.getByRole('heading')).toHaveText(title);
+  }
+  await expect(dialog.getByRole('link')).toHaveAttribute('href', '/connect');
+  await expect(page).toHaveURL('/');
 });

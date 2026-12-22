@@ -1,5 +1,6 @@
 'use client';
 
+import { SetupGuide } from '@/components/setup-guide';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
@@ -28,12 +29,12 @@ export function SetupSteps({
   const renderStep = (step: number) => {
     const state: StepState = step === current ? 'current' : done.has(step) ? 'done' : 'upcoming';
     const href = step === 1 ? '/connect' : step === 2 && org ? `/connect/${encodeURIComponent(org)}` : undefined;
-    const className = `step-item flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors duration-[120ms] ${
+    const className = `step-item flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition-colors duration-[120ms] ${
       state === 'current' ? 'step-item-current text-ink' : state === 'done' ? 'text-muted hover:text-ink' : 'text-faint hover:text-muted'
     }`;
     const content = (
       <>
-        <span aria-hidden="true" className="w-6 shrink-0 font-mono text-xs tabular-nums">{step}</span>
+        <span aria-hidden="true" className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-line font-mono text-xs tabular-nums">{step}</span>
         <span>{STEPS[step - 1]}</span>
         {state === 'done' && <span className="ml-auto font-mono text-xs text-muted">Done</span>}
       </>
@@ -53,6 +54,7 @@ export function SetupSteps({
 
   return (
     <nav aria-label="Setup steps" className="lg:sticky lg:top-24 lg:self-start">
+      <div className="flex items-center justify-between gap-3 px-2 text-sm text-ink"><b>Setup</b><SetupGuide start={current - 1} /></div>
       <ol className="hidden space-y-1 lg:block">{STEPS.map((_, i) => renderStep(i + 1))}</ol>
       <div className="lg:hidden">
         <p className="font-mono text-xs text-muted">Step {current} of {STEPS.length} · {label}</p>

@@ -179,6 +179,42 @@ def test_stale_lease_is_reported_as_stuck_until_reconciled() -> None:
     assert snap["leases"]["expired"] == 1 and snap["stuck"]["by_reason"] == {"lease_expired": 1}
 
 
+def test_fast_claim_skips_exhausted_jobs_without_stopping_ready_work() -> None:
+    expired = [_enqueue("rel_ok", max_attempts=1, priority=10) for _ in range(2)]
+    for owner in ("first", "second"):
+        assert _claim(owner, ["rel_ok"]).id in expired
+    for jid in expired:
+        _expire(jid)
+    child = _enqueue("rel_ok", depends_on=expired[0])
+    ready = _enqueue("rel_ok", project="prj_b")
+
+    assert worker.run_one("replacement", ["rel_ok"]) == ready
+    assert CALLS == [ready]
+    assert _job(child)["error_category"] == "prerequisite_failed"
+    assert all(_job(jid)["status"] == "dead" for jid in expired)
+
+
+def test_fast_claim_preserves_last_real_attempt_after_deferral() -> None:
+    jid = _enqueue("rel_ok", max_attempts=1)
+    assert _claim("deferred", ["rel_ok"]).id == jid
+    with transaction() as conn:
+        assert jobs.defer(conn, jid, "deferred") == "queued"
+    assert _claim("last", ["rel_ok"]).id == jid
+    _expire(jid)
+    before = _job(jid)
+    history = _events(jid)
+    assert _claim("replacement", ["rel_ok"]) is None
+
+    row = _job(jid)
+    assert row["status"] == "dead" and row["error_category"] == "retry_exhausted"
+    assert row["lease_owner"] is None and row["lease_expires_at"] is None
+    for field in ("attempts", "started_at", "first_started_at", "heartbeat_at"):
+        assert row[field] == before[field]
+    events = _events(jid)[len(history) :]
+    assert [(e["to_status"], e["attempt"]) for e in events] == [("dead", 2)]
+    assert events[0]["details"]["previous_owner"] == "last"
+
+
 def test_expired_lease_on_final_attempt_is_dead_lettered() -> None:
     jid = _enqueue("rel_ok", max_attempts=1)
     with transaction() as conn:
@@ -1015,14 +1051,18 @@ def _recovery_required_from_ledger(pid: str, doc: dict) -> tuple[str, str]:
     return inv_id, jid
 
 
-def test_fast_reclaim_parks_job_with_unresolved_provider_ledger():
+@pytest.mark.parametrize("max_attempts", [1, 5])
+def test_fast_reclaim_parks_job_with_unresolved_provider_ledger(max_attempts: int) -> None:
     """N3: claim-time fence — an unresolved billable ledger row is never handed
     to a worker, even when a fast reclaim beats the reconciler to the lease."""
     pid = "prj_n3_claim"
     with transaction() as conn:
         inv_id = _mk_invocation(conn, pid, {"execution": {"provider_attempts": []}})
         jid, _ = jobs.enqueue(
-            conn, "live_defense_agent_step", {"project_id": pid, "invocation_id": inv_id}
+            conn,
+            "live_defense_agent_step",
+            {"project_id": pid, "invocation_id": inv_id},
+            max_attempts=max_attempts,
         )
     assert _claim("dead-worker", ["live_defense_agent_step"]) is not None
     # Reservation commit lands mid-run, then the owning process dies abruptly.
@@ -1035,6 +1075,7 @@ def test_fast_reclaim_parks_job_with_unresolved_provider_ledger():
     assert row["error_category"] == "uncertain_side_effect"
     rec = row["recovery"]
     assert rec["previous_owner"] == "dead-worker"
+    assert row["attempts"] == rec["attempt"] == 1
     assert rec["uncertainty_source"] == "provider_attempt_ledger"
     assert rec["ledger_attempt_id"] == "att_0001"
     last = _events(jid)[-1]
@@ -1307,3 +1348,77 @@ def test_annotation_boundary_still_redacts_real_typed_secret(tmp_path):
         row, body = store.get(conn, ref.id)
     assert row["redacted"] is True
     assert "n9-typed-secret" not in body.decode()
+
+
+@pytest.mark.parametrize("operation", ["heartbeat", "defer", "effect", "complete", "fail"])
+def test_lease_expires_during_open_transaction(operation: str) -> None:
+    """PostgreSQL now() stays frozen at transaction start, even across a lock wait."""
+    jid = _enqueue("rel_ok", max_attempts=1)
+    assert _claim("slow", ["rel_ok"]) is not None
+    before = _job(jid)
+    history = _events(jid)
+    with transaction() as conn:
+        expired_at = conn.scalar(
+            sa.update(jobs_t)
+            .where(jobs_t.c.id == jid)
+            .values(lease_expires_at=sa.func.clock_timestamp())
+            .returning(jobs_t.c.lease_expires_at)
+        )
+        assert expired_at > conn.scalar(sa.select(sa.func.now()))
+        if operation == "heartbeat":
+            assert jobs.heartbeat_state(conn, jid, "slow", 60) == "lost"
+        elif operation == "defer":
+            assert jobs.defer(conn, jid, "slow", delay_s=120) is None
+        elif operation == "effect":
+            assert not jobs.begin_effect(conn, jid, "slow", "synthetic")
+        elif operation == "complete":
+            assert not jobs.complete(conn, jid, "slow")
+        else:
+            assert jobs.fail(conn, jid, "slow", {}, retryable=True) == "lost"
+
+    row = _job(jid)
+    assert row["lease_expires_at"] == expired_at
+    assert row["heartbeat_at"] == before["heartbeat_at"]
+    assert row["effect_state"] is None and row["defer_count"] == 0
+    assert _events(jid) == history
+    with transaction() as conn:
+        execution.reconcile(conn)
+    assert _job(jid)["status"] == "dead"
+
+
+def test_late_heartbeat_leaves_uncertain_work_for_recovery() -> None:
+    jid = _enqueue("rel_ok")
+    assert _claim("slow", ["rel_ok"]) is not None
+    with transaction() as conn:
+        assert jobs.begin_effect(conn, jid, "slow", "synthetic")
+    _expire(jid)
+    with transaction() as conn:
+        assert not jobs.heartbeat(conn, jid, "slow", 60)
+        execution.reconcile(conn)
+    assert _job(jid)["status"] == "recovery_required"
+    assert _claim("other", ["rel_ok"]) is None
+
+
+@pytest.mark.parametrize("state", ["cancelled", "deadline", "lost", "ok"])
+def test_heartbeat_only_renews_active_work(state: str) -> None:
+    jid = _enqueue("rel_ok")
+    assert _claim("worker", ["rel_ok"]) is not None
+    before = _job(jid)
+    with transaction() as conn:
+        if state == "cancelled":
+            jobs.request_cancel(conn, jid)
+        elif state == "deadline":
+            conn.execute(
+                jobs_t.update()
+                .where(jobs_t.c.id == jid)
+                .values(deadline_at=sa.func.clock_timestamp())
+            )
+        owner = "other" if state == "lost" else "worker"
+        assert jobs.heartbeat_state(conn, jid, owner, 120) == state
+    after = _job(jid)
+    if state == "ok":
+        assert after["heartbeat_at"] > before["heartbeat_at"]
+        assert (after["lease_expires_at"] - after["heartbeat_at"]).total_seconds() == 120
+    else:
+        assert after["heartbeat_at"] == before["heartbeat_at"]
+        assert after["lease_expires_at"] == before["lease_expires_at"]

@@ -1,0 +1,17 @@
+{
+  "device": "cpu",
+  "train_count": 998,
+  "data_sha256": "a1034b994a4953fda845a4220e65da0d1c70aa468ffc05f19c1965fcae03fd3b",
+  "untrained_head": {
+    "correct": 4,
+    "answered": 0,
+    "wrong_answers": 0,
+    "total": 28
+  },
+  "tuned": {
+    "correct": 25,
+    "answered": 23,
+    "wrong_answers": 2,
+    "total": 28
+  }
+}

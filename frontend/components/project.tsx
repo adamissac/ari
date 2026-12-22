@@ -1,5 +1,6 @@
 'use client';
 
+import navigation from './project-navigation.module.css';
 import type { Project, Repository } from '@hackatl/frontend-transport';
 import Link from 'next/link';
 import { useParams, usePathname, useRouter } from 'next/navigation';
@@ -82,7 +83,12 @@ export function ProjectNavigation({ base, repoId, locked = false }: { base: stri
   const activeMore = MORE.find(item => matchesRoute(pathname, base, item.href)
     || (item.href === '/commits' && pathname.startsWith(`${base}/assessments/`)));
   return (
-    <nav aria-label="Project" className="project-tabbar">
+    <nav aria-label="Project" className={`project-tabbar ${navigation.nav}`} onKeyDown={event => {
+        if (event.key === "Escape" && open) {
+          setOpen(false);
+          event.currentTarget.querySelector<HTMLButtonElement>(".project-more-button")?.focus();
+        }
+      }}>
       <div className="project-tab-scroll">
         {TABS.map(item => {
           const active = item.href === ''

@@ -1,0 +1,11 @@
+.nav:global(.project-tabbar) :global(.project-tab) {min-height:44px;gap:.65rem}
+.nav:global(.project-tabbar) :global(.project-more-link) {display:flex;align-items:center;min-height:42px}
+.nav :global(.project-tab)[aria-disabled=true] {cursor:not-allowed}
+.nav :focus-visible {outline:2px solid var(--color-brand);outline-offset:-3px}
+@media (min-width:1024px) {
+  .nav:global(.project-tabbar) :global(.project-tab-scroll) {flex:0 0 auto; gap:.25rem}
+  .nav:global(.project-tabbar) :global(.project-tab) {padding:0 .9rem;border-radius:12px}
+  .nav:global(.project-tabbar) :global(.project-tab)[aria-current=page] {background:rgb(158 157 222 / 16%);color:var(--color-ink);font-weight:600}
+  .nav:global(.project-tabbar) :global(.project-more) {border-top:1px solid var(--color-line);margin-top:.8rem;padding-top:.8rem}
+  .nav:global(.project-tabbar) :global(.project-more-menu) {margin-left:1.35rem;border-left:1px solid var(--color-line);padding:.2rem 0 .2rem .55rem}
+}

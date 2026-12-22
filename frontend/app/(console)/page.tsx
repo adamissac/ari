@@ -1,5 +1,6 @@
 'use client';
 
+import { SetupGuide } from '@/components/setup-guide';
 import { LandingFooter } from '@/components/landing-footer';
 
 import Link from 'next/link';
@@ -24,11 +25,11 @@ export default function HomePage() {
       <IntroLoader onReveal={() => setRevealed(true)} />
       <HeroStage className="hero-full px-6 pb-14 pt-36 md:px-12 md:pt-28" labelledBy="hero-title" play={revealed} liquid>
         <div className="hero-center mx-auto w-full max-w-6xl text-center">
-          <h1 id="hero-title" className="hero-plain display hero-in" style={i(0)}>
-            See what a stranger can see in your app.
+          <h1 id="hero-title" className="hero-plain display hero-in" style={{...i(0), fontSize:"clamp(6rem, 16vw, 12rem)", letterSpacing:"-.055em", lineHeight:0.94}}>
+            ARI
           </h1>
-          <p className="hero-plain-sub hero-in" style={i(1)}>
-            For apps built with Lovable, Bolt, Cursor, v0 or Claude Code. Ari checks every push the way a stranger would, tells you in plain words what leaks, and opens one pull request with a fix it has already proven.
+          <p className="hero-plain-sub hero-in" style={{...i(1), fontSize:"clamp(1.35rem, 3vw, 2rem)", color:"#f4f4ff", marginTop:"1rem"}}>
+            Your security agent
           </p>
           <div className="hero-in mt-10 flex flex-wrap justify-center gap-3" style={i(2)}>
             <Link href={START.href} className="group label-mono inline-flex h-11 items-center rounded-md bg-white px-4 text-night transition-colors duration-[250ms] hover:bg-brand hover:text-on-brand">
@@ -38,6 +39,7 @@ export default function HomePage() {
               <RollText>How it works</RollText>
             </a>
           </div>
+          {!DEMO_ONLY && <div className="hero-in mt-3 text-white" style={i(3)}><SetupGuide landing /></div>}
         </div>
       </HeroStage>
 

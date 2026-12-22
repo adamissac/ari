@@ -1,0 +1,20 @@
+.launch { min-height:44px; font-size:.875rem; font-weight:550; color:inherit; text-decoration:underline; text-underline-offset:5px; text-decoration-color:#9893bb; cursor:pointer; }
+.dialog { color-scheme:dark; width:min(29rem, calc(100vw - 2rem)); max-height:90dvh; overflow:auto; margin:auto; border:1px solid #454454; border-radius:24px; padding:clamp(18px,5vw,32px); background:#181922; color:#f8f8ff; text-align:left; font:400 1rem/1.55 system-ui,sans-serif; letter-spacing:normal; text-transform:none; box-shadow:0 24px 100px #0006; }
+.dialog::backdrop { background:#040510bd; backdrop-filter:blur(9px); }
+.dialog button,.dialog summary {cursor:pointer}
+.dialog button:disabled {opacity:.4;cursor:default}
+.top,.controls,.example,.track {display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.top,.dialog small,.example span {font-size:.82rem;color:#c7c4da}
+.top button {font-size:1.5rem; width:44px;height:44px; border-radius:50%;background:#262733;}
+.track {margin:1.2rem 0 1.6rem;gap:5px}
+.track i {height:4px;border-radius:4px;background:#39394a;flex:1}
+.track i[data-active=true] {background:#c5b5ff}
+.dialog h2 {font-weight:600;font-size:1.65rem;letter-spacing:-.035em;line-height:1.2;margin:.35rem 0 .8rem}
+.dialog p {color:#d0d1df;font-size:.96rem}
+.example {margin:1.25rem 0;background:#252635;padding:1rem;border-radius:12px;flex-wrap:wrap}
+.example b {font-size:.9rem;font-weight:600}
+.dialog summary {font-size:.92rem;color:#cdc1ff;padding:.5rem 0}
+.controls {margin-top:1.4rem}
+.controls>* {display:grid;place-items:center;min-height:46px;padding:0 .9rem;border-radius:10px;font-weight:600;font-size:.92rem}
+.controls>:last-child {background:#c8baff;color:#19142b;min-width:7rem}
+.dialog :focus-visible,.launch:focus-visible {outline:2px solid #b9a2ff;outline-offset:3px}
