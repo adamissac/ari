@@ -9,39 +9,40 @@ from backend.supabase_watch import Observation, diff
 
 _CSS = """
 * { box-sizing:border-box }
-body {color-scheme:dark;margin:0;background:radial-gradient(ellipse at 50% 0,#222039,transparent 65%),#0d0e14;
-min-height:100vh;color:#f6f5ff;font:1rem/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
+body {color-scheme:dark;margin:0;background:#0d1418;
+min-height:100vh;color:#edf3f5;font:1rem/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
 main {max-width:35rem;margin:auto;padding:clamp(1.4rem,7vh,5rem) 1rem 2rem}
 header,.pair {display:flex;align-items:center}
-header {justify-content:space-between;margin:0 .3rem 1.5rem}
-strong {font-size:1.55rem;letter-spacing:-.05em}
-small,aside,footer {color:#b7b7cc;font-size:.88rem}
-section {background:#191a24;border:1px solid #373748;border-radius:1.4rem;
+header {justify-content:space-between;gap:.75rem;margin:0 .3rem 1.5rem}
+strong {font-size:1rem;letter-spacing:.08em}
+small,aside,footer {color:#a7bac2;font-size:.88rem}
+section {background:#1c282e;border:1px solid #30434b;border-radius:12px;
 padding:clamp(1.15rem,5vw,2.25rem);box-shadow:0 22px 60px #0003}
-.pair {gap:.6rem;margin-bottom:1.25rem;color:#8e8ba8}
-.pair b,.pair svg {background:#282838;width:2.75rem;height:2.75rem;border-radius:.9rem;display:grid;
-place-items:center;color:#d2c4ff;font-size:1.6rem;border:1px solid #434257}
+.pair {gap:.6rem;margin-bottom:1.25rem;color:#9fb0b8}
+.pair b,.pair svg {background:#25353d;width:2.75rem;height:2.75rem;border-radius:10px;display:grid;
+place-items:center;color:#edf3f5;font-size:.88rem;border:1px solid #30434b}
 .pair svg {padding:.55rem;background:#16302c;border-color:#265147}
 h1 {font-size:clamp(1.6rem,6vw,2.05rem);line-height:1.15;letter-spacing:-.045em;margin:0 0 .5rem}
 h2,h3 {font-size:1.08rem;margin:1.4rem 0 .1rem}
-p {margin:.65rem 0;color:#dddeeb}
+p {margin:.65rem 0;color:#dce7ea}
 footer {text-align:center;margin:1.2rem .4rem}
-details {border-top:1px solid #383846;margin-top:1.3rem;padding-top:1rem}
-summary {cursor:pointer;color:#c8bbff;font-weight:550}
+details {border-top:1px solid #30434b;margin-top:1.3rem;padding-top:1rem}
+summary {cursor:pointer;color:#9cbbc7;font-weight:550}
 label {display:block;margin-top:1.4rem;font-size:.94rem;font-weight:600}
 input,button {font:inherit;color:inherit;display:block;width:100%;padding:.8rem .95rem;
-border:1px solid #57586e;border-radius:.75rem;background:#101119;margin:.5rem 0}
-button {cursor:pointer;font-weight:650;margin-top:1.3rem;background:#c5b5ff;border-color:transparent;color:#1a1231}
-input::placeholder {color:#9799ad}
+border:1px solid #78939e;border-radius:8px;background:#0d1418;margin:.5rem 0}
+button {cursor:pointer;font-weight:650;margin-top:1.3rem;background:#e3ecef;border-color:transparent;color:#0d1418}
+input::placeholder {color:#9fb0b8}
 button:hover {filter:brightness(1.07)}
 button:disabled {cursor:wait;opacity:.55}
-button.secondary {background:transparent;color:#ffbcb6;border-color:#744e59}
-:focus-visible {outline:3px solid #9987ff;outline-offset:3px}
-code {color:#c7cae2;font-size:.95rem}
-#feedback,.notice {color:#ffd69c}
+summary {padding-block:.65rem;min-height:44px}
+button.secondary {background:transparent;color:#e5a5a5;border-color:#805c60}
+:focus-visible {outline:3px solid #9cbbc7;outline-offset:3px}
+code {color:#dce7ea;font-size:.95rem}
+#feedback,.notice {color:#e0bc80}
 #feedback:empty {margin:0}
 ul {list-style:none;margin:0;padding:0}
-li {background:#272632;padding:.9rem;border-left:3px solid #ffbe79;border-radius:.45rem;margin:.6rem 0}
+li {background:#25353d;padding:.9rem;border-left:3px solid #e0bc80;border-radius:.45rem;margin:.6rem 0}
 """
 
 _SCRIPT = r"""
@@ -224,9 +225,9 @@ form-action 'none'; connect-src 'self'; style-src 'nonce-{nonce}'; script-src 'n
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title} · Ari</title><style nonce="{nonce}">{_CSS}</style>
 </head><body><main>
-<header><strong>Ari</strong><small>Project connections</small></header>
+<header><strong>ARI</strong><small>Project connections</small></header>
 <section>
-<div class="pair" aria-hidden="true"><b>A</b>—<svg viewBox="0 0 24 24"><path fill="#52e5ab" d="M14 1 2 14h9l-1 9 12-14h-9z"/></svg></div>
+<div class="pair" aria-hidden="true"><b>ARI</b>—<svg viewBox="0 0 24 24"><path fill="#52e5ab" d="M14 1 2 14h9l-1 9 12-14h-9z"/></svg></div>
 <h1>{title}</h1>
 <form data-csrf="{escape(csrf)}" data-paused="{str(status == "paused").lower()}">
 {controls}
