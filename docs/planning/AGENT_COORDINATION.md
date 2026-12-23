@@ -237,4 +237,21 @@ Live rerun on adamissac/ari-test-vibe-notes found three bugs; fixed with regress
 - `frontend/components/fix-path.tsx`: a disconnected repo's overview said "Repository connected."
 No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 
+- Codex candidate-capability. Label draft-only repair requests before submission. Own backend/backend/api/fixes.py, frontend/components/fix-path.tsx, docs/13_BACKEND_API_DESIGN.md and related tests. Preserve disconnected status and auth changes.
+
+- Codex first-run clarity. Match the existing visual language in setup-guide, connect and onboarding, simplify the Overview handoff and next steps, document pilot acceptance in docs/pilot/first-run.md. Add user journey tests. No session edits.
+
+- Candidate capability includes backend/backend/fixes.py and worker regression coverage. Keep draft-only jobs out of the testing phase when there is no proof database.
+
+- Codex pilot feedback. Explain saved versus latest review in findings/page, push coverage and optional Supabase on overview/live, and fix authorization reasons using the same backend decision. Own corresponding tests and API docs. No auth or transport changes.
+
+- Codex verified-review-summary. Calibrate deduplicated findings on latest validation in backend/backend/api/routes.py and fixes.py. Explain effective automatic delivery in settings, guide and overview. Tests and contract docs, no session or transport changes.
+
+- Codex research only. Record connector UX, permission boundaries, accuracy and pilot requirements in docs/planning/CONNECTOR_RESEARCH.md. No new provider grants.
+
+- Codex pilot integration. Combine #1302, #1303, #1313, #1315 and #1316 preserving all claims, verify the exact combined head, and merge via protected checks.
+- Codex CI follow-up. Scope landing header checks to navigation, expand recipe details in demo, synchronize expired-session fixture before logout. Browser tests only.
+- Codex queue-review. Own backend/backend/jobs.py and backend/tests/test_execution_reliability.py. Prevent overlapping action starts and duplicate settlements from replacing recovery evidence. Verify with disposable PostgreSQL and synthetic jobs.
 - Codex provider-selection. Add provider-side project selection without pasting a URL, preserve pinned Supabase approval and single-project refresh. Own backend/backend/{api/supabase,supabase_provider,supabase_page}.py, matching tests and connector notes. No session or transport changes.
+
+- Codex project-connectors. Owner-only project selection, read-only metadata recheck, encrypted grants and disconnection in new connector modules and migration, db/settings/main registration, Overview link, callback proxy protection, tests and handoff. Leave account and session flows unchanged.

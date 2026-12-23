@@ -21,6 +21,8 @@ test('signing out ends the session, and a reload stays signed out', async ({ pag
 
 test('signing out still works after the session ended elsewhere', async ({ page }) => {
   await signIn(page, 'session-bob');
+  await page.goto('/connect');
+  await expect(page.getByTestId('signed-in-user')).toHaveText('session-bob');
   // End the session behind the page's back, as an expiry or another tab would.
   const api = env('E2E_API');
   const me = await (await page.request.get(`${api}/me`)).json();

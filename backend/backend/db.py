@@ -938,3 +938,24 @@ def get_engine(url: str | None = None) -> Engine:
 def transaction(engine: Engine | None = None) -> Iterator[Connection]:
     with (engine or get_engine()).begin() as conn:
         yield conn
+
+
+cloud_connections = sa.Table(
+    "cloud_connections",
+    metadata,
+    sa.Column(
+        "project_id",
+        sa.String(80),
+        sa.ForeignKey("projects.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    sa.Column("provider", sa.String(16), primary_key=True),
+    sa.Column(
+        "owner_id", sa.String(80), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    ),
+    sa.Column("generation", sa.String(64), nullable=False),
+    sa.Column("session_hash", sa.String(64)),
+    sa.Column("state_hash", sa.String(64), unique=True),
+    sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("sealed", sa.LargeBinary, nullable=False),
+)

@@ -196,6 +196,7 @@ test('fresh repository redirects the overview to setup and locks project tabs', 
 
 test('owner edits project settings and they persist on reload', async ({ browser }) => {
   const page = await newUser(browser, 'e2e-alice');
+  await completeSetup(page);
   await page.goto(`/projects/${project()}/settings`);
   const form = page.getByRole('form', { name: 'Project settings' });
   const interval = form.getByLabel('Minimum interval between reassessments (s)');
@@ -209,7 +210,7 @@ test('owner edits project settings and they persist on reload', async ({ browser
   await expect(form.getByRole('alert')).toContainText('Minimum interval');
   await interval.fill(updatedInterval);
   await save.click();
-  await expect(form.getByRole('status')).toContainText('Saved.');
+  await expect(form.getByRole('status').filter({ hasText: 'Saved.' })).toContainText('Saved.');
   await page.reload();
   await expect(page.getByLabel('Minimum interval between reassessments (s)')).toHaveValue(updatedInterval);
   await evidenceShot(page, 'settings');
@@ -241,6 +242,7 @@ test('owner opts into defense from OFF and the setting persists after reload', a
 
 test('findings use contained mobile rows and a desktop table, and commits fit a phone', async ({ browser }) => {
   const page = await newUser(browser, 'e2e-alice');
+  await completeSetup(page);
   const repoId = env('E2E_REPO_ID');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/projects/${project()}/findings?repo=${repoId}`);

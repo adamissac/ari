@@ -111,4 +111,4 @@ export function parseSettings(d: Draft): { settings: ProjectSettings } | { error
 }
 
 export const AUTO_WARNING =
-  'Ari will commit verified fixes straight to your default branch with no human review (it opens a pull request instead if the branch moved or is protected). Continue?';
+  'Allow Ari to commit tested fixes to the default branch without asking again for any repository in this project? Server and branch rules still apply. Save settings to enable.';

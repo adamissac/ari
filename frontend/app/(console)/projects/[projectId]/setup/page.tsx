@@ -35,10 +35,10 @@ const DELIVERY: Array<[DeliveryMode, string]> = [
 // strictness, which changes trigger a check, PR comments, fix delivery) take their recommended
 // defaults and stay editable in Settings. Internal question numbers are kept for saved progress.
 const STEPS = [
-  { question: 1, title: 'Your repository', hint: 'This is the code Ari will check.' },
-  { question: 5, title: 'Check every push', hint: 'Each change can open a new hole, so Ari checks again.' },
-  { question: 6, title: 'Allow safe testing', hint: 'Ari only tests a sealed-off copy of your code, never your live app.' },
-  { question: 8, title: 'Start', hint: 'Ari looks for what a stranger could see.' },
+  { question: 1, title: 'Your repository', hint: 'Check that the name and branch match the app you want Ari to review.' },
+  { question: 5, title: 'Check every push', hint: 'A push is a new change sent to GitHub. Choose whether Ari should review those changes automatically.' },
+  { question: 6, title: 'Allow safe testing', hint: 'Give Ari permission to run tests on a separate copy of your app.' },
+  { question: 8, title: 'Start', hint: 'Review your choices, then select Finish setup.' },
 ] as const;
 const stepIndex = (question: number) => {
   const exact = STEPS.findIndex(step => step.question === question);
@@ -207,7 +207,7 @@ function Walkthrough({
       case 6:
       case 7: {
         if (!authorized) return;
-        // Fixes arrive as pull requests unless the owner already chose otherwise in Settings.
+        // Preferred delivery pull requests unless the owner already chose otherwise in Settings.
         const next = answerSetupQuestion(answerSetupQuestion(progress, 'scope', true), 'delivery', project.settings.delivery_mode);
         await saveProgress(next);
         setQuestionOverride(8);
@@ -291,9 +291,9 @@ function Walkthrough({
         </nav>
 
         <div className="min-w-0">
-          <p className="text-sm text-muted">Setup for {repo.full_name}</p>
+
           <h1 className="setup-title mt-1 min-w-0 max-w-full whitespace-normal break-words text-2xl font-semibold tracking-tight sm:text-3xl">Set up Ari for {repo.full_name.split('/')[1]}</h1>
-          <p className="mt-2 mb-6 text-sm text-muted">Four quick steps. You can change any choice later in Settings.</p>
+          <p className="mt-2 mb-6 text-sm text-muted">You can change these choices later in Settings.</p>
           {error !== null && <div className="mb-4"><ErrorState error={error} /></div>}
           {finished ? (
             <SetupDone projectId={project.id} repoId={repo.id} onBack={() => setFinished(false)} firstCheck={autoStart} firstCheckId={startedAssessmentId} />
@@ -310,10 +310,11 @@ function Walkthrough({
                     <div><dt className="label-mono text-muted">Default branch</dt><dd className="mt-1 font-mono text-sm text-ink">{repo.default_branch}</dd></div>
                     <div className="sm:col-span-2"><dt className="label-mono text-muted">GitHub App</dt><dd className="mt-1 text-sm text-muted">{repo.installation_id != null ? `GitHub App installation #${repo.installation_id}` : 'Not connected through the GitHub App'}</dd></div>
                   </dl>
-                  <div className="mt-5 border-t border-line pt-4">
-                    <p className="label-mono mb-2 text-muted">Build recipe</p>
+                  <details className="mt-5 border-t border-line pt-4">
+                    <summary className="cursor-pointer text-sm font-medium text-brand">How Ari prepares a test copy</summary>
+                    <p className="my-2 text-sm text-muted">A build recipe tells Ari how to start your app. If it’s missing, Ari may propose one in a GitHub pull request.</p>
                     <BuildRecipeReadiness projectId={project.id} repo={repo} />
-                  </div>
+                  </details>
                 </>
               )}
               {currentQuestion === 5 && (
@@ -341,7 +342,7 @@ function Walkthrough({
               )}
               {currentQuestion === 8 && (
                 <>
-                  <p className="mb-4 text-sm text-muted">Finish setup and Ari starts its first check. It takes a few minutes; you can leave this page.</p>
+
                   <dl className="divide-y divide-line border-y border-line">
                     <Summary label="Check every push" value={watch ? 'Yes' : 'No'} />
                     <Summary label="Safe testing" value={scopeLabel} />
@@ -350,8 +351,8 @@ function Walkthrough({
                   <div className="mt-4"><BuildRecipeReadiness projectId={project.id} repo={repo} compact /></div>
                   {hasRun && <p className="mt-4 text-sm"><Link className="font-semibold text-brand" href={`/projects/${project.id}/commits?repo=${encodeURIComponent(repo.id)}#assessments`}>See your reviews</Link></p>}
                   <div className="mt-5 flex flex-wrap items-center gap-3">
-                    <Button variant="primary" disabled={busy !== null || !authorized} title={authorized ? undefined : 'Approve sandbox testing first'} onClick={() => void startAssessment()}>{busy === 'run' ? 'Starting…' : hasRun ? 'Check again now' : 'Start the first check now'}</Button>
-                    <span className="text-xs text-muted">{authorized ? (hasRun || startAttempted ? 'You can finish setup if a start fails.' : 'Finish setup starts the first full check for you.') : 'Allow safe testing in step 3 to start a check.'}</span>
+                    <Button variant="secondary" disabled={busy !== null || !authorized} title={authorized ? undefined : 'Approve sandbox testing first'} onClick={() => void startAssessment()}>{busy === 'run' ? 'Starting…' : hasRun ? 'Check again now' : 'Start the first check now'}</Button>
+                    <span className="text-xs text-muted">{authorized ? (hasRun || startAttempted ? 'Finish setup saves your choices without starting another check.' : 'Finish setup starts the first full check for you.') : 'Allow safe testing in step 3 to start a check.'}</span>
                   </div>
                   {runError !== null && (
                     <div className="mt-3 flex flex-col gap-2" data-testid="setup-start-failed">

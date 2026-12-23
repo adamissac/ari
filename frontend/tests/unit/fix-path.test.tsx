@@ -10,8 +10,8 @@ vi.mock('@/lib/api', async importOriginal => ({
 }));
 afterEach(cleanup);
 
-const base: Problem & { evidence_state: string; can_request: boolean } = {
-  evidence_state: 'confirmed', can_request: true,
+const base: Problem & { draft_only: boolean; evidence_state: string; can_request: boolean } = {
+  draft_only: false, evidence_state: 'confirmed', can_request: true,
   key: 'k1', finding_id: 'fnd_12345678', repo_id: 'rep_12345678', title: 'Row-level security is off for public.notes',
   kind: 'rls_disabled', severity: 'high', what: 'Anyone can read and change every row in public.notes.',
   why: 'Your app ships its database key to every browser.', state: 'open', fixed_in: null, fixable: true, fix: null,
@@ -20,7 +20,7 @@ const base: Problem & { evidence_state: string; can_request: boolean } = {
 it('walks the four stops from real state', () => {
   expect(pathStops({ connected: false, assessments: null, problems: null }).map(s => s.state)).toEqual(['now', 'later', 'later', 'later']);
   const running = pathStops({ connected: true, assessments: [{ state: 'RECON' }] as never, problems: { items: [], open: 0, fixed: 0 } });
-  expect(running[1]).toMatchObject({ state: 'now', detail: 'Last recorded state: recon.' });
+  expect(running[1]).toMatchObject({ state: 'now', detail: 'No final result yet.' });
   const leaking = pathStops({ connected: true, assessments: [{ state: 'COMPLETED' }] as never, problems: { items: [base], open: 1, fixed: 0 } });
   expect(leaking.map(s => s.state)).toEqual(['done', 'alert', 'now', 'later']);
   expect(leaking[1]!.detail).toBe('1 confirmed · 0 not proven.');
@@ -62,7 +62,7 @@ it('offers one Fix it button and reports what happened', async () => {
 it('explains a problem Ari cannot fix and a start that failed', async () => {
   render(<FixAction problem={{ ...base, fixable: false }} canFix onChange={vi.fn()} />);
   expect(screen.queryByRole('button', { name: 'Test a candidate' })).toBeNull();
-  expect(screen.getByText(/Review the evidence manually/)).toBeTruthy();
+  expect(screen.getByText(/Ari has no automatic change/)).toBeTruthy();
   cleanup();
   mocks.requestFix.mockRejectedValue(new Error('network down'));
   render(<FixAction problem={base} canFix onChange={vi.fn()} />);
@@ -124,5 +124,27 @@ it('labels older evidence after an incomplete recheck and prevents another reque
   render(<ProblemsSection projectId="p" repoId="r" canFix resource={{ status: 'ready', data, error: undefined, reload: vi.fn() }} />);
   expect(screen.getByTestId('incomplete-review').textContent).toContain('does not prove a repair');
   expect(screen.getByTestId('previous-evidence').textContent).toContain('Earlier observation');
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('explains a draft-only server before the owner requests anything', () => {
+  render(<FixAction problem={{ ...base, draft_only: true }} canFix onChange={vi.fn()} />);
+  expect(screen.getByText(/cannot test it or open a pull request/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Draft a change' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Test a candidate' })).toBeNull();
+});
+
+it('does not promise testing when the server omits capability', () => {
+  render(<FixAction problem={{ ...base, draft_only: undefined }} canFix onChange={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Prepare a change' })).toBeTruthy();
+});
+
+it.each([
+  ['owner_required', /Ask an organization owner/],
+  ['recommendations_only', /only gives advice/],
+  ['remediation_unapproved', /Check Approvals/],
+])('explains %s without offering an unauthorized action', (request_blocker, copy) => {
+  render(<FixAction problem={{ ...base, request_blocker, can_request: false }} canFix onChange={vi.fn()} />);
+  expect(screen.getByText(copy)).toBeTruthy();
   expect(screen.queryByRole('button')).toBeNull();
 });

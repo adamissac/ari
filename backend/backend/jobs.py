@@ -925,7 +925,9 @@ def begin_effect(conn: Connection, job_id: str, owner: str, effect_key: str) -> 
     """Durably mark that an external side effect is about to be attempted.
 
     Must commit before the effect starts. Returns False (do not start the effect)
-    when this worker no longer owns a live, uncancelled, in-deadline lease.
+    when this worker no longer owns a live, uncancelled, in-deadline lease
+    or another action still has an unknown outcome. Each job has only one
+    recovery key, so actions must settle in sequence.
     """
     row = _locked(
         conn,
@@ -933,6 +935,7 @@ def begin_effect(conn: Connection, job_id: str, owner: str, effect_key: str) -> 
         jobs.c.lease_owner == owner,
         jobs.c.status == JobStatus.running.value,
         jobs.c.cancel_requested.is_not(True),
+        jobs.c.effect_state.is_distinct_from("in_flight"),
     )
     if row is None or (now := _live_lease_time(conn, row)) is None:
         return False
@@ -960,7 +963,11 @@ def end_effect(conn: Connection, job_id: str, owner: str, *, applied: bool) -> N
     for this job was already applied, in which case a replay is still unsafe and the
     job keeps its ``settled`` marker (failures then end ``recovery_required``)."""
     row = _locked(
-        conn, job_id, jobs.c.lease_owner == owner, jobs.c.status == JobStatus.running.value
+        conn,
+        job_id,
+        jobs.c.lease_owner == owner,
+        jobs.c.status == JobStatus.running.value,
+        jobs.c.effect_state == "in_flight",
     )
     if row is None:
         return
