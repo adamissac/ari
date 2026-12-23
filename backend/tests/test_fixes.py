@@ -97,13 +97,34 @@ def test_problems_are_plain_and_keyed(scanned):
     assert one["key"] == notes["key"]
 
 
-def test_fix_without_a_proof_database_is_drafted_not_opened(scanned):
+@pytest.mark.parametrize("configured", [False, True])
+def test_repair_capability_before_request(scanned, settings_override, configured):
+    if configured:
+        _proof_db(settings_override)
+    notes = _problems(scanned)["rls_disabled"]
+    assert notes["draft_only"] is (not configured)
+    response = scanned["alice"].get(f"/api/v1/findings/{notes['finding_id']}/problem")
+    assert response.json()["draft_only"] is (not configured)
+    assert notes["request_blocker"] is None
+    assert notes["can_request"]
+
+
+def test_fix_without_a_proof_database_is_drafted_not_opened(scanned, monkeypatch):
+    states = []
+    save = fixes._set
+
+    def observe(fix_id, state, message, **kwargs):
+        states.append(state)
+        save(fix_id, state, message, **kwargs)
+
+    monkeypatch.setattr(fixes, "_set", observe)
     notes = _problems(scanned)["rls_disabled"]
     r = scanned["alice"].post(f"/api/v1/findings/{notes['finding_id']}/fix")
     assert r.status_code == 202, r.text
     assert r.json()["state"] == "queued"
     worker.drain(kinds=["fix_request"])
     fix = _problems(scanned)["rls_disabled"]["fix"]
+    assert states == ["drafting", "drafted"]
     assert fix["state"] == "drafted", fix
     assert "no isolated database" in fix["message"]
     [(path, sql)] = fix["files"].items()
@@ -437,6 +458,7 @@ def test_recheck_authorization_before_drafting(scanned, settings_override, monke
     path = f"/api/v1/findings/{row['finding_id']}/fix"
     request = scanned["alice"].post(path).json()
     settings_override(pilot_recommendation_only=True)
+    assert _problems(scanned)["rls_disabled"]["request_blocker"] == "recommendations_only"
     assert not _problems(scanned)["rls_disabled"]["can_request"]
     assert scanned["alice"].post(path).status_code == 422
     monkeypatch.setattr(fixes, "_extract", lambda *_: pytest.fail("drafting after revocation"))

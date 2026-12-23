@@ -56,6 +56,7 @@ test('a failed first assessment explains recovery, then findings, analytics, and
   await page.goto(`/projects/${projectId}?${repoQuery}`);
   await expect(page.getByTestId('fix-path')).toContainText('Not checked yet.');
   await expect(page.getByTestId('problems-empty')).toBeVisible();
+  await expect(page.getByTestId('problems-empty').getByRole('link', { name: 'Run a review' })).toHaveAttribute('href', `/projects/${projectId}/commits?${repoQuery}#start-assessment`);
   await expect(page.getByRole('link', { name: 'Run your first check →' })).toHaveCount(0);
 
   await page.goto(`/projects/${projectId}/findings?${repoQuery}`);

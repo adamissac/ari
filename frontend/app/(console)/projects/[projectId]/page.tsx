@@ -42,11 +42,14 @@ export default function ProjectOverview() {
   const ready = assessments.status === 'ready' && findings.status === 'ready'
     && assessments.refreshError == null && findings.refreshError == null;
   const latest = assessments.status === 'ready' ? assessments.data.items.find(a => a.repo_id === repoId) : undefined;
+  const evidence = settledProblems(problems, ready);
+  const firstReview = selectedRepo && !selectedRepo.disconnected && !latest
+    && assessments.status === 'ready' && !assessments.data.next_cursor && evidence?.items.length === 0;
   const stops = pathStops({
     connected: !!selectedRepo,
     disconnected: !!selectedRepo?.disconnected,
     assessments: assessments.status === 'ready' && selectedRepo ? assessments.data.items.filter(a => a.repo_id === selectedRepo.id) : null,
-    problems: settledProblems(problems, ready),
+    problems: evidence,
   });
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -54,15 +57,28 @@ export default function ProjectOverview() {
       <FixPath stops={stops} />
       {selectedRepo && (
         <section aria-labelledby="stranger-heading" className="flex min-w-0 flex-col gap-3">
-          <h2 id="stranger-heading" className="text-xl font-semibold tracking-tight">Review evidence</h2>
-          <p className="max-w-prose text-sm text-muted">
-            {deliveryCopy(delivery.status === 'ready' && !delivery.refreshError ? delivery.data : null)}
-          </p>
+          <h2 id="stranger-heading" className="text-xl font-semibold tracking-tight">
+            {firstReview ? 'Ready for your first review?' : 'Review results'}
+          </h2>
+          {!firstReview && !selectedRepo.disconnected && (
+            <p className="mb-3 text-sm text-muted">With automatic reviews on, Ari checks eligible commits pushed to GitHub. Branch and author filters can skip commits. <Link className="text-brand underline" href={`/projects/${project.id}/settings?repo=${encodeURIComponent(selectedRepo.id)}`}>Check review settings</Link></p>
+          )}
           {assessments.refreshError != null ? <p role="alert">Showing saved results. Couldn’t refresh reviews.</p> :
             latest && !['FAILED', 'CANCELLED', 'COMPLETED', 'BUDGET_EXHAUSTED'].includes(latest.state) && <ReviewActivity id={latest.id} />}
           {findings.refreshError != null && <p role="alert">Couldn’t refresh findings. Review actions are paused.</p>}
-          <ProblemsSection resource={problems} projectId={project.id} repoId={selectedRepo.id} canFix={ready && latest?.state === 'COMPLETED' && !latest.error} />
-          <p className="text-sm text-muted">Repository checks cover manual reviews and default-branch pushes. They cannot confirm live access. <Link className="text-brand hover:underline" href={`/projects/${project.id}/live?repo=${encodeURIComponent(selectedRepo.id)}`}>View live check availability</Link>.</p>
+          {firstReview ? (
+            <div data-testid="problems-empty" className="rounded-xl border border-line bg-panel p-5">
+              <p className="mb-4 text-sm text-muted">Your repository is connected. Start a review to check a copy of your code for possible security issues.</p>
+              <Link className="btn inline-flex min-h-11 items-center rounded-lg bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-deep" href={`/projects/${project.id}/commits?repo=${encodeURIComponent(selectedRepo.id)}#start-assessment`}>Run a review</Link>
+            </div>
+          ) : (
+            <ProblemsSection resource={problems} projectId={project.id} repoId={selectedRepo.id} canFix={ready && !selectedRepo.disconnected && latest?.state === 'COMPLETED' && !latest.error} />
+          )}
+          <details className="text-sm text-muted">
+            <summary className="cursor-pointer py-2 font-medium text-brand">What does Ari check and how are fixes delivered?</summary>
+            <p className="mb-2">Repository reviews work without Supabase. The optional live database check is for Supabase apps. To see whether yours is supported, <Link className="text-brand underline" href={`/projects/${project.id}/live?repo=${encodeURIComponent(selectedRepo.id)}`}>view live check availability</Link>.</p>
+            <p>{deliveryCopy(delivery.status === 'ready' && !delivery.refreshError ? delivery.data : null)}</p>
+          </details>
         </section>
       )}
       {!selectedRepo ? (

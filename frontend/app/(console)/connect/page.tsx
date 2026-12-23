@@ -24,7 +24,7 @@ export default function ConnectOrgsPage() {
   return (
     <SetupLayout current={1}>
       <div className="flex min-w-0 flex-col gap-6" data-testid="connect-orgs">
-        <PageTitle title="Organizations" subtitle="Choose an account. Connecting a repository requires GitHub admin access." actions={<RefreshFromGitHub />} />
+        <PageTitle title="Organizations" subtitle="Choose the GitHub account that owns your app. Next, pick one repository you manage." actions={<RefreshFromGitHub />} />
         {list.status === 'loading' && <Loading label="Loading your GitHub organizations" />}
         {list.status === 'error' && <ErrorState error={list.error} onRetry={list.reload} context="Could not list your GitHub repositories" />}
         {list.status === 'ready' && (() => {
@@ -33,7 +33,7 @@ export default function ConnectOrgsPage() {
           if (orgs.length === 0) {
             return (
               <Panel title="No repositories yet" className="text-center">
-                <p data-testid="connect-empty" className="mx-auto max-w-md text-sm text-muted">Install the {BRAND_NAME} GitHub App on an organization or your account.</p>
+                <p data-testid="connect-empty" className="mx-auto max-w-md text-sm text-muted">Install the {BRAND_NAME} GitHub App. Choose “Only select repositories” and pick your app.</p>
                 {install === null && <p className="mx-auto mt-3 max-w-md text-sm text-muted" data-testid="connect-no-install-link">If the App is already installed, use Refresh from GitHub above. Otherwise ask an owner of your GitHub organization to install it, then refresh.</p>}
                 {install !== null && <a href={install} className="mt-5 inline-flex h-9 items-center gap-2 rounded-lg bg-brand px-3.5 text-sm font-medium text-on-brand hover:bg-brand-deep"><GitHubMark />Install the GitHub App</a>}
               </Panel>
@@ -69,7 +69,9 @@ export default function ConnectOrgsPage() {
             <h2 className="text-sm font-medium text-ink">GitHub App access</h2>
             <p className="text-xs text-muted"><strong className="font-medium text-ink">Revoke or limit access</strong> in GitHub → Settings → Installed GitHub Apps → Ari</p>
           </header>
-          <p className="px-5 py-3 text-sm text-muted">Private repositories stay private on GitHub. Ari processes code and stores review results. Relevant code may be sent to AI providers.</p>
+          <p className="px-5 py-3 text-sm text-muted">Private repositories stay private on GitHub. Ari reads the code you select and saves review results. AI providers may receive relevant snippets. The GitHub App can write branches and open pull requests.</p>
+          <details className="border-t border-line px-5 py-3">
+            <summary className="cursor-pointer text-sm font-medium text-brand">See each GitHub permission</summary>
           <dl className="divide-y divide-line text-sm">
             {PERMISSIONS.map(([permission, why]) => (
               <div key={permission} className="grid gap-1 px-5 py-3 sm:grid-cols-[18rem_1fr] sm:gap-4">
@@ -78,12 +80,13 @@ export default function ConnectOrgsPage() {
               </div>
             ))}
           </dl>
+          </details>
         </section>
         <Details summary="What happens when you connect a repository">
           <ol className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="What happens next" data-testid="connect-next-steps">
-            <li className="rounded-lg border border-line p-3"><p className="font-medium text-ink">1 · Nothing runs yet</p><p className="mt-1 text-muted">Connecting records the repository. If it has no build recipe, Ari proposes one as a pull request on <code className="font-mono text-xs">ari/build-recipe</code>. No tests run and nothing is pushed to your default branch.</p></li>
+            <li className="rounded-lg border border-line p-3"><p className="font-medium text-ink">1 · Connect your code</p><p className="mt-1 text-muted">Connecting records the repository. If it has no build recipe, Ari proposes one as a pull request on <code className="font-mono text-xs">ari/build-recipe</code>. No tests run and nothing is pushed to your default branch.</p></li>
             <li className="rounded-lg border border-line p-3"><p className="font-medium text-ink">2 · You answer setup questions</p><p className="mt-1 text-muted">Including sandbox testing approval and how verified fixes reach you. Automatic reviews stay off unless you turn them on.</p></li>
-            <li className="rounded-lg border border-line p-3"><p className="font-medium text-ink">3 · You start the first check</p><p className="mt-1 text-muted">The agents review one commit in an isolated copy and record findings with evidence. You approve any fix before it is built.</p></li>
+            <li className="rounded-lg border border-line p-3"><p className="font-medium text-ink">3 · You start the first check</p><p className="mt-1 text-muted">Ari reviews a copy of your code. Open Overview to see what it found and what still needs checking.</p></li>
           </ol>
         </Details>
       </div>

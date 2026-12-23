@@ -10,7 +10,7 @@ vi.mock('@/components/project', () => ({ useProject: () => ({
 vi.mock('@/lib/use-resource', () => ({
   useResource: (key: string) => ({
     status: 'ready',
-    data: { items: key?.includes('snapshots') ? [{ id: 'snap-1' }] : key?.includes('assessments') ? [{ id: 'asm-1', repo_id: 'repo-1' }] : key?.includes('approvals') ? state.approvals : state.items },
+    data: { items: key?.includes('snapshots') ? [{ id: 'snap-1' }] : key?.includes('assessments') ? [{ id: 'asm-1', repo_id: 'repo-1', state: 'COMPLETED' }] : key?.includes('approvals') ? state.approvals : state.items },
     error: undefined,
     reload: vi.fn(),
   }),
@@ -40,7 +40,7 @@ it('shows other finding counts and opens the fixed tab when nothing confirmed is
 
   render(<FindingsPage />);
 
-  expect(screen.getByText('Nothing needs a fix. 1 fixed.')).toBeTruthy();
+  expect(screen.getByText('No open confirmed items in this list. 1 passed fix tests.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'View fixed findings' }));
   expect(screen.getByRole('tab', { name: /^Fixed/ }).getAttribute('aria-selected')).toBe('true');
   expect(within(screen.getByTestId('findings-mobile-list')).getByRole('link', { name: 'Verified fix' })).toBeTruthy();
@@ -62,8 +62,18 @@ it('lists a finding repeated across commits once and marks the one waiting for a
   state.items = [f('fnd-new', 'validated'), f('fnd-old', 'validated'), f('fnd-older', 'validated')];
   state.approvals = [{ id: 'apv-1', subject_type: 'remediation', subject_id: 'fnd-new', status: 'pending' }];
   render(<FindingsPage />);
-  expect(screen.getByRole('tab', { name: /Needs a fix/ }).textContent).toBe('Needs a fix1');
+  expect(screen.getByRole('tab', { name: /Confirmed/ }).textContent).toBe('Confirmed1');
   expect(screen.getByTestId('finding-repeats').textContent).toBe('2 more records');
   expect(screen.getByTestId('finding-group-breakdown').textContent).toContain('1 waiting for your approval before Ari writes the fix');
   expect(screen.getAllByText('Waiting for your approval').length).toBeGreaterThan(0);
+});
+
+it('distinguishes old confirmations from findings on the latest review', () => {
+  state.items = ['asm-1', 'old', 'older'].map(id => ({
+    id, assessment_id: id, kind: 'security', status: 'validated', title: id,
+    commit_sha: 'a'.repeat(40), updated_at: '2026-01-01T00:00:00Z', severity: null,
+  }));
+  render(<FindingsPage />);
+  expect(screen.getByTestId('review-age').textContent).toContain('1 from the latest review · 2 from other reviews');
+  expect(screen.getByRole('link', { name: 'Review a commit' }).getAttribute('href')).toContain('repo=repo-1');
 });

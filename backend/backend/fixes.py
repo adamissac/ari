@@ -212,6 +212,12 @@ def _validation() -> Any:
 def can_request(
     conn: Connection, project_id: str, repo_id: str, user_id: str, finding_id: str
 ) -> bool:
+    return request_blocker(conn, project_id, repo_id, user_id, finding_id) is None
+
+
+def request_blocker(
+    conn: Connection, project_id: str, repo_id: str, user_id: str, finding_id: str
+) -> str | None:
     """Manual requests belong to the original sandbox approval, never a replacement."""
     from backend.api.deps import org_role
     from backend.host import scope_problem
@@ -219,10 +225,10 @@ def can_request(
     from shared.tenancy import MemberRole
 
     if get_settings().recommendation_only:
-        return False
+        return "recommendations_only"
     org = project_org(conn, project_id)
     if org_role(conn, user_id, org) is not MemberRole.owner:
-        return False
+        return "owner_required"
     row = conn.execute(
         sa.select(authorized_scopes.c.doc, assessments.c.id)
         .select_from(findings)
@@ -242,14 +248,14 @@ def can_request(
         )
     ).first()
     if not row:
-        return False
+        return "scope_inactive"
     scope = AuthorizedScope.model_validate(row.doc)
     if scope_problem(scope, repo_id) or not scope.approved_by or not scope.approved_at:
-        return False
+        return "scope_inactive"
     if not any(t.repo_id == repo_id and t.kind == "sandbox_build" for t in scope.targets):
-        return False
+        return "sandbox_required"
     if org_role(conn, scope.approved_by, org) is not MemberRole.owner:
-        return False
+        return "approver_changed"
     decision = conn.scalar(
         sa.select(approvals.c.status)
         .where(
@@ -261,8 +267,8 @@ def can_request(
         .limit(1)
     )
     if decision != "approved":
-        return False
-    return (
+        return "scope_inactive"
+    if (
         conn.scalar(
             sa.select(approvals.c.id)
             .where(
@@ -272,8 +278,10 @@ def can_request(
             )
             .limit(1)
         )
-        is None
-    )
+        is not None
+    ):
+        return "remediation_unapproved"
+    return None
 
 
 def _check_request(
@@ -1382,11 +1390,12 @@ def run_fix(
         with tempfile.TemporaryDirectory(prefix="ari-fix-") as tmp:
             root = Path(tmp)
             _extract(fix["repo_id"], commit, root)
-            record_state(
-                fix_id,
-                "proving",
-                "Testing a candidate on isolated sample rows built from migrations.",
-            )
+            if get_settings().fix_proof_database_url is not None:
+                record_state(
+                    fix_id,
+                    "proving",
+                    "Testing a candidate on isolated sample rows built from migrations.",
+                )
             drafted, proof = _prove(root, str(kind), table)
         if proof is None:
             record_state(

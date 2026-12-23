@@ -236,3 +236,13 @@ Live rerun on adamissac/ari-test-vibe-notes found three bugs; fixed with regress
 - `backend/backend/api/routes.py` `claim_repository`: claiming a repo back into a project that still had its own parked row parked the other project's row, then refused ("reconnect it instead"), leaving it connected nowhere. The claim now reactivates the project's own row in the same transaction.
 - `frontend/components/fix-path.tsx`: a disconnected repo's overview said "Repository connected."
 No edits to Codex-owned files. Not merged; awaiting Adam's approval.
+
+- Codex candidate-capability. Label draft-only repair requests before submission. Own backend/backend/api/fixes.py, frontend/components/fix-path.tsx, docs/13_BACKEND_API_DESIGN.md and related tests. Preserve disconnected status and auth changes.
+
+- Codex first-run clarity. Match the existing visual language in setup-guide, connect and onboarding, simplify the Overview handoff and next steps, document pilot acceptance in docs/pilot/first-run.md. Add user journey tests. No session edits.
+
+- Candidate capability includes backend/backend/fixes.py and worker regression coverage. Keep draft-only jobs out of the testing phase when there is no proof database.
+
+- Codex pilot feedback. Explain saved versus latest review in findings/page, push coverage and optional Supabase on overview/live, and fix authorization reasons using the same backend decision. Own corresponding tests and API docs. No auth or transport changes.
+
+- Codex CI follow-up. Scope landing header checks to navigation, expand recipe details in demo, synchronize expired-session fixture before logout. Browser tests only.
