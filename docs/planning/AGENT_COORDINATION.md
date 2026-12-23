@@ -238,3 +238,5 @@ Live rerun on adamissac/ari-test-vibe-notes found three bugs; fixed with regress
 No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 
 - Codex provider-selection. Add provider-side project selection without pasting a URL, preserve pinned Supabase approval and single-project refresh. Own backend/backend/{api/supabase,supabase_provider,supabase_page}.py, matching tests and connector notes. No session or transport changes.
+
+- Codex project-connectors. Owner-only project selection, read-only metadata recheck, encrypted grants and disconnection in new connector modules and migration, db/settings/main registration, Overview link, callback proxy protection, tests and handoff. Leave account and session flows unchanged.
