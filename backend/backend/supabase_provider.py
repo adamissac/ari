@@ -41,8 +41,8 @@ def _callback() -> str:
     return get_settings().api_base_url.rstrip("/") + "/api/v1/supabase/callback"
 
 
-def authorize_url(state: str, verifier: str, ref: str) -> str:
-    if not _REF.fullmatch(ref):
+def authorize_url(state: str, verifier: str, ref: str | None) -> str:
+    if ref is not None and not _REF.fullmatch(ref):
         raise ProviderError("Invalid project reference")
     digest = hashlib.sha256(verifier.encode()).digest()
     # Scopes are set in the Supabase app registration. Validate the actual grant below.
@@ -54,7 +54,7 @@ def authorize_url(state: str, verifier: str, ref: str) -> str:
                 "response_type": "code",
                 "client_id": _credentials()[0],
                 "redirect_uri": _callback(),
-                "project_ref": ref,
+                **({"project_ref": ref} if ref is not None else {}),
                 "state": state,
                 "code_challenge": base64.urlsafe_b64encode(digest).decode().rstrip("="),
                 "code_challenge_method": "S256",
@@ -77,7 +77,7 @@ def _json(response: httpx.Response) -> dict[str, Any]:
     return data
 
 
-def _tokens(form: dict[str, str], ref: str) -> tuple[str, str]:
+def _tokens(form: dict[str, str], ref: str | None) -> tuple[str, str, str]:
     try:
         with _client() as client:
             response = client.post("/v1/oauth/token", auth=_credentials(), data=form)
@@ -107,9 +107,10 @@ def _tokens(form: dict[str, str], ref: str) -> tuple[str, str]:
                 or len(refs) != 1
                 or not isinstance(refs[0], str)
                 or not _REF.fullmatch(refs[0])
-                or refs != [ref]
+                or (ref is not None and refs != [ref])
             ):
                 raise ProviderError("Authorize only the selected Supabase project")
+            ref = refs[0]
             if form["grant_type"] == "authorization_code":
                 project = client.get(
                     f"/v1/projects/{ref}", headers={"Authorization": f"Bearer {access}"}
@@ -117,7 +118,7 @@ def _tokens(form: dict[str, str], ref: str) -> tuple[str, str]:
                 project.raise_for_status()
                 if _json(project).get("ref") != ref:
                     raise ProviderError("Supabase project does not match")
-            return access, rotated
+            return access, rotated, ref
     except (httpx.ConnectError, httpx.ConnectTimeout):
         # A read timeout after sending the POST could mean the token already rotated.
         raise TemporaryError("Could not connect to Supabase") from None
@@ -127,7 +128,14 @@ def _tokens(form: dict[str, str], ref: str) -> tuple[str, str]:
 
 def exchange(code: str, verifier: str, ref: str) -> str:
     """Confirm consent and return only the refresh credential for encrypted storage."""
-    _, rotated = _tokens(
+    if not ref:
+        raise ProviderError("Missing project reference")
+    return exchange_selected(code, verifier, ref)[0]
+
+
+def exchange_selected(code: str, verifier: str, ref: str | None = None) -> tuple[str, str]:
+    """Use only the single verified project from the provider, never callback parameters."""
+    _, rotated, selected = _tokens(
         {
             "grant_type": "authorization_code",
             "code": code,
@@ -136,9 +144,12 @@ def exchange(code: str, verifier: str, ref: str) -> str:
         },
         ref,
     )
-    return rotated
+    return rotated, selected
 
 
 def refresh(token: str, ref: str) -> tuple[str, str]:
     """Caller must persist the rotated credential before using the access token."""
-    return _tokens({"grant_type": "refresh_token", "refresh_token": token}, ref)
+    if not ref or not _REF.fullmatch(ref):
+        raise ProviderError("Missing project reference")
+    access, rotated, _ = _tokens({"grant_type": "refresh_token", "refresh_token": token}, ref)
+    return access, rotated

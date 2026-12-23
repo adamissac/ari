@@ -26,8 +26,11 @@ PATH = "/projects/{project_id}/supabase"
 PRIVATE = {"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"}
 
 
+PICK = "choose-on-supabase"  # Only valid on an inactive consent row.
+
+
 class Consent(BaseModel):
-    project_ref: str = Field(pattern=r"^[a-z0-9]{20}$")
+    project_ref: str = Field(pattern=r"^([a-z0-9]{20}|choose-on-supabase)$")
 
 
 def enabled() -> None:
@@ -95,7 +98,9 @@ def start(project_id: str, body: Consent, request: Request) -> JSONResponse:
         state = secrets.token_urlsafe(32)
         try:
             oauth.vault()
-            url = provider.authorize_url(state, oauth.verifier(state), body.project_ref)
+            url = provider.authorize_url(
+                state, oauth.verifier(state), None if body.project_ref == PICK else body.project_ref
+            )
         except provider.ProviderError:
             raise ApiError(
                 ErrorCode.SUBSYSTEM_UNAVAILABLE, "Supabase connection is not configured", 503
@@ -152,20 +157,22 @@ def callback(
     if code and not error:
         result = "failed"
         try:
-            token = provider.exchange(code, oauth.verifier(state), pending["project_ref"])
+            ref = pending["project_ref"]
+            if ref == PICK:
+                token, ref = provider.exchange_selected(code, oauth.verifier(state))
+            else:
+                token = provider.exchange(code, oauth.verifier(state), ref)
             with transaction() as conn:
                 user = require_user(conn, request)
                 require_project(conn, user, pid, MemberRole.owner)
                 changed = conn.execute(
                     grants.update()
                     .where(grants.c.project_id == pid, grants.c.generation == generation)
-                    .values(active=True)
+                    .values(active=True, project_ref=ref)
                 )
                 if changed.rowcount == 1:
                     conn.execute(watches.delete().where(watches.c.project_id == pid))
-                    conn.execute(
-                        watches.insert().values(project_id=pid, project_ref=pending["project_ref"])
-                    )
+                    conn.execute(watches.insert().values(project_id=pid, project_ref=ref))
                     # The job and watch become visible together only on successful commit.
                     supabase_watch.enqueue_check(conn, pid, generation, utcnow())
                     oauth.store(generation, token)
