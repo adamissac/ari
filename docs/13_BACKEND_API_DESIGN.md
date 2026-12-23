@@ -154,12 +154,10 @@ The list groups by repository, title and first evidence symbol. The newest eligi
 
 For supported security findings a project owner can request an isolated candidate test. An untested hypothesis may initiate this test. A refutation, inconclusive result, or a validated status without confirmation cannot. The original sandbox scope and approval must remain valid. Recommendation-only, disconnect, or lost owner authority block the request. Without an isolated proof database a draft may be available but no PR is opened. A PR requires reproduction, passing candidate tests, a connected installation and a matching default tip. This explicit action never commits directly. Automated assessment delivery separately uses the effective mode from the delivery-authority endpoint.
 
-<<<<<<< HEAD
 For a supported candidate, the problems list and individual problem include an optional nullable `request_blocker` from the same authorization check used at submission. Values are `recommendations_only`, `owner_required`, `scope_inactive` (includes disconnected or missing approval), `sandbox_required`, `approver_changed`, or `remediation_unapproved`. A missing or null reason never grants permission. Require explicit `can_request` and recheck on the server.
 
 For the dashboard view (`GET /projects/{project_id}/findings?dedupe=true`), status is an evidence summary. A refuting test wins over an open label. Validation, diagnosis and proposal or rejection count as confirmed only with a matching confirmed validation. Other uncertain open results display as inconclusive. The newest validation is ordered by creation time then ID. The raw list and audit history retain the recorded lifecycle.
-=======
+
 ### Supabase consent from the same-origin connection page
 
 An owner posts to `/api/v1/projects/{project_id}/supabase` with a `project_ref` containing either an explicit 20-character project ref or the literal `choose-on-supabase`. The latter is a pending selection marker, never an active grant. The authorization URL omits the project hint in this mode. The callback accepts only a single validated project in the token response and verifies that project through the Management API. Explicit pins and refreshes must match the bound project. Never accept a callback query parameter as the project identity. The response and disconnect protocol are unchanged.
->>>>>>> origin/codex/provider-selection

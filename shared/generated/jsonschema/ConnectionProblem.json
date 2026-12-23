@@ -1,0 +1,41 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "detail": {
+      "maxLength": 2000,
+      "title": "Detail",
+      "type": "string"
+    },
+    "fix": {
+      "anyOf": [
+        {
+          "maxLength": 2000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Fix"
+    },
+    "severity": {
+      "maxLength": 500,
+      "pattern": "^(high|medium|low)$",
+      "title": "Severity",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 500,
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "detail",
+    "severity"
+  ],
+  "title": "ConnectionProblem",
+  "type": "object"
+}

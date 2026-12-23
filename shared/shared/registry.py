@@ -8,6 +8,7 @@ from shared import (
     api,
     assessment,
     audit,
+    connections,
     errors,
     events,
     evidence,
@@ -134,6 +135,13 @@ MODELS: tuple[type[BaseModel], ...] = (
     api.FindingDetail,
     api.AssessmentReport,
     api.WebhookAck,
+    connections.ConnectionProblem,
+    connections.Connection,
+    connections.ConnectionList,
+    connections.ConnectionStart,
+    connections.ConnectionResource,
+    connections.ConnectionResourceList,
+    connections.ConnectionSelect,
 )
 
 BY_NAME: dict[str, type[BaseModel]] = {m.__name__: m for m in MODELS}

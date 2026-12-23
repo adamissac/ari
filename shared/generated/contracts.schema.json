@@ -2067,6 +2067,310 @@
       "title": "CommitRange",
       "type": "object"
     },
+    "Connection": {
+      "additionalProperties": false,
+      "properties": {
+        "can_check": {
+          "items": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Can Check",
+          "type": "array"
+        },
+        "can_manage": {
+          "description": "The caller is a project owner.",
+          "title": "Can Manage",
+          "type": "boolean"
+        },
+        "cannot_check": {
+          "items": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Cannot Check",
+          "type": "array"
+        },
+        "check_state": {
+          "$ref": "#/$defs/ConnectionCheckState",
+          "default": "never"
+        },
+        "connected_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connected At"
+        },
+        "last_checked_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Last check that finished. A newer failure never moves it.",
+          "title": "Last Checked At"
+        },
+        "last_error": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Error"
+        },
+        "problems": {
+          "items": {
+            "$ref": "#/$defs/ConnectionProblem"
+          },
+          "maxItems": 200,
+          "title": "Problems",
+          "type": "array"
+        },
+        "provider": {
+          "$ref": "#/$defs/ConnectionProvider"
+        },
+        "resource_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Id"
+        },
+        "resource_name": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resource Name"
+        },
+        "status": {
+          "$ref": "#/$defs/ConnectionStatus"
+        }
+      },
+      "required": [
+        "provider",
+        "status",
+        "resource_id",
+        "resource_name",
+        "connected_at",
+        "check_state",
+        "last_checked_at",
+        "last_error",
+        "problems",
+        "can_check",
+        "cannot_check",
+        "can_manage"
+      ],
+      "title": "Connection",
+      "type": "object"
+    },
+    "ConnectionCheckState": {
+      "enum": [
+        "never",
+        "running",
+        "passed",
+        "problems",
+        "failed"
+      ],
+      "title": "ConnectionCheckState",
+      "type": "string"
+    },
+    "ConnectionList": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Connection"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "ConnectionList",
+      "type": "object"
+    },
+    "ConnectionProblem": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "maxLength": 2000,
+          "title": "Detail",
+          "type": "string"
+        },
+        "fix": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fix"
+        },
+        "severity": {
+          "maxLength": 500,
+          "pattern": "^(high|medium|low)$",
+          "title": "Severity",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 500,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "detail",
+        "severity",
+        "fix"
+      ],
+      "title": "ConnectionProblem",
+      "type": "object"
+    },
+    "ConnectionProvider": {
+      "enum": [
+        "github",
+        "supabase",
+        "firebase",
+        "railway",
+        "neon"
+      ],
+      "title": "ConnectionProvider",
+      "type": "string"
+    },
+    "ConnectionResource": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "id": {
+          "maxLength": 200,
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 500,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "detail"
+      ],
+      "title": "ConnectionResource",
+      "type": "object"
+    },
+    "ConnectionResourceList": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ConnectionResource"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "ConnectionResourceList",
+      "type": "object"
+    },
+    "ConnectionSelect": {
+      "additionalProperties": false,
+      "properties": {
+        "resource_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "title": "Resource Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "resource_id"
+      ],
+      "title": "ConnectionSelect",
+      "type": "object"
+    },
+    "ConnectionStart": {
+      "additionalProperties": false,
+      "properties": {
+        "authorize_url": {
+          "maxLength": 4000,
+          "title": "Authorize Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "authorize_url"
+      ],
+      "title": "ConnectionStart",
+      "type": "object"
+    },
+    "ConnectionStatus": {
+      "enum": [
+        "unavailable",
+        "not_connected",
+        "choosing",
+        "connected",
+        "needs_reconnect"
+      ],
+      "title": "ConnectionStatus",
+      "type": "string"
+    },
     "ContextChunk": {
       "additionalProperties": false,
       "properties": {
@@ -7218,5 +7522,5 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "HackATL platform contracts",
-  "x-schema-version": "0.31.0"
+  "x-schema-version": "0.32.0"
 }

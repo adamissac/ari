@@ -1,0 +1,15 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "authorize_url": {
+      "maxLength": 4000,
+      "title": "Authorize Url",
+      "type": "string"
+    }
+  },
+  "required": [
+    "authorize_url"
+  ],
+  "title": "ConnectionStart",
+  "type": "object"
+}

@@ -1,0 +1,197 @@
+{
+  "$defs": {
+    "ConnectionCheckState": {
+      "enum": [
+        "never",
+        "running",
+        "passed",
+        "problems",
+        "failed"
+      ],
+      "title": "ConnectionCheckState",
+      "type": "string"
+    },
+    "ConnectionProblem": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "maxLength": 2000,
+          "title": "Detail",
+          "type": "string"
+        },
+        "fix": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fix"
+        },
+        "severity": {
+          "maxLength": 500,
+          "pattern": "^(high|medium|low)$",
+          "title": "Severity",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 500,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "detail",
+        "severity"
+      ],
+      "title": "ConnectionProblem",
+      "type": "object"
+    },
+    "ConnectionProvider": {
+      "enum": [
+        "github",
+        "supabase",
+        "firebase",
+        "railway",
+        "neon"
+      ],
+      "title": "ConnectionProvider",
+      "type": "string"
+    },
+    "ConnectionStatus": {
+      "enum": [
+        "unavailable",
+        "not_connected",
+        "choosing",
+        "connected",
+        "needs_reconnect"
+      ],
+      "title": "ConnectionStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "can_check": {
+      "items": {
+        "maxLength": 500,
+        "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Can Check",
+      "type": "array"
+    },
+    "can_manage": {
+      "description": "The caller is a project owner.",
+      "title": "Can Manage",
+      "type": "boolean"
+    },
+    "cannot_check": {
+      "items": {
+        "maxLength": 500,
+        "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Cannot Check",
+      "type": "array"
+    },
+    "check_state": {
+      "$ref": "#/$defs/ConnectionCheckState",
+      "default": "never"
+    },
+    "connected_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Connected At"
+    },
+    "last_checked_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Last check that finished. A newer failure never moves it.",
+      "title": "Last Checked At"
+    },
+    "last_error": {
+      "anyOf": [
+        {
+          "maxLength": 500,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Last Error"
+    },
+    "problems": {
+      "items": {
+        "$ref": "#/$defs/ConnectionProblem"
+      },
+      "maxItems": 200,
+      "title": "Problems",
+      "type": "array"
+    },
+    "provider": {
+      "$ref": "#/$defs/ConnectionProvider"
+    },
+    "resource_id": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Resource Id"
+    },
+    "resource_name": {
+      "anyOf": [
+        {
+          "maxLength": 500,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Resource Name"
+    },
+    "status": {
+      "$ref": "#/$defs/ConnectionStatus"
+    }
+  },
+  "required": [
+    "provider",
+    "status",
+    "can_check",
+    "cannot_check",
+    "can_manage"
+  ],
+  "title": "Connection",
+  "type": "object"
+}

@@ -6,7 +6,7 @@ coordination/CONTRACTS.md.
 """
 
 SCHEMA_VERSION = (
-    "0.31.0"  # 0.2 RLExplanation; 0.3 runtime signals; 0.4 ids allow _-; 0.5 early REPORTING;
+    "0.32.0"  # 0.2 RLExplanation; 0.3 runtime signals; 0.4 ids allow _-; 0.5 early REPORTING;
     # 0.6 intelligence memory (PR #39); 0.7 security standards + incidents (PR #49);
     # 0.8 FindingDetail / AssessmentReport response DTOs (additive);
     # 0.9 CheckCategory enum (Probe ids + V0 fixture aliases);
@@ -89,4 +89,6 @@ SCHEMA_VERSION = (
     # 0.31 safety-net phase (BREAKING, removal only): the RL defense, Live Defense,
     #      incident, customer-onboarding and runtime-telemetry contracts are removed with
     #      their features (docs/planning/PIVOT_AI_BUILT_APPS.md). No surviving model changed.
+    # 0.32 Connections (additive): one provider-neutral shape for GitHub, Supabase, Firebase,
+    #      Railway and Neon (shared/connections.py).
 )

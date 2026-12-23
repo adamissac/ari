@@ -1,0 +1,17 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "resource_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._:-]+$",
+      "title": "Resource Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "resource_id"
+  ],
+  "title": "ConnectionSelect",
+  "type": "object"
+}
