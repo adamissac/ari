@@ -1422,3 +1422,40 @@ def test_heartbeat_only_renews_active_work(state: str) -> None:
     else:
         assert after["heartbeat_at"] == before["heartbeat_at"]
         assert after["lease_expires_at"] == before["lease_expires_at"]
+
+
+@pytest.mark.parametrize("second_key", ["first", "second"])
+def test_outstanding_effect_keeps_its_recovery_key(second_key: str) -> None:
+    jid = _enqueue("rel_ok")
+    assert _claim("worker", ["rel_ok"]) is not None
+    with transaction() as conn:
+        assert jobs.begin_effect(conn, jid, "worker", "first")
+    history = _events(jid)
+    with transaction() as conn:
+        assert not jobs.begin_effect(conn, jid, "worker", second_key)
+    assert _events(jid) == history
+    _expire(jid)
+    with transaction() as conn:
+        execution.reconcile(conn)
+    row = _job(jid)
+    assert row["effect_key"] == "first"
+    assert row["status"] == "recovery_required"
+    assert _claim("other", ["rel_ok"]) is None
+
+
+def test_effect_settlement_requires_an_outstanding_start() -> None:
+    jid = _enqueue("rel_ok")
+    assert _claim("worker", ["rel_ok"]) is not None
+    history = _events(jid)
+    with transaction() as conn:
+        jobs.end_effect(conn, jid, "worker", applied=True)
+    assert _events(jid) == history
+    assert _job(jid)["effect_state"] is None
+    with transaction() as conn:
+        assert jobs.begin_effect(conn, jid, "worker", "first")
+        jobs.end_effect(conn, jid, "worker", applied=True)
+    history = _events(jid)
+    with transaction() as conn:
+        jobs.end_effect(conn, jid, "worker", applied=False)
+    assert _events(jid) == history
+    assert _job(jid)["effect_state"] == "settled"
