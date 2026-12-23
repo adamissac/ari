@@ -248,3 +248,5 @@ No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 - Codex verified-review-summary. Calibrate deduplicated findings on latest validation in backend/backend/api/routes.py and fixes.py. Explain effective automatic delivery in settings, guide and overview. Tests and contract docs, no session or transport changes.
 
 - Codex research only. Record connector UX, permission boundaries, accuracy and pilot requirements in docs/planning/CONNECTOR_RESEARCH.md. No new provider grants.
+
+- Codex pilot integration. Combine #1302, #1303, #1313, #1315 and #1316 preserving all claims, verify the exact combined head, and merge via protected checks.
