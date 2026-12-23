@@ -236,3 +236,5 @@ Live rerun on adamissac/ari-test-vibe-notes found three bugs; fixed with regress
 - `backend/backend/api/routes.py` `claim_repository`: claiming a repo back into a project that still had its own parked row parked the other project's row, then refused ("reconnect it instead"), leaving it connected nowhere. The claim now reactivates the project's own row in the same transaction.
 - `frontend/components/fix-path.tsx`: a disconnected repo's overview said "Repository connected."
 No edits to Codex-owned files. Not merged; awaiting Adam's approval.
+
+- Codex queue-review. Own backend/backend/jobs.py and backend/tests/test_execution_reliability.py. Prevent overlapping action starts and duplicate settlements from replacing recovery evidence. Verify with disposable PostgreSQL and synthetic jobs.
