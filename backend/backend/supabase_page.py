@@ -73,7 +73,7 @@ form.addEventListener('submit', async event => {
       method: ref ? 'POST' : 'DELETE',
       mode: 'same-origin', redirect: 'error',
       headers: {'Content-Type': 'application/json', 'X-CSRF-Token': form.dataset.csrf},
-      body: ref ? JSON.stringify({project_ref: ref.value}) : undefined
+      body: ref ? JSON.stringify({project_ref: ref.value || "choose-on-supabase"}) : undefined
     });
     if (!response.ok) {
       const messages = {
@@ -175,7 +175,7 @@ def render(
     nonce = secrets.token_urlsafe(24)
     feedback = {
         "cancelled": "Authorization cancelled. No new connection was made.",
-        "failed": "Ari could not verify access. Check your project reference and permissions.",
+        "failed": "Ari could not verify access. Select exactly one project and approve only the requested read permissions.",
     }.get(result, "")
     if ref:
         title = {"read_failed": "Check interrupted", "no_read_access": "Reconnect Supabase"}.get(
@@ -205,12 +205,14 @@ def render(
         controls = """
         <p>Get a daily check for public storage buckets and database warnings.</p>
 
-        <label for="ref">Project ID or URL</label>
-        <input id="ref" required placeholder="https://your-project.supabase.co" pattern="[a-z0-9]{20}"
+        <p>Sign in to Supabase and select just the project for this app. If you only see “All projects”, cancel.</p>
+        <details><summary>Limit sign-in to a specific project</summary>
+        <label for="ref">Project ID or URL (optional)</label>
+        <input id="ref" placeholder="https://your-project.supabase.co" pattern="[a-z0-9]{20}"
                autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="hint">
-        <aside id="hint">Paste your dashboard link or 20-character ID.</aside>
+        <aside id="hint">Paste your dashboard link or 20-character ID.</aside></details>
         <button disabled>Continue to Supabase</button>
-        <aside>Approve only this project on the next screen.</aside>
+        <aside>Ari checks one project. You can disconnect at any time.</aside>
         <details><summary>What can Ari access?</summary>
         <p>Ari reads project details, bucket settings and security warnings. Supabase allows read-only SQL. Ari never sends SQL.</p></details>"""
     return f"""<!doctype html>

@@ -49,8 +49,9 @@ def finish(owner, state, **params):
     return owner.get(CALLBACK, params={"state": state, **params}, follow_redirects=False)
 
 
+@pytest.mark.parametrize("picker", [False, True])
 def test_consent_worker_rotation_and_disconnect(
-    connection, tmp_path, monkeypatch, settings_override
+    picker, connection, tmp_path, monkeypatch, settings_override
 ):
     owner, pid, url = connection
     page = owner.get(url)
@@ -88,8 +89,14 @@ def test_consent_worker_rotation_and_disconnect(
     monkeypatch.setattr(provider, "_client", local)
     reader = watch.ManagementApiReader
     monkeypatch.setattr(watch, "ManagementApiReader", lambda token: reader(token, client=local()))
-    state = start(owner, url)
-    result = finish(owner, state, code="test")
+    if picker:
+        response = owner.post(url, json={"project_ref": "choose-on-supabase"})
+        query = parse_qs(urlsplit(response.json()["authorize_url"]).query)
+        assert "project_ref" not in query
+        state = query["state"][0]
+    else:
+        state = start(owner, url)
+    result = finish(owner, state, code="test", project_ref="z" * 20)
     assert result.status_code == 303 and result.headers["location"] == url + "?result=connected"
     assert finish(owner, state, code="test").status_code == 403
     assert owner.post(url, json={"project_ref": REF}).status_code == 409
@@ -443,3 +450,44 @@ def test_private_volume_setup(tmp_path, settings_override, state):
             vault()
         if state == "missing_mount":
             assert not root.parent.exists()
+
+
+@pytest.mark.parametrize("refs", [None, [], [REF, "b" * 20], ["../wrong"], [None]])
+def test_picker_refuses_ambiguous_grants_without_saving_or_scheduling(
+    connection, tmp_path, monkeypatch, refs
+):
+    owner, pid, url = connection
+    requests = []
+
+    def respond(request):
+        requests.append(request.url.path)
+        return httpx.Response(
+            200,
+            json={
+                "token_type": "Bearer",
+                "access_token": secrets.token_urlsafe(),
+                "refresh_token": secrets.token_urlsafe(),
+                "project_refs": refs,
+                "scope": "storage:read projects:read database:read",
+            },
+        )
+
+    monkeypatch.setattr(
+        provider,
+        "_client",
+        lambda: httpx.Client(base_url=watch.MANAGEMENT_API, transport=httpx.MockTransport(respond)),
+    )
+    response = owner.post(url, json={"project_ref": "choose-on-supabase"})
+    state = parse_qs(urlsplit(response.json()["authorize_url"]).query)["state"][0]
+    result = finish(owner, state, code="local", project_ref=REF)
+    assert result.headers["location"] == url + "?result=failed"
+    assert requests == ["/v1/oauth/token"]
+    assert not list(tmp_path.iterdir())
+    with transaction() as conn:
+        for table in (supabase_grants, supabase_watches, job_table):
+            assert (
+                conn.scalar(
+                    sa.select(sa.func.count()).select_from(table).where(table.c.project_id == pid)
+                )
+                == 0
+            )
