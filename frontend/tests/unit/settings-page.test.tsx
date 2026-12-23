@@ -4,6 +4,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import SettingsPage from '@/app/(console)/projects/[projectId]/settings/page';
 
 const mocks = vi.hoisted(() => ({ useProject: vi.fn() }));
+vi.mock('@/lib/use-resource', () => ({ useResource: () => ({
+  status: 'ready', data: { state: 'active', configured_mode: 'auto', effective_mode: 'pull_request', direct_commits_allowed: false },
+}) }));
 vi.mock('@/components/project', () => ({ useProject: mocks.useProject }));
 vi.mock('@/components/repositories', () => ({
   Repositories: ({ repos }: { repos: Repository[] }) => (
@@ -46,6 +49,10 @@ it('manages every repository in the project from Settings', () => {
   mocks.useProject.mockReturnValue({ project, repos, selectedRepo: repos[1], reloadProject: vi.fn() });
   render(<SettingsPage />);
 
+  expect(screen.getByText(/Direct commits are disabled here/)).toBeTruthy();
+  expect(screen.getByRole('radio', { name: /Auto-commit/ }).closest('#fix-delivery')).toBeTruthy();
+  expect(screen.getByRole('radio', { name: /Auto-commit/ }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('radio', { name: /^Pull request/ }).hasAttribute('disabled')).toBe(false);
   expect(screen.getByTestId('selected-repositories').textContent).toBe('acme/otheracme/payments-lite');
   expect(screen.getByText(/Changes below apply to all repositories in this project/)).toBeTruthy();
 });

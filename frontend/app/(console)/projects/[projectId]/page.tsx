@@ -74,10 +74,10 @@ export default function ProjectOverview() {
           ) : (
             <ProblemsSection resource={problems} projectId={project.id} repoId={selectedRepo.id} canFix={ready && !selectedRepo.disconnected && latest?.state === 'COMPLETED' && !latest.error} />
           )}
+          <p className="mt-3 text-sm text-muted">{deliveryCopy(delivery.status === 'ready' && !delivery.refreshError ? delivery.data : null)} <Link className="text-brand underline" href={`/projects/${project.id}/settings?repo=${encodeURIComponent(selectedRepo.id)}#fix-delivery`}>Set up automatic fixes</Link></p>
           <details className="text-sm text-muted">
             <summary className="cursor-pointer py-2 font-medium text-brand">What does Ari check and how are fixes delivered?</summary>
             <p className="mb-2">Repository reviews work without Supabase. The optional live database check is for Supabase apps. To see whether yours is supported, <Link className="text-brand underline" href={`/projects/${project.id}/live?repo=${encodeURIComponent(selectedRepo.id)}`}>view live check availability</Link>.</p>
-            <p>{deliveryCopy(delivery.status === 'ready' && !delivery.refreshError ? delivery.data : null)}</p>
           </details>
         </section>
       )}

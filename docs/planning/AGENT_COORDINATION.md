@@ -246,3 +246,6 @@ No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 - Codex pilot feedback. Explain saved versus latest review in findings/page, push coverage and optional Supabase on overview/live, and fix authorization reasons using the same backend decision. Own corresponding tests and API docs. No auth or transport changes.
 
 - Codex CI follow-up. Scope landing header checks to navigation, expand recipe details in demo, synchronize expired-session fixture before logout. Browser tests only.
+- Codex verified-review-summary. Calibrate deduplicated findings on latest validation in backend/backend/api/routes.py and fixes.py. Explain effective automatic delivery in settings, guide and overview. Tests and contract docs, no session or transport changes.
+
+- Codex research only. Record connector UX, permission boundaries, accuracy and pilot requirements in docs/planning/CONNECTOR_RESEARCH.md. No new provider grants.

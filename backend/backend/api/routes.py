@@ -1955,7 +1955,21 @@ def list_findings(
         if kind:
             q = q.where(findings.c.kind == kind)
         if dedupe:
-            q = _newest_review_of_each_suspicion(q)
+            from backend.fixes import evidence_state, latest_validation_outcome
+
+            q = _newest_review_of_each_suspicion(
+                q.add_columns(findings.c.status, latest_validation_outcome().label("outcome"))
+            )
+            items = []
+            for doc, _, lifecycle, outcome in conn.execute(q.order_by(sa.text("created_at DESC"))):
+                # This is the dashboard projection. Never rewrite the audit history.
+                evidence = evidence_state(lifecycle, outcome)
+                if evidence == "refuted":
+                    lifecycle = "refuted"
+                elif evidence == "unproven" and lifecycle != "hypothesis":
+                    lifecycle = "inconclusive"
+                items.append({**doc, "status": lifecycle})
+            return {"items": items, "next_cursor": None}
         return {
             "items": list(conn.execute(q.order_by(sa.text("created_at DESC"))).scalars()),
             "next_cursor": None,
@@ -2000,7 +2014,9 @@ def _newest_review_of_each_suspicion(q: Any) -> Any:
     inner = q.add_columns(
         findings.c.assessment_id.label("asm"), newest.label("newest_asm")
     ).subquery()
-    return sa.select(inner.c.doc, inner.c.created_at).where(inner.c.asm == inner.c.newest_asm)
+    return sa.select(inner.c.doc, inner.c.created_at, inner.c.status, inner.c.outcome).where(
+        inner.c.asm == inner.c.newest_asm
+    )
 
 
 def _finding_access(
@@ -2020,7 +2036,7 @@ def get_finding(finding_id: str, request: Request) -> dict[str, Any]:
         recs = conn.execute(
             sa.select(finding_records.c.record_type, finding_records.c.doc)
             .where(finding_records.c.finding_id == finding_id)
-            .order_by(finding_records.c.created_at)
+            .order_by(finding_records.c.created_at, finding_records.c.id)
         ).all()
         return FindingDetail.model_validate(
             {"finding": row["doc"], "records": [{"type": t, "record": d} for t, d in recs]}

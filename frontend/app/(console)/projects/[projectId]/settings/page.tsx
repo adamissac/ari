@@ -3,6 +3,8 @@
 import type { Project } from '@hackatl/frontend-transport';
 import { useState, type FormEvent } from 'react';
 import { useProject } from '@/components/project';
+import { deliveryCopy } from '@/components/fix-path';
+import { useResource } from '@/lib/use-resource';
 import { Repositories } from '@/components/repositories';
 import { Button, ErrorState, Field, inputClass, PageTitle, Panel } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -10,6 +12,8 @@ import { AUTO_WARNING, draftOf, parseSettings, type Draft } from '@/lib/settings
 
 export default function SettingsPage() {
   const { project, repos, selectedRepo, reloadProject } = useProject();
+  const authority = useResource(`delivery:${project.id}`, signal => api().deliveryAuthority(project.id, { signal }), 30000);
+  const directAllowed = authority.status === 'ready' && !authority.refreshError && authority.data.direct_commits_allowed === true;
   const [saved, setSaved] = useState<Project>(project);
   const [draft, setDraft] = useState<Draft>(() => draftOf(project));
   const [busy, setBusy] = useState(false);
@@ -28,6 +32,7 @@ export default function SettingsPage() {
     try {
       const next = await api().updateProject(saved.id, { name: draft.name.trim(), settings: parsed.settings });
       setSaved(next);
+      authority.reload();
       reloadProject();
       setDraft(draftOf(next));
       setMessage('Saved. New assessments and monitoring decisions use these settings; running assessments keep the budget they started with.');
@@ -46,9 +51,26 @@ export default function SettingsPage() {
       <p className="label-mono text-muted">Project settings (all repositories in this project)</p>
       <form onSubmit={submit} className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-2" aria-label="Project settings">
       <div className="flex flex-wrap items-center gap-3 lg:col-span-2">
-        <Button type="submit" variant="primary" disabled={busy || !dirty || 'error' in parsed}>Save settings</Button>
+        <Button type="submit" variant="primary" disabled={busy || !dirty || 'error' in parsed || (draft.deliveryMode === 'auto' && saved.settings.delivery_mode !== 'auto' && !directAllowed)}>Save settings</Button>
         <Button type="button" disabled={busy || !dirty} onClick={() => setDraft(draftOf(saved))}>Discard changes</Button>
         {!dirty && !message && <span className="text-sm text-muted">Unsaved changes show here and at the bottom of this form.</span>}
+      </div>
+      <div id="fix-delivery" className="scroll-mt-24 lg:col-span-2">
+      <Panel title="Fix delivery" className="lg:col-span-2">
+        <p className="mb-3 text-sm text-muted">Choose once for all repositories in this project. Automatic changes require GitHub write access and passing tests. A suspicion alone cannot trigger a commit.</p>
+        <p role="status" className="mb-3 text-sm text-ink">Current behavior · {authority.status === 'loading' ? 'Checking…' : deliveryCopy(authority.status === 'ready' && !authority.refreshError ? authority.data : null)}</p>
+        {([
+          ['auto', 'Auto-commit', 'Automatically apply eligible tested fixes without asking each time. If direct commits are unavailable, Ari may open a pull request.'],
+          ['pull_request', 'Pull request', 'Ari can open a pull request for eligible fixes. Your team decides whether to merge.'],
+          ['manual', 'Manual', 'Nothing is pushed. You approve each fix in ARI yourself.'],
+        ] as const).map(([value, label, hint]) => (
+          <label key={value} className="mb-2 flex items-start gap-2 text-sm">
+            <input type="radio" name="delivery" disabled={value === 'auto' && !directAllowed} checked={draft.deliveryMode === value}
+              onChange={() => { if (value !== 'auto' || window.confirm(AUTO_WARNING)) set('deliveryMode')(value); }} />
+            <span><strong>{label}</strong>: {value === 'auto' && !directAllowed ? 'Direct writes are unavailable or unverified. Choose Pull request to keep the merge in your hands.' : hint}</span>
+          </label>
+        ))}
+      </Panel>
       </div>
       <Panel title="Project">
         <Field label="Name"><input className={inputClass} value={draft.name} onChange={e => set('name')(e.target.value)} maxLength={200} /></Field>
@@ -127,7 +149,7 @@ export default function SettingsPage() {
           <p className="text-sm text-muted">Strictness filters only the pull-request comment; all findings remain stored in Ari.</p>
         </fieldset>
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Include branches" hint="Comma-separated globs. Defaults to the default branch.">
+          <Field label="Include branches" hint="Comma-separated globs. Empty includes all branches before exclusions.">
             <textarea className={`${inputClass} min-h-20 font-mono`} value={draft.includeBranches} onChange={e => set('includeBranches')(e.target.value)} />
           </Field>
           <Field label="Exclude branches" hint="Comma-separated globs to skip.">
@@ -147,22 +169,8 @@ export default function SettingsPage() {
           </Field>
         </div>
       </Panel>
-      <Panel title="Fix delivery" className="lg:col-span-2">
-        <p className="mb-3 text-sm text-muted">How verified fixes reach your repository. Needs the GitHub App&apos;s write permissions.</p>
-        {([
-          ['auto', 'Auto-commit', 'Ari commits every fix the Verify agent accepts straight to your default branch, no human check. If the branch moved or is protected, it opens a pull request instead.'],
-          ['pull_request', 'Pull request', 'Every verified fix arrives as a pull request. Your team reviews and merges.'],
-          ['manual', 'Manual', 'Nothing is pushed. You approve each fix in ARI yourself.'],
-        ] as const).map(([value, label, hint]) => (
-          <label key={value} className="mb-2 flex items-start gap-2 text-sm">
-            <input type="radio" name="delivery" checked={draft.deliveryMode === value}
-              onChange={() => { if (value !== 'auto' || window.confirm(AUTO_WARNING)) set('deliveryMode')(value); }} />
-            <span><strong>{label}</strong>: {hint}</span>
-          </label>
-        ))}
-      </Panel>
       <div className="flex flex-wrap items-center gap-3 lg:col-span-2">
-        <Button type="submit" variant="primary" disabled={busy || !dirty || 'error' in parsed}>Save settings</Button>
+        <Button type="submit" variant="primary" disabled={busy || !dirty || 'error' in parsed || (draft.deliveryMode === 'auto' && saved.settings.delivery_mode !== 'auto' && !directAllowed)}>Save settings</Button>
         <Button type="button" disabled={busy || !dirty} onClick={() => setDraft(draftOf(saved))}>Discard changes</Button>
         {'error' in parsed && <span role="alert" className="text-sm text-bad">{parsed.error}</span>}
         {message && <span role="status" className="text-sm text-muted">{message}</span>}
