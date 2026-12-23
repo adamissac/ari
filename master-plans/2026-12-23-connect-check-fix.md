@@ -1,6 +1,6 @@
 # Master Plan: Connect, check, fix
 
-> Status: in progress. The owner asked for this to be built and settled D1-D6 on 2026-12-23. Revised the same day after provider research; the revision (marked *rev 2*) waits for the owner's confirmation. Everything under Assumptions is a default they have not confirmed.
+> Status: confirmed by the owner on 2026-12-23 and in progress. Everything under Assumptions is a default they have not individually confirmed.
 
 ## Unverified
 
@@ -21,9 +21,9 @@ Decisions:
 - D1: merge to main once every required test passes. Merging `main` updates the live website (`vercel.json`).
 - D2: when automatic fixing is turned on, tested fixes go straight to main unless the owner picks pull requests.
 - D3: Supabase then Firebase are the first sign-ins to make ready for real users.
-- D4 (*rev 2*): once the new code is live and tested, turn on `ALLOW_AUTO_DELIVERY` in production. Each project owner still has to switch automatic fixing on.
-- D5 (*rev 2*): each connection is rechecked once a day, plus "Check now".
-- D6 (*rev 2*): disconnecting deletes the sign-in and every result saved from it.
+- D4: once the new code is live and tested, turn on `ALLOW_AUTO_DELIVERY` in production. Each project owner still has to switch automatic fixing on.
+- D5: each connection is rechecked once a day, plus "Check now".
+- D6: disconnecting deletes the sign-in and every result saved from it.
 
 ## References
 
