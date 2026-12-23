@@ -65,3 +65,10 @@ def test_bad_change_summary_cannot_hide_valid_results():
     )
     assert "documents is public" in page
     assert "Most recent change" not in page
+
+
+def test_provider_picker_is_default_and_pin_is_optional():
+    html = render(ref=None, status="", csrf="test", result="")
+    assert 'id="ref" required' not in html
+    assert 'ref.value || "choose-on-supabase"' in html
+    assert "If you only see “All projects”, cancel." in html

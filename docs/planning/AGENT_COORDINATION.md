@@ -252,3 +252,6 @@ No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 - Codex pilot integration. Combine #1302, #1303, #1313, #1315 and #1316 preserving all claims, verify the exact combined head, and merge via protected checks.
 - Codex CI follow-up. Scope landing header checks to navigation, expand recipe details in demo, synchronize expired-session fixture before logout. Browser tests only.
 - Codex queue-review. Own backend/backend/jobs.py and backend/tests/test_execution_reliability.py. Prevent overlapping action starts and duplicate settlements from replacing recovery evidence. Verify with disposable PostgreSQL and synthetic jobs.
+- Codex provider-selection. Add provider-side project selection without pasting a URL, preserve pinned Supabase approval and single-project refresh. Own backend/backend/{api/supabase,supabase_provider,supabase_page}.py, matching tests and connector notes. No session or transport changes.
+
+- Codex project-connectors. Owner-only project selection, read-only metadata recheck, encrypted grants and disconnection in new connector modules and migration, db/settings/main registration, Overview link, callback proxy protection, tests and handoff. Leave account and session flows unchanged.
