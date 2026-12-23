@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from backend import jobs, ops
 from backend.api import (
     auth,
+    connections,
     execution,
     github_repos,
     intelligence,
@@ -175,6 +176,7 @@ def create_app() -> FastAPI:
 
     for r in (
         auth.router,
+        connections.router,
         github_repos.router,
         routes.router,
         supabase.router,

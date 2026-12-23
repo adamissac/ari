@@ -50,6 +50,7 @@ export default function ProjectOverview() {
   });
   return (
     <div className="flex min-w-0 flex-col gap-6">
+      <a className="self-start text-sm font-medium text-brand hover:underline" href={`/api/v1/projects/${encodeURIComponent(project.id)}/connections`}>Connections · Link a database or hosting provider</a>
       <PageTitle title="Overview" subtitle={selectedRepo?.full_name ?? 'No repository connected'} />
       <FixPath stops={stops} />
       {selectedRepo && (

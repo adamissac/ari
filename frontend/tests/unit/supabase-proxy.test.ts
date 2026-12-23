@@ -92,8 +92,8 @@ describe('Supabase consent through the same-origin API route', () => {
     expect(message).not.toMatch(/Nothing was started|fixture-code|fixture-state/);
   });
 
-  it('keeps callback privacy headers on redirects', async () => {
-    const path = '/api/v1/supabase/callback?state=example';
+  it.each(['supabase', 'connections/firebase', 'connections/neon', 'connections/railway'])('keeps %s callback privacy headers on redirects', async provider => {
+    const path = '/api/v1/' + provider + '/callback?state=example';
     const check = backend(Response.redirect(origin + connection, 303));
     const result = await GET(new Request(origin + path, { headers: { cookie } }));
     check(path, 'GET');

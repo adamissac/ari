@@ -178,6 +178,9 @@ class Settings(BaseSettings):
     maintenance_interval_s: int = Field(default=3600, ge=60)
     # Daily read-only check of each connected Supabase project for exposure that changed
     # outside the code (a bucket made public, RLS switched off in the dashboard). Off by default.
+    connector_client_ids: dict[str, str] = {}
+    connector_client_secrets: dict[str, SecretStr] = {}
+    connector_grant_key: SecretStr | None = None
     supabase_watch_enabled: bool = False
     supabase_oauth_client_id: str | None = None
     supabase_oauth_client_secret: SecretStr | None = None
