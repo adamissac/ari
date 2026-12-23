@@ -245,9 +245,13 @@ No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 
 - Codex pilot feedback. Explain saved versus latest review in findings/page, push coverage and optional Supabase on overview/live, and fix authorization reasons using the same backend decision. Own corresponding tests and API docs. No auth or transport changes.
 
-- Codex CI follow-up. Scope landing header checks to navigation, expand recipe details in demo, synchronize expired-session fixture before logout. Browser tests only.
 - Codex verified-review-summary. Calibrate deduplicated findings on latest validation in backend/backend/api/routes.py and fixes.py. Explain effective automatic delivery in settings, guide and overview. Tests and contract docs, no session or transport changes.
 
 - Codex research only. Record connector UX, permission boundaries, accuracy and pilot requirements in docs/planning/CONNECTOR_RESEARCH.md. No new provider grants.
-- Codex provider-selection. Add provider-side project selection without pasting a URL, preserve pinned Supabase approval and single-project refresh. Own backend/backend/{api/supabase,supabase_provider,supabase_page}.py, matching tests and connector notes. No session or transport changes.
+
+- Codex pilot integration. Combine #1302, #1303, #1313, #1315 and #1316 preserving all claims, verify the exact combined head, and merge via protected checks.
+- Codex CI follow-up. Scope landing header checks to navigation, expand recipe details in demo, synchronize expired-session fixture before logout. Browser tests only.
 - Codex queue-review. Own backend/backend/jobs.py and backend/tests/test_execution_reliability.py. Prevent overlapping action starts and duplicate settlements from replacing recovery evidence. Verify with disposable PostgreSQL and synthetic jobs.
+- Codex provider-selection. Add provider-side project selection without pasting a URL, preserve pinned Supabase approval and single-project refresh. Own backend/backend/{api/supabase,supabase_provider,supabase_page}.py, matching tests and connector notes. No session or transport changes.
+
+- Codex project-connectors. Owner-only project selection, read-only metadata recheck, encrypted grants and disconnection in new connector modules and migration, db/settings/main registration, Overview link, callback proxy protection, tests and handoff. Leave account and session flows unchanged.

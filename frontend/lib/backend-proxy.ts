@@ -11,7 +11,7 @@ const REQUEST_HEADERS = [
 ];
 const RESPONSE_HEADERS = [
   'content-type', 'cache-control', 'location', 'retry-after', 'x-request-id', 'x-artifact-sha256',
-  'x-content-type-options', 'content-disposition', 'x-accel-buffering',
+  'x-content-type-options', 'content-disposition', 'x-accel-buffering', 'content-security-policy', 'referrer-policy', 'x-frame-options',
 ];
 
 /** The configured API origin; one trailing slash is tolerated. Throws on anything else. */
@@ -39,9 +39,9 @@ export const RETRY_DELAYS_MS = [1000, 3000];
 
 const CONSENT_HEADERS = { 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' };
 
-function consentUnavailable(status: number): Response {
+function consentUnavailable(status: number, path: string): Response {
   return new Response(
-    'Ari could not confirm the Supabase connection. Return to Live check in your project and select Check Supabase access before starting again.',
+    path.includes('/connections/') ? 'Ari could not confirm access. Return to Connections in your project and try again.' : 'Ari could not confirm the Supabase connection. Return to Live check in your project and select Check Supabase access before starting again.',
     { status, headers: { ...CONSENT_HEADERS, 'content-type': 'text/plain; charset=utf-8' } },
   );
 }
@@ -66,7 +66,8 @@ export async function proxy(request: Request): Promise<Response> {
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
   // This browser GET consumes one-time consent state before the provider exchange.
   // Replaying a lost response can turn a successful connection into an expired-state error.
-  const consentCallback = request.method === 'GET' && url.pathname === '/api/v1/supabase/callback';
+  const consentCallback = request.method === 'GET' && (url.pathname === '/api/v1/supabase/callback' ||
+    /^\/api\/v1\/connections\/(firebase|railway|neon)\/callback$/.test(url.pathname));
   // A bad configuration is the frontend's fault, not an outage: report it as such.
   let origin: string;
   try { origin = backendOrigin(); } catch { return envelope('INTERNAL', 'frontend misconfigured: BACKEND_ORIGIN', 500); }
@@ -97,7 +98,7 @@ export async function proxy(request: Request): Promise<Response> {
     }
     if (consentCallback && (upstream.status >= 500 || upstream.headers.get('x-railway-fallback') === 'true')) {
       await upstream.body?.cancel();
-      return consentUnavailable(503);
+      return consentUnavailable(503, url.pathname);
     }
     // A 5xx that did not come from the API itself (Railway's "application failed to respond"
     // while a deploy rolls over, an HTML gateway page) is reported in the API's own error shape,
@@ -110,7 +111,7 @@ export async function proxy(request: Request): Promise<Response> {
     }
     break;
   }
-  if (upstream === null) return consentCallback ? consentUnavailable(failure) : outage(NO_ANSWER, failure);
+  if (upstream === null) return consentCallback ? consentUnavailable(failure, url.pathname) : outage(NO_ANSWER, failure);
   // Railway answers for a service with no running deployment itself ("Application not found",
   // 404, x-railway-fallback). That is an outage, not a missing resource or a contract break.
   if (upstream.headers.get('x-railway-fallback') === 'true') {
