@@ -69,7 +69,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 1024, height: 76
     const account = nav.locator('[data-testid="header-signin"], [data-testid="header-account"]');
     await expect(account).toBeVisible();
     const initialAccount = (await account.boundingBox())!;
-    const headerBounds = (await page.locator('header').boundingBox())!;
+    const headerBounds = (await page.getByRole('banner').boundingBox())!;
     const heroBounds = (await page.locator('.hero-content').boundingBox())!;
     expect(headerBounds.y + headerBounds.height).toBeLessThanOrEqual(heroBounds.y);
     await secondary.locator('a').first().evaluate(el => (el as HTMLAnchorElement).focus());
@@ -102,8 +102,8 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 1024, height: 76
     expect(fonts.button).not.toMatch(/chakra/i);
     for (const scrollY of [0, 99, 100, 150, 110, 0, viewport.height + 200, 3000]) {
       await page.evaluate(y => window.scrollTo(0, y), scrollY);
-      await expect.poll(() => page.locator('header').evaluate(el => Math.round(el.getBoundingClientRect().top))).toBe(0);
-      const styles = await page.locator('header').evaluate(el => ({ bg: getComputedStyle(el).backgroundColor, border: getComputedStyle(el).borderBottomWidth }));
+      await expect.poll(() => page.getByRole('banner').evaluate(el => Math.round(el.getBoundingClientRect().top))).toBe(0);
+      const styles = await page.getByRole('banner').evaluate(el => ({ bg: getComputedStyle(el).backgroundColor, border: getComputedStyle(el).borderBottomWidth }));
       expect(styles).toEqual(viewport.width < 640
         ? { bg: 'rgba(13, 20, 24, 0.94)', border: '1px' }
         : { bg: 'rgba(0, 0, 0, 0)', border: '0px' });

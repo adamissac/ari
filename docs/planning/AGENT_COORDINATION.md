@@ -244,3 +244,5 @@ No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 - Candidate capability includes backend/backend/fixes.py and worker regression coverage. Keep draft-only jobs out of the testing phase when there is no proof database.
 
 - Codex pilot feedback. Explain saved versus latest review in findings/page, push coverage and optional Supabase on overview/live, and fix authorization reasons using the same backend decision. Own corresponding tests and API docs. No auth or transport changes.
+
+- Codex CI follow-up. Scope landing header checks to navigation, expand recipe details in demo, synchronize expired-session fixture before logout. Browser tests only.

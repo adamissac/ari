@@ -44,6 +44,7 @@ test('the access-code demo walks the real signed-in flow on simulated, offline d
   await page.getByTestId('connect-repo-lumen-pay/checkout-web').getByRole('button').click();
   await expect(page).toHaveURL(/\/setup\?repo=rep_demo_checkout-web/);
   await expect(page.getByRole('heading', { name: /Set up Ari for checkout-web/ })).toBeVisible();
+  await page.getByText('How Ari prepares a test copy').click();
   await expect(page.getByText('PR opened')).toBeVisible();
   await answerSetupSteps(page);
   await page.getByRole('button', { name: 'Start the first check now' }).click();
