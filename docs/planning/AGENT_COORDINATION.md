@@ -236,3 +236,5 @@ Live rerun on adamissac/ari-test-vibe-notes found three bugs; fixed with regress
 - `backend/backend/api/routes.py` `claim_repository`: claiming a repo back into a project that still had its own parked row parked the other project's row, then refused ("reconnect it instead"), leaving it connected nowhere. The claim now reactivates the project's own row in the same transaction.
 - `frontend/components/fix-path.tsx`: a disconnected repo's overview said "Repository connected."
 No edits to Codex-owned files. Not merged; awaiting Adam's approval.
+
+- Codex provider-selection. Add provider-side project selection without pasting a URL, preserve pinned Supabase approval and single-project refresh. Own backend/backend/{api/supabase,supabase_provider,supabase_page}.py, matching tests and connector notes. No session or transport changes.
