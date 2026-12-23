@@ -250,3 +250,4 @@ No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 - Codex research only. Record connector UX, permission boundaries, accuracy and pilot requirements in docs/planning/CONNECTOR_RESEARCH.md. No new provider grants.
 
 - Codex pilot integration. Combine #1302, #1303, #1313, #1315 and #1316 preserving all claims, verify the exact combined head, and merge via protected checks.
+- Codex CI follow-up. Scope landing header checks to navigation, expand recipe details in demo, synchronize expired-session fixture before logout. Browser tests only.
