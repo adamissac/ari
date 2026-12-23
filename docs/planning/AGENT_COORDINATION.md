@@ -237,7 +237,6 @@ Live rerun on adamissac/ari-test-vibe-notes found three bugs; fixed with regress
 - `frontend/components/fix-path.tsx`: a disconnected repo's overview said "Repository connected."
 No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 
-<<<<<<< HEAD
 - Codex candidate-capability. Label draft-only repair requests before submission. Own backend/backend/api/fixes.py, frontend/components/fix-path.tsx, docs/13_BACKEND_API_DESIGN.md and related tests. Preserve disconnected status and auth changes.
 
 - Codex first-run clarity. Match the existing visual language in setup-guide, connect and onboarding, simplify the Overview handoff and next steps, document pilot acceptance in docs/pilot/first-run.md. Add user journey tests. No session edits.
@@ -250,6 +249,5 @@ No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 - Codex verified-review-summary. Calibrate deduplicated findings on latest validation in backend/backend/api/routes.py and fixes.py. Explain effective automatic delivery in settings, guide and overview. Tests and contract docs, no session or transport changes.
 
 - Codex research only. Record connector UX, permission boundaries, accuracy and pilot requirements in docs/planning/CONNECTOR_RESEARCH.md. No new provider grants.
-=======
 - Codex provider-selection. Add provider-side project selection without pasting a URL, preserve pinned Supabase approval and single-project refresh. Own backend/backend/{api/supabase,supabase_provider,supabase_page}.py, matching tests and connector notes. No session or transport changes.
->>>>>>> origin/codex/provider-selection
+- Codex queue-review. Own backend/backend/jobs.py and backend/tests/test_execution_reliability.py. Prevent overlapping action starts and duplicate settlements from replacing recovery evidence. Verify with disposable PostgreSQL and synthetic jobs.
