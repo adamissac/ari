@@ -72,3 +72,13 @@ def test_provider_picker_is_default_and_pin_is_optional():
     assert 'id="ref" required' not in html
     assert 'ref.value || "choose-on-supabase"' in html
     assert "If you only see “All projects”, cancel." in html
+
+
+def test_setup_and_connected_page_share_ari_console_palette():
+    for ref in (None, "a" * 20):
+        html = render(ref=ref, status="checked", csrf="test", result="")
+        assert "background:#0d1418" in html
+        assert "background:#1c282e;border:1px solid #30434b" in html
+        assert "background:#e3ecef;border-color:transparent;color:#0d1418" in html
+        assert "outline:3px solid #9cbbc7" in html
+        assert "#c5b5ff" not in html

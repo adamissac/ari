@@ -17,6 +17,8 @@
   overflow: auto;
   overscroll-behavior: contain;
   text-align: left;
+  color-scheme: dark;
+  box-shadow: 0 20px 64px rgb(0 0 0 / 36%);
   font-family: var(--font-sans);
   font-size: 1rem;
   line-height: 1.5;

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useId, useState } from 'react';
+import { Wordmark } from '@/components/brand';
 import { Button } from '@/components/ui';
 import styles from './setup-guide.module.css';
 
@@ -34,6 +35,7 @@ const steps = [
 
 export function SetupGuide({ start = 0, landing = false }: { start?: number; landing?: boolean }) {
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
+  const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(start);
   const titleId = useId();
   const step = steps[index]!;
@@ -51,21 +53,25 @@ export function SetupGuide({ start = 0, landing = false }: { start?: number; lan
     <button type="button" className={styles.launch} disabled={!dialog} aria-haspopup="dialog" onClick={() => {
       show(start);
       dialog?.showModal();
+      setOpen(true);
     }}>{landing ? 'Try the walkthrough' : 'Setup help'}</button>
-    <dialog ref={setDialog} className={`panel rounded-xl border border-line bg-panel text-ink ${styles.dialog}`} aria-labelledby={titleId} data-lenis-prevent="">
-      <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-2">
-        <span className="text-sm font-medium">Setup preview</span>
+    <dialog ref={setDialog} onClose={() => setOpen(false)} className={`panel rounded-xl border border-line bg-panel text-ink ${styles.dialog}`} aria-labelledby={titleId} data-lenis-prevent="">
+      <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-2">
+        <div className="flex items-center gap-3">
+          {open && <Wordmark />}
+          <span className="border-l border-line pl-3 text-sm text-muted">Setup preview</span>
+        </div>
         <Button variant="ghost" className="size-11" aria-label="Close walkthrough" onClick={() => dialog?.close()}>
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M4 4l12 12M16 4 4 16" /></svg>
         </Button>
-      </header>
+      </div>
       <div className="p-5 sm:p-6">
         <div aria-live="polite" aria-atomic="true">
           <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted">
             <span>Step {index + 1} of {steps.length}</span><span>No access granted here</span>
           </div>
-          <div className="mt-2 mb-6 flex gap-1" aria-hidden="true">
-            {steps.map((s, i) => <span key={s.title} className={`h-1 flex-1 rounded-full ${i <= index ? 'bg-brand' : 'bg-line'}`} />)}
+          <div className="mt-2 mb-6 flex gap-1" role="progressbar" aria-label="Setup preview" aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={index + 1}>
+            {steps.map((s, i) => <span key={s.title} className={`h-1 flex-1 rounded-full ${i < index ? 'bg-ok' : i === index ? 'bg-brand' : 'bg-line'}`} />)}
           </div>
           <h2 id={titleId} className="text-xl font-semibold tracking-tight sm:text-2xl">{step.title}</h2>
           <p className="mt-2 text-sm leading-relaxed text-muted">{step.detail}</p>
