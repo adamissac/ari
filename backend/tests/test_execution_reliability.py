@@ -1459,3 +1459,33 @@ def test_effect_settlement_requires_an_outstanding_start() -> None:
         jobs.end_effect(conn, jid, "worker", applied=False)
     assert _events(jid) == history
     assert _job(jid)["effect_state"] == "settled"
+
+
+def test_deferrals_do_not_turn_a_recoverable_failure_into_a_timeout(monkeypatch):
+    monkeypatch.setitem(jobs.RETRY_POLICIES, "rel_ok", RetryPolicy(base_s=10, jitter=0))
+    jid = _enqueue("rel_ok", max_attempts=3, deadline_s=60)
+    for i in range(3):
+        owner = f"waiting-{i}"
+        assert _claim(owner, ["rel_ok"]).id == jid
+        with transaction() as conn:
+            assert jobs.defer(conn, jid, owner) == "queued"
+
+    # Three deferrals followed by one failure cost 20 seconds, not 160.
+    assert _claim("first", ["rel_ok"]).id == jid
+    with transaction() as conn:
+        assert jobs.fail(conn, jid, "first", {}, retryable=True) == "queued"
+        row = conn.execute(sa.select(jobs_t).where(jobs_t.c.id == jid)).mappings().one()
+        assert row["attempts"] == 4 and row["defer_count"] == 3
+        assert row["run_after"] < row["deadline_at"]
+        # The second actual failure needs 40 seconds, beyond the remaining 30.
+        conn.execute(
+            sa.update(jobs_t)
+            .where(jobs_t.c.id == jid)
+            .values(
+                run_after=sa.func.now() - sa.text("interval '1 second'"),
+                deadline_at=sa.func.now() + sa.text("interval '30 seconds'"),
+            )
+        )
+    assert _claim("second", ["rel_ok"]).id == jid
+    with transaction() as conn:
+        assert jobs.fail(conn, jid, "second", {}, retryable=True) == "timed_out"
