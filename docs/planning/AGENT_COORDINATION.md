@@ -257,3 +257,5 @@ No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 - Codex project-connectors. Owner-only project selection, read-only metadata recheck, encrypted grants and disconnection in new connector modules and migration, db/settings/main registration, Overview link, callback proxy protection, tests and handoff. Leave account and session flows unchanged.
 
 - Codex walkthrough-theme. Align setup-guide.tsx and its CSS, server-hosted Supabase consent and mobile walkthrough regression coverage with Ari console tokens and logo. No authorization changes.
+
+- Codex deferral-backoff. Own backend/backend/jobs.py and backend/tests/test_execution_reliability.py. Keep neutral deferrals out of retry delay calculations and verify both valid retries and deadline enforcement on disposable PostgreSQL.
