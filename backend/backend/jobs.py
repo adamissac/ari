@@ -881,12 +881,14 @@ def fail(
             lease_expires_at=None,
         )
         return JobStatus.recovery_required.value
+    # A deferred claim counts in history, but consumes neither budget nor backoff.
+    attempts_used = row["attempts"] - row["defer_count"]
     if row["cancel_requested"]:
         status, category = JobStatus.cancelled, ErrorCategory.cancelled
     elif overdue or category is ErrorCategory.deadline_exceeded:
         status, category = JobStatus.timed_out, ErrorCategory.deadline_exceeded
-    elif retryable and row["attempts"] - row["defer_count"] < row["max_attempts"]:
-        run_after = now + timedelta(seconds=retry_policy_for(row["kind"]).delay_s(row["attempts"]))
+    elif retryable and attempts_used < row["max_attempts"]:
+        run_after = now + timedelta(seconds=retry_policy_for(row["kind"]).delay_s(attempts_used))
         if row["deadline_at"] is not None and run_after >= row["deadline_at"]:
             status, category = JobStatus.timed_out, ErrorCategory.deadline_exceeded
         else:
