@@ -783,26 +783,32 @@ def defer(
             **common,
         )
         return JobStatus.cancelled.value
-    if row["deadline_at"] is not None and row["deadline_at"] <= now:
+    deadline = row["deadline_at"]
+    expired = deadline is not None and deadline <= now
+    to_status = JobStatus.queued
+    if depends_on is not None and not expired:
+        dep = conn.execute(sa.select(jobs.c.status).where(jobs.c.id == depends_on)).scalar()
+        if dep is None:
+            raise ValueError(f"unknown prerequisite job {depends_on!r}")
+        if dep != JobStatus.succeeded:
+            to_status = JobStatus.waiting
+    # A waiting prerequisite can wake the job early. A queued job cannot
+    # be claimed before run_after or at/after its deadline.
+    run_after = now if expired else now + timedelta(seconds=delay_s)
+    if deadline is not None and run_after >= deadline and to_status == JobStatus.queued:
         transition(
             conn,
             row,
             JobStatus.timed_out,
             worker=owner,
             category=ErrorCategory.deadline_exceeded,
-            reason="deadline passed while deferring",
+            reason="deadline passed while deferring"
+            if expired
+            else "next attempt cannot start before deadline",
+            details={"delay_s": delay_s},
             **common,
         )
         return JobStatus.timed_out.value
-    # DB clock, consistent with claim's run_after comparison and reconciliation.
-    run_after = now + timedelta(seconds=delay_s)
-    if depends_on is not None:
-        dep = conn.execute(sa.select(jobs.c.status).where(jobs.c.id == depends_on)).scalar()
-        if dep is None:
-            raise ValueError(f"unknown prerequisite job {depends_on!r}")
-        to_status = JobStatus.waiting if dep != JobStatus.succeeded else JobStatus.queued
-    else:
-        to_status = JobStatus.queued
     transition(
         conn,
         row,
