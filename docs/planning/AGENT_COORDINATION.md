@@ -257,3 +257,5 @@ No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 - Codex project-connectors. Owner-only project selection, read-only metadata recheck, encrypted grants and disconnection in new connector modules and migration, db/settings/main registration, Overview link, callback proxy protection, tests and handoff. Leave account and session flows unchanged.
 
 - Codex walkthrough-theme. Align setup-guide.tsx and its CSS, server-hosted Supabase consent and mobile walkthrough regression coverage with Ari console tokens and logo. No authorization changes.
+
+- Codex claim-clock. Own backend/backend/jobs.py claim and pool-count SQL plus backend/tests/test_jobs_queue.py. Align job eligibility and new leases to the statement after the concurrency lock, using disposable PostgreSQL tests. No changes to #1326 retry logic.
