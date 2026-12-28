@@ -144,3 +144,40 @@ def test_unknown_kind_fails_permanently() -> None:
         jid, _ = jobs.enqueue(conn, "no_such_kind", {})
     worker.drain(kinds=["no_such_kind"])
     assert _job(jid)["status"] == "failed"
+
+
+def test_claim_skips_deadline_that_passed_since_transaction_started():
+    with transaction() as conn:
+        stale, _ = jobs.enqueue(conn, "test_counter", {"n": "expired"}, priority=1)
+        ready, _ = jobs.enqueue(conn, "test_counter", {"n": "ready"})
+        # The claim transaction can start before it acquires the concurrency lock.
+        conn.execute(
+            jobs_t.update()
+            .where(jobs_t.c.id == stale)
+            .values(deadline_at=sa.func.clock_timestamp())
+        )
+        assert jobs.claimable_count(conn) == 1
+        claimed = jobs.claim(conn, "worker", 60, ["test_counter"])
+        assert claimed is not None and claimed.id == ready
+    assert _job(stale)["attempts"] == 0
+
+
+def test_reclaim_uses_current_capacity_and_grants_a_full_new_lease(settings_override):
+    from datetime import timedelta
+
+    settings_override(job_max_running_global="1")
+    with transaction() as conn:
+        jid, _ = jobs.enqueue(conn, "test_counter", {"n": "reclaim"})
+        first = jobs.claim(conn, "first", 60, ["test_counter"])
+        assert first is not None
+        conn.execute(
+            jobs_t.update()
+            .where(jobs_t.c.id == jid)
+            .values(lease_expires_at=sa.func.clock_timestamp())
+        )
+        assert jobs.claimable_count(conn) == 1
+        before = conn.scalar(sa.select(sa.func.clock_timestamp()))
+        second = jobs.claim(conn, "second", 60, ["test_counter"])
+        assert second is not None and second.id == jid
+        assert second.lease_expires_at >= before + timedelta(seconds=60)
+    assert _job(jid)["first_started_at"] == first.lease_expires_at - timedelta(seconds=60)
