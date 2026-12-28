@@ -265,8 +265,8 @@ def run_one(owner: str, kinds: list[str] | None = None) -> str | None:
             log.info("job %s (%s) succeeded", job.id, job.kind)
     except JobDeferred as exc:
         with transaction() as conn:
-            jobs.defer(conn, job.id, owner, delay_s=exc.delay_s)
-        log.info("job %s (%s) deferred: %s", job.id, job.kind, exc)
+            outcome = jobs.defer(conn, job.id, owner, delay_s=exc.delay_s)
+        log.info("job %s (%s) deferral outcome=%s", job.id, job.kind, outcome or "refused")
         return job.id
     except JobCancelled as exc:
         code = (

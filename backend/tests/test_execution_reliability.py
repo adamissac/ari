@@ -782,13 +782,14 @@ def test_deferral_respects_cancellation_deadline_and_effect_guards():
         assert _job(jid)["status"] == "running"
 
 
-def test_deferral_onto_prerequisite_parks_in_waiting():
+@pytest.mark.parametrize("delay", [0, 120])
+def test_deferral_onto_prerequisite_parks_in_waiting(delay):
     """F4: durable depends_on deferral; prerequisite completion re-queues the job."""
     dep = _enqueue("rel_ok")
-    jid = _enqueue("rel_ok", priority=90)
+    jid = _enqueue("rel_ok", priority=90, deadline_s=60)
     assert _claim("w", ["rel_ok"]) is not None
     with transaction() as conn:
-        assert jobs.defer(conn, jid, "w", depends_on=dep) == "waiting"
+        assert jobs.defer(conn, jid, "w", depends_on=dep, delay_s=delay) == "waiting"
         assert jobs.defer(conn, dep, "nobody", depends_on=jid) is None  # wrong owner
         assert jobs.complete(conn, dep, "dep-worker", {}) is False  # never claimed
         assert jobs.claim(conn, "dep-worker", 60, ["rel_ok"]) is not None
@@ -1459,3 +1460,53 @@ def test_effect_settlement_requires_an_outstanding_start() -> None:
         jobs.end_effect(conn, jid, "worker", applied=False)
     assert _events(jid) == history
     assert _job(jid)["effect_state"] == "settled"
+
+
+def test_deferrals_do_not_turn_a_recoverable_failure_into_a_timeout(monkeypatch):
+    monkeypatch.setitem(jobs.RETRY_POLICIES, "rel_ok", RetryPolicy(base_s=10, jitter=0))
+    jid = _enqueue("rel_ok", max_attempts=3, deadline_s=60)
+    for i in range(3):
+        owner = f"waiting-{i}"
+        assert _claim(owner, ["rel_ok"]).id == jid
+        with transaction() as conn:
+            assert jobs.defer(conn, jid, owner) == "queued"
+
+    # Three deferrals followed by one failure cost 20 seconds, not 160.
+    assert _claim("first", ["rel_ok"]).id == jid
+    with transaction() as conn:
+        assert jobs.fail(conn, jid, "first", {}, retryable=True) == "queued"
+        row = conn.execute(sa.select(jobs_t).where(jobs_t.c.id == jid)).mappings().one()
+        assert row["attempts"] == 4 and row["defer_count"] == 3
+        assert row["run_after"] < row["deadline_at"]
+        # The second actual failure needs 40 seconds, beyond the remaining 30.
+        conn.execute(
+            sa.update(jobs_t)
+            .where(jobs_t.c.id == jid)
+            .values(
+                run_after=sa.func.now() - sa.text("interval '1 second'"),
+                deadline_at=sa.func.now() + sa.text("interval '30 seconds'"),
+            )
+        )
+    assert _claim("second", ["rel_ok"]).id == jid
+    with transaction() as conn:
+        assert jobs.fail(conn, jid, "second", {}, retryable=True) == "timed_out"
+
+
+@pytest.mark.parametrize(("delay", "expected"), [(10, "queued"), (120, "timed_out")])
+def test_worker_only_defers_if_another_claim_can_fit(monkeypatch, delay, expected):
+    def wait_for_capacity(ctx):
+        raise worker.JobDeferred(delay, "waiting for capacity")
+
+    monkeypatch.setitem(worker.HANDLERS, "rel_ok", wait_for_capacity)
+    jid = _enqueue("rel_ok", deadline_s=60)
+    assert worker.drain(kinds=["rel_ok"], max_jobs=1) == [jid]
+    row = _job(jid)
+    assert row["status"] == expected
+    assert row["lease_owner"] is None and row["lease_expires_at"] is None
+    assert _events(jid)[-1]["to_status"] == expected
+    if expected == "queued":
+        assert row["run_after"] < row["deadline_at"]
+        assert row["defer_count"] == 1
+    else:
+        assert row["error_category"] == "deadline_exceeded"
+        assert row["defer_count"] == 0
