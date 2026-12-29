@@ -97,11 +97,13 @@ def reconcile(conn: Connection) -> dict[str, Any]:
     }
     if not got:
         return report
-    now = utcnow()
+    # Use one database cutoff after acquiring the lock. Transaction start
+    # can be stale and the worker's wall clock can differ from PostgreSQL.
+    now = conn.execute(sa.select(sa.func.statement_timestamp())).scalar_one()
     expired = (
         conn.execute(
             sa.select(*jobq._ROW_COLS)
-            .where(jobs.c.status == "running", jobs.c.lease_expires_at < sa.func.now())
+            .where(jobs.c.status == "running", jobs.c.lease_expires_at < now)
             .order_by(jobs.c.lease_expires_at)
             .with_for_update(skip_locked=True)
         )
@@ -214,7 +216,7 @@ def reconcile(conn: Connection) -> dict[str, Any]:
             .where(
                 jobs.c.status.in_(("queued", "waiting")),
                 jobs.c.deadline_at.is_not(None),
-                jobs.c.deadline_at <= sa.func.now(),
+                jobs.c.deadline_at <= now,
             )
             .with_for_update(skip_locked=True)
         )

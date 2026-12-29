@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 
-from backend import jobs, worker
+from backend import execution, jobs, worker
 from backend.db import jobs as jobs_t
 from backend.db import transaction
 from backend.worker import JobContext, PermanentJobError, handler
@@ -181,3 +181,45 @@ def test_reclaim_uses_current_capacity_and_grants_a_full_new_lease(settings_over
         assert second is not None and second.id == jid
         assert second.lease_expires_at >= before + timedelta(seconds=60)
     assert _job(jid)["first_started_at"] == first.lease_expires_at - timedelta(seconds=60)
+
+
+def test_recovery_observes_expiry_after_transaction_start():
+    with transaction() as conn:
+        running, _ = jobs.enqueue(conn, "test_counter", {"n": "lost"})
+        assert jobs.claim(conn, "lost-worker", 60, ["test_counter"]).id == running
+        queued, _ = jobs.enqueue(conn, "test_counter", {"n": "late"})
+        conn.execute(
+            jobs_t.update()
+            .where(jobs_t.c.id == running)
+            .values(lease_expires_at=sa.func.clock_timestamp())
+        )
+        conn.execute(
+            jobs_t.update()
+            .where(jobs_t.c.id == queued)
+            .values(deadline_at=sa.func.clock_timestamp())
+        )
+        report = execution.reconcile(conn)
+        assert report["requeued"] == 1
+        assert report["timed_out"] == 1
+    assert _job(queued)["status"] == "timed_out"
+    assert _job(running)["status"] == "queued"
+
+
+def test_fast_worker_clock_cannot_discard_a_recoverable_review(monkeypatch):
+    from datetime import timedelta
+
+    with transaction() as conn:
+        jid, _ = jobs.enqueue(conn, "test_counter", {"n": "recover"}, deadline_s=300)
+        assert jobs.claim(conn, "lost-worker", 60, ["test_counter"]).id == jid
+        conn.execute(
+            jobs_t.update()
+            .where(jobs_t.c.id == jid)
+            .values(lease_expires_at=sa.func.now() - sa.text("interval '1 second'"))
+        )
+    fast = execution.utcnow() + timedelta(hours=1)
+    monkeypatch.setattr(execution, "utcnow", lambda: fast)
+    with transaction() as conn:
+        report = execution.reconcile(conn)
+        assert report["requeued"] == 1
+        assert report["timed_out"] == 0
+        assert jobs.claim(conn, "replacement", 60, ["test_counter"]).id == jid
