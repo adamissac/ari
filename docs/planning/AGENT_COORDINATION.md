@@ -259,3 +259,5 @@ No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 - Codex walkthrough-theme. Align setup-guide.tsx and its CSS, server-hosted Supabase consent and mobile walkthrough regression coverage with Ari console tokens and logo. No authorization changes.
 
 - Codex claim-clock. Own backend/backend/jobs.py claim and pool-count SQL plus backend/tests/test_jobs_queue.py. Align job eligibility and new leases to the statement after the concurrency lock, using disposable PostgreSQL tests. No changes to #1326 retry logic.
+
+- Codex #1370 clock follow-up. Own execution.py reconciliation and test_jobs_queue.py for worker clock skew and stale transaction timestamps. Use a single PostgreSQL timestamp for recovery decisions.
