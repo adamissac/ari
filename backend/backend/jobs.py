@@ -394,7 +394,8 @@ def enqueue(
             raise ValueError(f"unknown prerequisite job {depends_on!r}")
         if dep != JobStatus.succeeded:
             status = JobStatus.waiting
-    now = utcnow()
+    # Use the same database clock as claim and recovery. Keep absolute deadlines intact.
+    now = sa.func.statement_timestamp()
     job_id = new_id(IdPrefix.job)
     stmt = (
         sa.dialects.postgresql.insert(jobs)
@@ -443,7 +444,13 @@ def settle_waiting(conn: Connection, job_id: str) -> str | None:
         return None
     dep = conn.execute(sa.select(jobs.c.status).where(jobs.c.id == row["depends_on"])).scalar()
     if dep == JobStatus.succeeded:
-        transition(conn, row, JobStatus.queued, reason="prerequisite succeeded", run_after=utcnow())
+        transition(
+            conn,
+            row,
+            JobStatus.queued,
+            reason="prerequisite succeeded",
+            run_after=sa.func.statement_timestamp(),
+        )
         return JobStatus.queued.value
     if dep is None or JobStatus(dep) in TERMINAL:
         transition(

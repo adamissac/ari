@@ -223,3 +223,32 @@ def test_fast_worker_clock_cannot_discard_a_recoverable_review(monkeypatch):
         assert report["requeued"] == 1
         assert report["timed_out"] == 0
         assert jobs.claim(conn, "replacement", 60, ["test_counter"]).id == jid
+
+
+def test_slow_producer_clock_cannot_expire_new_work_or_skip_a_delay(monkeypatch):
+    from datetime import timedelta
+
+    slow = jobs.utcnow() - timedelta(hours=1)
+    monkeypatch.setattr(jobs, "utcnow", lambda: slow)
+    with transaction() as conn:
+        delayed, _ = jobs.enqueue(conn, "test_counter", {"n": "later"}, delay_s=120, priority=1)
+        ready, _ = jobs.enqueue(conn, "test_counter", {"n": "now"}, deadline_s=60)
+        claimed = jobs.claim(conn, "worker", 60, ["test_counter"])
+        assert claimed is not None and claimed.id == ready
+        assert execution.reconcile(conn)["timed_out"] == 0
+    assert _job(delayed)["attempts"] == 0
+
+
+def test_fast_producer_clock_cannot_delay_ready_work_or_dependency_release(monkeypatch):
+    from datetime import timedelta
+
+    fast = jobs.utcnow() + timedelta(hours=1)
+    monkeypatch.setattr(jobs, "utcnow", lambda: fast)
+    with transaction() as conn:
+        first, _ = jobs.enqueue(conn, "test_counter", {"n": "first"})
+        child, _ = jobs.enqueue(conn, "test_counter", {"n": "child"}, depends_on=first)
+        claimed = jobs.claim(conn, "worker", 60, ["test_counter"])
+        assert claimed is not None and claimed.id == first
+        assert jobs.complete(conn, first, "worker", {})
+        released = jobs.claim(conn, "worker", 60, ["test_counter"])
+        assert released is not None and released.id == child
