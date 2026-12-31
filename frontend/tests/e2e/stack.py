@@ -84,6 +84,10 @@ def _owned_repo(tmp: Path) -> tuple[Path, str]:
 
 
 VIBE_NAME = "acme/vibe-notes"
+# share-report.spec.ts: the same sample under a second name, so its first check sees the four
+# planted problems whatever fix-it.spec.ts already fixed on acme/vibe-notes.
+VIBE_SHARE_NAME = "acme/vibe-notes-share"
+VIBE_NAMES = (VIBE_NAME, VIBE_SHARE_NAME)
 VIBE_INSTALLATION = 4242
 
 
@@ -101,12 +105,14 @@ def _vibe_remote(tmp: Path) -> tuple[Path, Path, str]:
     remote = tmp / "github" / f"{VIBE_NAME}.git"
     remote.parent.mkdir(parents=True)
     subprocess.check_call(["git", "clone", "-q", "--bare", str(work), str(remote)])
+    share = tmp / "github" / f"{VIBE_SHARE_NAME}.git"
+    subprocess.check_call(["git", "clone", "-q", "--bare", str(work), str(share)])
     _git(work, "remote", "add", "origin", str(remote))
     return work, remote, _git(work, "rev-parse", "HEAD")
 
 
 def _fake_github(remote: Path, pulls: dict[str, str]) -> None:
-    """TEST-ONLY: GitHub replaced at its network edge, for acme/vibe-notes only. Tokens are
+    """TEST-ONLY: GitHub replaced at its network edge, for the acme/vibe-notes samples only. Tokens are
     placeholders, "the latest commit" and "changed paths" are read from the bare repository,
     and opening a pull request records it (once per head branch). Every other GitHub call
     fails fast, as it would with no network."""
@@ -115,9 +121,10 @@ def _fake_github(remote: Path, pulls: dict[str, str]) -> None:
     from backend import github, recipes
     from backend.api import github_repos
 
-    def _only(full_name: str) -> None:
-        if full_name != VIBE_NAME:
+    def _only(full_name: str) -> Path:
+        if full_name not in VIBE_NAMES:
             raise httpx.ConnectError(f"no GitHub in the e2e stack ({full_name})")
+        return remote.parent / f"{full_name.split('/', 1)[1]}.git"
 
     def init(self: Any, settings: Any = None, client: Any = None) -> None:
         from backend.settings import get_settings
@@ -128,19 +135,19 @@ def _fake_github(remote: Path, pulls: dict[str, str]) -> None:
         self._tokens = {}
 
     def recent_commits(self: Any, iid: int, full_name: str, branch: str, limit: int = 20) -> list:
-        _only(full_name)
-        sha = _git(remote, "rev-parse", branch)
-        return [{"sha": sha, "message": _git(remote, "log", "-1", "--format=%s", sha),
+        bare = _only(full_name)
+        sha = _git(bare, "rev-parse", branch)
+        return [{"sha": sha, "message": _git(bare, "log", "-1", "--format=%s", sha),
                  "author": "e2e", "committed_at": None, "html_url": None}]  # fmt: skip
 
     def compare_paths(self: Any, iid: int, full_name: str, base: str, head: str) -> tuple:
-        _only(full_name)
-        return sorted(_git(remote, "diff", "--name-only", base, head).split()), True
+        bare = _only(full_name)
+        return sorted(_git(bare, "diff", "--name-only", base, head).split()), True
 
     def open_pull_request(self: Any, iid: int, full_name: str, *, head: str, base: str,
                           title: str, body: str) -> str:  # fmt: skip
-        _only(full_name)
-        _git(remote, "rev-parse", "--verify", f"refs/heads/{head}")  # the branch was pushed
+        bare = _only(full_name)
+        _git(bare, "rev-parse", "--verify", f"refs/heads/{head}")  # the branch was pushed
         if head not in pulls:
             pulls[head] = f"https://github.com/{full_name}/pull/{len(pulls) + 1}"
         return pulls[head]
@@ -152,7 +159,7 @@ def _fake_github(remote: Path, pulls: dict[str, str]) -> None:
     github.GitHubApp.recent_commits = recent_commits  # type: ignore[method-assign]
     github.GitHubApp.compare_paths = compare_paths  # type: ignore[method-assign]
     github.GitHubApp.open_pull_request = open_pull_request  # type: ignore[method-assign]
-    allowed = lambda conn, uid, full_name, iid: (full_name, iid) == (VIBE_NAME, VIBE_INSTALLATION)  # noqa: E731
+    allowed = lambda conn, uid, full_name, iid: full_name in VIBE_NAMES and iid == VIBE_INSTALLATION  # noqa: E731
     github_repos.can_connect = allowed  # type: ignore[assignment]
     github_repos.verify_installation_access = lambda full_name, iid: _only(full_name)  # type: ignore[assignment]
     github_repos.verify_user_access = lambda full_name, iid, *a, **k: _only(full_name)  # type: ignore[assignment]
@@ -473,6 +480,7 @@ def main(argv: list[str]) -> int:
                 "E2E_LIVE_TEST_EMAIL": stand_in.PEOPLE[0].email,
                 "E2E_LIVE_TEST_PASSWORD": stand_in.PEOPLE[0].password,
                 "E2E_VIBE_REPO": VIBE_NAME,
+                "E2E_VIBE_SHARE_REPO": VIBE_SHARE_NAME,
                 "E2E_VIBE_INSTALLATION": str(VIBE_INSTALLATION),
                 "E2E_VIBE_WORK": str(vibe_work),
                 "E2E_VIBE_COMMIT": vibe_sha,
