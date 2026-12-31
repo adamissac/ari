@@ -27,7 +27,6 @@ from sqlalchemy.engine import Connection
 from backend.db import assessments, first_responder_invocations, job_events, jobs, worker_heartbeats
 from backend.redaction import redact, redact_text
 from backend.settings import get_settings
-from shared.base import utcnow
 from shared.errors import ErrorCode
 from shared.ids import IdPrefix, new_id
 
@@ -394,7 +393,8 @@ def enqueue(
             raise ValueError(f"unknown prerequisite job {depends_on!r}")
         if dep != JobStatus.succeeded:
             status = JobStatus.waiting
-    now = utcnow()
+    # Use the same database clock as claim and recovery. Keep absolute deadlines intact.
+    now = sa.func.statement_timestamp()
     job_id = new_id(IdPrefix.job)
     stmt = (
         sa.dialects.postgresql.insert(jobs)
@@ -443,7 +443,13 @@ def settle_waiting(conn: Connection, job_id: str) -> str | None:
         return None
     dep = conn.execute(sa.select(jobs.c.status).where(jobs.c.id == row["depends_on"])).scalar()
     if dep == JobStatus.succeeded:
-        transition(conn, row, JobStatus.queued, reason="prerequisite succeeded", run_after=utcnow())
+        transition(
+            conn,
+            row,
+            JobStatus.queued,
+            reason="prerequisite succeeded",
+            run_after=sa.func.statement_timestamp(),
+        )
         return JobStatus.queued.value
     if dep is None or JobStatus(dep) in TERMINAL:
         transition(
@@ -472,11 +478,13 @@ def settle_dependents(conn: Connection, job_id: str, status: JobStatus) -> None:
         settle_waiting(conn, dep_id)
 
 
+# A transaction can wait on CLAIM_LOCK before selecting work. Use one stable
+# timestamp per statement, after the lock wait, for eligibility and lease duration.
 _CLAIM_SQL = sa.text(
     """
     WITH running AS (
       SELECT project_id, count(*) AS n FROM jobs
-      WHERE status = 'running' AND lease_expires_at >= now()
+      WHERE status = 'running' AND lease_expires_at >= statement_timestamp()
       GROUP BY project_id
     ),
     picked AS (
@@ -485,10 +493,10 @@ _CLAIM_SQL = sa.text(
              j.started_at AS prev_started_at, j.first_started_at AS prev_first_started_at,
              j.heartbeat_at AS prev_heartbeat_at
       FROM jobs j LEFT JOIN running r ON r.project_id = j.project_id
-      WHERE ((j.status = 'queued' AND j.run_after <= clock_timestamp())
-          OR (j.status = 'running' AND j.lease_expires_at < now() AND j.effect_state IS NULL))
+      WHERE ((j.status = 'queued' AND j.run_after <= statement_timestamp())
+          OR (j.status = 'running' AND j.lease_expires_at < statement_timestamp() AND j.effect_state IS NULL))
         AND j.cancel_requested IS NOT TRUE
-        AND (j.deadline_at IS NULL OR j.deadline_at > now())
+        AND (j.deadline_at IS NULL OR j.deadline_at > statement_timestamp())
         AND (:kinds_empty OR j.kind = ANY(:kinds))
         AND (j.project_id IS NULL OR :project_limit <= 0 OR coalesce(r.n, 0) < :project_limit)
         AND (:global_limit <= 0 OR (SELECT coalesce(sum(n), 0) FROM running) < :global_limit)
@@ -500,11 +508,11 @@ _CLAIM_SQL = sa.text(
       status = 'running',
       attempts = jobs.attempts + 1,
       lease_owner = :owner,
-      lease_expires_at = now() + make_interval(secs => :lease_s),
-      heartbeat_at = now(),
-      started_at = now(),
-      first_started_at = coalesce(jobs.first_started_at, now()),
-      updated_at = now()
+      lease_expires_at = statement_timestamp() + make_interval(secs => :lease_s),
+      heartbeat_at = statement_timestamp(),
+      started_at = statement_timestamp(),
+      first_started_at = coalesce(jobs.first_started_at, statement_timestamp()),
+      updated_at = statement_timestamp()
     FROM picked
     WHERE jobs.id = picked.id
     RETURNING jobs.id, jobs.kind, jobs.payload, jobs.attempts, jobs.max_attempts,
@@ -524,11 +532,11 @@ _CLAIMABLE_SQL = sa.text(
       count(*) FILTER (WHERE held) AS running
     FROM (
       SELECT
-        status = 'running' AND lease_expires_at >= now() AS held,
-        ((status = 'queued' AND run_after <= clock_timestamp())
-          OR (status = 'running' AND lease_expires_at < now() AND effect_state IS NULL))
+        status = 'running' AND lease_expires_at >= statement_timestamp() AS held,
+        ((status = 'queued' AND run_after <= statement_timestamp())
+          OR (status = 'running' AND lease_expires_at < statement_timestamp() AND effect_state IS NULL))
           AND cancel_requested IS NOT TRUE
-          AND (deadline_at IS NULL OR deadline_at > now()) AS claimable
+          AND (deadline_at IS NULL OR deadline_at > statement_timestamp()) AS claimable
       FROM jobs WHERE status IN ('queued', 'running')
     ) j
     """
@@ -1042,13 +1050,13 @@ def worker_heartbeat(
     ``heartbeat_at`` fresh AND (``last_poll_at`` fresh OR ``current_job_id`` set)."""
     values: dict[str, Any] = {
         "worker_id": worker_id,
-        "heartbeat_at": sa.func.now(),
+        "heartbeat_at": sa.func.statement_timestamp(),
         "current_job_id": job_id,
     }
-    set_: dict[str, Any] = {"heartbeat_at": sa.func.now(), "current_job_id": job_id}
+    set_: dict[str, Any] = {"heartbeat_at": sa.func.statement_timestamp(), "current_job_id": job_id}
     if poll:
-        values["last_poll_at"] = sa.func.now()
-        set_["last_poll_at"] = sa.func.now()
+        values["last_poll_at"] = sa.func.statement_timestamp()
+        set_["last_poll_at"] = sa.func.statement_timestamp()
     conn.execute(
         sa.dialects.postgresql.insert(worker_heartbeats)
         .values(**values)
@@ -1087,7 +1095,7 @@ def live_workers(conn: Connection, liveness_s: float) -> list[dict[str, Any]]:
     loop writes it) or the worker holds a claimed job (``current_job_id``). A process
     that is alive but whose claim loop stopped fails both tests; a worker mid-job keeps
     qualifying via ``current_job_id`` even though it is not polling."""
-    cutoff = utcnow() - timedelta(seconds=liveness_s)
+    cutoff = sa.func.statement_timestamp() - timedelta(seconds=liveness_s)
     rows = (
         conn.execute(
             sa.select(worker_heartbeats)
@@ -1109,7 +1117,8 @@ def live_workers(conn: Connection, liveness_s: float) -> list[dict[str, Any]]:
 def prune_worker_heartbeats(conn: Connection, older_than_s: float = 86400.0) -> None:
     conn.execute(
         sa.delete(worker_heartbeats).where(
-            worker_heartbeats.c.heartbeat_at < utcnow() - timedelta(seconds=older_than_s)
+            worker_heartbeats.c.heartbeat_at
+            < sa.func.statement_timestamp() - timedelta(seconds=older_than_s)
         )
     )
 

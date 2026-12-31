@@ -257,3 +257,12 @@ No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 - Codex project-connectors. Owner-only project selection, read-only metadata recheck, encrypted grants and disconnection in new connector modules and migration, db/settings/main registration, Overview link, callback proxy protection, tests and handoff. Leave account and session flows unchanged.
 
 - Codex walkthrough-theme. Align setup-guide.tsx and its CSS, server-hosted Supabase consent and mobile walkthrough regression coverage with Ari console tokens and logo. No authorization changes.
+
+- Codex claim-clock. Own backend/backend/jobs.py claim and pool-count SQL plus backend/tests/test_jobs_queue.py. Align job eligibility and new leases to the statement after the concurrency lock, using disposable PostgreSQL tests. No changes to #1326 retry logic.
+
+- Codex #1370 clock follow-up. Own execution.py reconciliation and test_jobs_queue.py for worker clock skew and stale transaction timestamps. Use a single PostgreSQL timestamp for recovery decisions.
+
+- Codex #1370 enqueue timing. Align relative job schedules and prerequisite release with PostgreSQL time in jobs.py. Cover producer clock drift in test_jobs_queue.py and verify combined behavior with #1326 in a disposable worktree.
+
+- Codex on codex/claim-clock (#1370) owns backend/backend/jobs.py and backend/tests/test_worker_pool.py for worker heartbeat timing. Reproduce clock skew and stale transactions, then use database time for recording, reading and pruning heartbeats.
+- Same #1370 follow-up includes backend/tests/test_jobs_queue.py to preserve the producer skew tests after removing the application clock import.
