@@ -9,6 +9,7 @@ from backend import execution, jobs, worker
 from backend.db import jobs as jobs_t
 from backend.db import transaction
 from backend.worker import JobContext, PermanentJobError, handler
+from shared import base
 from shared.errors import ErrorCode
 
 CALLS: list[str] = []
@@ -228,8 +229,9 @@ def test_fast_worker_clock_cannot_discard_a_recoverable_review(monkeypatch):
 def test_slow_producer_clock_cannot_expire_new_work_or_skip_a_delay(monkeypatch):
     from datetime import timedelta
 
-    slow = jobs.utcnow() - timedelta(hours=1)
-    monkeypatch.setattr(jobs, "utcnow", lambda: slow)
+    slow = base.utcnow() - timedelta(hours=1)
+    monkeypatch.setattr(base, "utcnow", lambda: slow)
+    monkeypatch.setattr(jobs, "utcnow", lambda: slow, raising=False)
     with transaction() as conn:
         delayed, _ = jobs.enqueue(conn, "test_counter", {"n": "later"}, delay_s=120, priority=1)
         ready, _ = jobs.enqueue(conn, "test_counter", {"n": "now"}, deadline_s=60)
@@ -242,8 +244,9 @@ def test_slow_producer_clock_cannot_expire_new_work_or_skip_a_delay(monkeypatch)
 def test_fast_producer_clock_cannot_delay_ready_work_or_dependency_release(monkeypatch):
     from datetime import timedelta
 
-    fast = jobs.utcnow() + timedelta(hours=1)
-    monkeypatch.setattr(jobs, "utcnow", lambda: fast)
+    fast = base.utcnow() + timedelta(hours=1)
+    monkeypatch.setattr(base, "utcnow", lambda: fast)
+    monkeypatch.setattr(jobs, "utcnow", lambda: fast, raising=False)
     with transaction() as conn:
         first, _ = jobs.enqueue(conn, "test_counter", {"n": "first"})
         child, _ = jobs.enqueue(conn, "test_counter", {"n": "child"}, depends_on=first)

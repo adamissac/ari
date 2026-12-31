@@ -27,7 +27,6 @@ from sqlalchemy.engine import Connection
 from backend.db import assessments, first_responder_invocations, job_events, jobs, worker_heartbeats
 from backend.redaction import redact, redact_text
 from backend.settings import get_settings
-from shared.base import utcnow
 from shared.errors import ErrorCode
 from shared.ids import IdPrefix, new_id
 
@@ -1051,13 +1050,13 @@ def worker_heartbeat(
     ``heartbeat_at`` fresh AND (``last_poll_at`` fresh OR ``current_job_id`` set)."""
     values: dict[str, Any] = {
         "worker_id": worker_id,
-        "heartbeat_at": sa.func.now(),
+        "heartbeat_at": sa.func.statement_timestamp(),
         "current_job_id": job_id,
     }
-    set_: dict[str, Any] = {"heartbeat_at": sa.func.now(), "current_job_id": job_id}
+    set_: dict[str, Any] = {"heartbeat_at": sa.func.statement_timestamp(), "current_job_id": job_id}
     if poll:
-        values["last_poll_at"] = sa.func.now()
-        set_["last_poll_at"] = sa.func.now()
+        values["last_poll_at"] = sa.func.statement_timestamp()
+        set_["last_poll_at"] = sa.func.statement_timestamp()
     conn.execute(
         sa.dialects.postgresql.insert(worker_heartbeats)
         .values(**values)
@@ -1096,7 +1095,7 @@ def live_workers(conn: Connection, liveness_s: float) -> list[dict[str, Any]]:
     loop writes it) or the worker holds a claimed job (``current_job_id``). A process
     that is alive but whose claim loop stopped fails both tests; a worker mid-job keeps
     qualifying via ``current_job_id`` even though it is not polling."""
-    cutoff = utcnow() - timedelta(seconds=liveness_s)
+    cutoff = sa.func.statement_timestamp() - timedelta(seconds=liveness_s)
     rows = (
         conn.execute(
             sa.select(worker_heartbeats)
@@ -1118,7 +1117,8 @@ def live_workers(conn: Connection, liveness_s: float) -> list[dict[str, Any]]:
 def prune_worker_heartbeats(conn: Connection, older_than_s: float = 86400.0) -> None:
     conn.execute(
         sa.delete(worker_heartbeats).where(
-            worker_heartbeats.c.heartbeat_at < utcnow() - timedelta(seconds=older_than_s)
+            worker_heartbeats.c.heartbeat_at
+            < sa.func.statement_timestamp() - timedelta(seconds=older_than_s)
         )
     )
 

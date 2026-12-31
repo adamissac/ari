@@ -168,3 +168,34 @@ def test_pool_runs_a_real_worker_that_takes_the_job_and_leaves(settings_override
         ).one()
     assert (row.status, row.attempts) == ("failed", 1)
     assert pool.tick() == 0 and not pool.children
+
+
+@pytest.mark.parametrize("hours", [-1, 1])
+def test_worker_health_and_cleanup_ignore_observer_clock(monkeypatch, hours):
+    from datetime import timedelta
+
+    from shared import base
+
+    skew = base.utcnow() + timedelta(hours=hours)
+    monkeypatch.setattr(base, "utcnow", lambda: skew)
+    monkeypatch.setattr(jobs, "utcnow", lambda: skew, raising=False)
+    with transaction() as conn:
+        jobs.worker_heartbeat(conn, "fresh", poll=True)
+        jobs.worker_heartbeat(conn, "gone", poll=True)
+        conn.execute(
+            jobs.worker_heartbeats.update()
+            .where(jobs.worker_heartbeats.c.worker_id == "gone")
+            .values(heartbeat_at=sa.func.statement_timestamp() - timedelta(minutes=5))
+        )
+        assert [row["worker_id"] for row in jobs.live_workers(conn, 30)] == ["fresh"]
+        jobs.prune_worker_heartbeats(conn, 60)
+        assert conn.scalars(sa.select(jobs.worker_heartbeats.c.worker_id)).all() == ["fresh"]
+
+
+def test_worker_poll_records_statement_time_even_in_an_older_transaction():
+    with transaction() as conn:
+        jobs.worker_heartbeat(conn, "poller", poll=True)
+        before = conn.scalar(sa.select(sa.func.clock_timestamp()))
+        jobs.worker_heartbeat(conn, "poller", poll=True)
+        row = jobs.live_workers(conn, 30)[0]
+        assert row["heartbeat_at"] == row["last_poll_at"] >= before
