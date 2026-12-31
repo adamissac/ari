@@ -263,3 +263,5 @@ No edits to Codex-owned files. Not merged; awaiting Adam's approval.
 - Codex #1370 clock follow-up. Own execution.py reconciliation and test_jobs_queue.py for worker clock skew and stale transaction timestamps. Use a single PostgreSQL timestamp for recovery decisions.
 
 - Codex #1370 enqueue timing. Align relative job schedules and prerequisite release with PostgreSQL time in jobs.py. Cover producer clock drift in test_jobs_queue.py and verify combined behavior with #1326 in a disposable worktree.
+
+- Codex on codex/claim-clock (#1370) owns backend/backend/jobs.py and backend/tests/test_worker_pool.py for worker heartbeat timing. Reproduce clock skew and stale transactions, then use database time for recording, reading and pruning heartbeats.
